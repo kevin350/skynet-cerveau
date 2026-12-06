@@ -1,3 +1,7 @@
+# 0.1.4
+- Événements : un mail à traiter qui arrive, un retour à la maison (après 30 min dehors) ou un appareil qui a fini déclenchent un coup d'œil du cerveau (Sonnet, effort moyen), 2 min après, au plus un toutes les 10 min et 12 par jour, jamais la nuit.
+- Le « sujet » d'une proposition devient une étiquette courte en français (affichée au-dessus de la proposition).
+
 # 0.1.3
 - Mails : la fiche du tri est lue dans la description (et non l'objet) ; ajout des mails traités des 7 derniers jours.
 

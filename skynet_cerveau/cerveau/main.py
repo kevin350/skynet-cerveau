@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -112,6 +112,15 @@ class HA:
 
     def etats(self):
         return self._req("GET", "/states")
+
+    def etat(self, entite):
+        """Une seule entité (léger, pour guetter les événements). None si elle n'existe pas."""
+        try:
+            return self._req("GET", "/states/" + entite, None, 15)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
 
     def config(self):
         return self._req("GET", "/config")
@@ -302,6 +311,8 @@ Règles, toutes obligatoires :
 10. Si rien ne vaut la peine, renvoie une liste vide. Le silence vaut mieux qu'une évidence.
 11. « sources » : ce que tu as lu (quoi = « Mail Prime Video · ven. 4 déc. 20:04 », « Tes rappels », « Maison »…). « tire » : ce que tu en conclus, en une phrase. « ecartes » : ce que tu as regardé puis laissé de côté, et pourquoi.
 12. Le carnet contient ce que {prenom} a dit ou corrigé : il a toujours raison sur toi.
+13. « sujet » : un à trois mots en français qui nomment le dossier, affichés en étiquette au-dessus de la proposition (« Abonnements », « Mail », « Amele », « Énergie »). Toujours le même mot pour le même dossier.
+14. Un « événement » (mail qui arrive, retour à la maison, appareil qui a fini) n'est qu'une occasion de regarder : ne propose rien s'il ne change rien.
 """
 
 CONSIGNES_RELECTURE = """Tu relis les propositions d'un assistant avant qu'elles soient montrées à l'utilisateur. Pour chacune, réponds strictement :
@@ -496,6 +507,107 @@ def controler(prop, faits, tz, hist, brief=False):
     return None
 
 
+# ---------------------------------------------------------------- événements
+
+ACTIF = {"cleaning", "running", "run", "washing", "drying", "on", "heat", "program", "programme", "en cours"}
+FINI = {"docked", "idle", "off", "stop", "standby", "finished", "end", "done", "completed", "ready",
+        "terminé", "fini", "returning"}
+
+
+def duree(minutes):
+    h, m = divmod(int(minutes), 60)
+    return f"{h} h {m:02d}" if h else f"{m} min"
+
+
+class Guetteur:
+    """Regarde quelques entités toutes les minutes et note les événements qui méritent un coup d'œil.
+    Lecture seule. Le premier tour ne fait que mémoriser l'état de départ."""
+
+    def __init__(self, ha, opts, tz):
+        self.ha, self.opts, self.tz = ha, opts, tz
+        self.m = lire_json("evenements.json", {"mails": None, "nb_mails": None, "personne": None,
+                                                "appareils": {}, "attente": []})
+
+    def _ts(self, iso):
+        try:
+            return dt.datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        except (ValueError, AttributeError):
+            return maintenant(self.tz)
+
+    def tour(self):
+        n = maintenant(self.tz)
+        nouveaux = []
+        # 1. un mail à traiter qui arrive (Pour info et Pubs ignorés)
+        lm = self.opts.get("liste_mails")
+        if lm:
+            s = self.ha.etat(lm)
+            nb = s.get("state") if s else None
+            if nb is not None and nb != self.m.get("nb_mails"):
+                r = self.ha.lire("todo", "get_items", {"entity_id": lm, "status": ["needs_action"]})
+                items = (r.get(lm) or {}).get("items", [])
+                connus = self.m.get("mails")
+                uids = [i.get("uid") for i in items]
+                if connus is not None:
+                    for i in items:
+                        if i.get("uid") in connus:
+                            continue
+                        try:
+                            f = json.loads(i.get("description") or "{}")
+                        except ValueError:
+                            f = {}
+                        if f.get("tas") == "traiter":
+                            nouveaux.append(f"mail à traiter arrivé : {f.get('de') or '?'} · {i.get('summary') or ''}"[:200])
+                self.m["mails"] = uids[-300:]
+                self.m["nb_mails"] = nb
+        # 2. retour à la maison après au moins 30 min dehors
+        pe = self.opts.get("personne")
+        if pe:
+            s = self.ha.etat(pe)
+            if s:
+                avant = self.m.get("personne")
+                if avant and avant.get("etat") != s["state"]:
+                    if s["state"] == "home" and avant.get("etat") not in ("home", "unknown", "unavailable"):
+                        absent = (n - self._ts(avant.get("depuis"))).total_seconds() / 60
+                        if absent >= 30:
+                            nouveaux.append(f"{self.opts.get('prenom') or 'il'} vient de rentrer, après {duree(absent)} dehors")
+                if not avant or avant.get("etat") != s["state"]:
+                    self.m["personne"] = {"etat": s["state"], "depuis": s.get("last_changed") or n.isoformat()}
+        # 3. un appareil qui a fini (après au moins 10 min de marche)
+        ap = self.m.setdefault("appareils", {})
+        for eid in self.opts.get("appareils", []) or []:
+            s = self.ha.etat(eid)
+            if not s:
+                continue
+            e = str(s["state"]).lower()
+            avant = ap.get(eid)
+            if avant and avant.get("etat") != e:
+                if avant["etat"] in ACTIF and e in FINI:
+                    marche = (n - self._ts(avant.get("depuis"))).total_seconds() / 60
+                    if marche >= 10:
+                        nom = (s.get("attributes") or {}).get("friendly_name") or eid
+                        nouveaux.append(f"{nom} a fini (en marche {duree(marche)})")
+            if not avant or avant.get("etat") != e:
+                ap[eid] = {"etat": e, "depuis": s.get("last_changed") or n.isoformat()}
+        if nouveaux:
+            log("événement :", " ; ".join(nouveaux))
+            self.m["attente"] = (self.m.get("attente") or []) + [
+                {"quoi": q, "le": n.isoformat(timespec="minutes")} for q in nouveaux]
+        ecrire_json("evenements.json", self.m)
+
+    def a_traiter(self, delai_min=2):
+        """Les événements en attente, une fois le plus ancien vieux de 2 minutes (les mails arrivent groupés)."""
+        att = self.m.get("attente") or []
+        if not att:
+            return []
+        if (maintenant(self.tz) - self._ts(att[0]["le"])).total_seconds() < delai_min * 60:
+            return []
+        return att
+
+    def vider(self):
+        self.m["attente"] = []
+        ecrire_json("evenements.json", self.m)
+
+
 # ---------------------------------------------------------------- un passage
 
 class Cerveau:
@@ -592,8 +704,8 @@ class Cerveau:
         ecrire_json("historique.json", hist)
         return ok[:3], ecartes
 
-    def passe(self, tache):
-        """tache : 'fond', 'brief_lever' ou 'brief_soir'."""
+    def passe(self, tache, evenements=None):
+        """tache : 'fond', 'evenement', 'brief_lever' ou 'brief_soir'."""
         n = maintenant(self.tz)
         if not (self.opts.get("cle_api") or "").strip():
             log(f"{tache} sauté : pas de clé API")
@@ -604,15 +716,23 @@ class Cerveau:
         try:
             faits = rassembler(self.ha, self.opts, self.tz)
             contenu = json.dumps(faits, ensure_ascii=False)
-            if tache == "fond":
-                modele = self.opts.get("modele_fond", "claude-sonnet-5-5")
-                effort = self.opts.get("effort_fond", "low")
-                consigne = ("Passage de fond. Y a-t-il UNE chose (trois au plus) à proposer maintenant ? "
-                            "Sinon renvoie une liste vide.\n\nDonnées :\n" + contenu)
-                r, usd = appeler_claude(self.opts, self.dep, auj, "fond", modele, effort,
+            if tache in ("fond", "evenement"):
+                if tache == "fond":
+                    modele = self.opts.get("modele_fond", "claude-sonnet-5-5")
+                    effort = self.opts.get("effort_fond", "low")
+                    consigne = ("Passage de fond. Y a-t-il UNE chose (trois au plus) à proposer maintenant ? "
+                                "Sinon renvoie une liste vide.\n\nDonnées :\n" + contenu)
+                else:
+                    modele = self.opts.get("modele_evenement", "claude-sonnet-5-5")
+                    effort = self.opts.get("effort_evenement", "medium")
+                    quoi = "\n".join(f"- {e['le'][11:16]} : {e['quoi']}" for e in (evenements or []))
+                    consigne = ("Événements qui viennent d'arriver :\n" + quoi + "\n\nEst-ce que l'un d'eux, croisé "
+                                "avec le reste, appelle UNE chose (trois au plus) à proposer maintenant ? "
+                                "Sinon renvoie une liste vide.\n\nDonnées :\n" + contenu)
+                r, usd = appeler_claude(self.opts, self.dep, auj, tache, modele, effort,
                                         self.consignes(), consigne, SCHEMA_FOND, 8000)
                 props, ecartes = self._finaliser(auj, r.get("propositions", []), faits,
-                                                 "fond", modele, effort, usd)
+                                                 tache, modele, effort, usd)
                 # les propositions du fond s'ajoutent aux propositions encore valables du jour
                 anciennes = [p for p in self.etat["propositions"] if p.get("le", "")[:10] == auj]
                 self.etat["propositions"] = (props + anciennes)[:3]
@@ -664,9 +784,38 @@ class Cerveau:
         self.publier()
         depart = time.time()
         derniere_publication = time.time()
+        guet = Guetteur(self.ha, self.opts, self.tz)
+        dernier_guet = 0.0
         while True:
             n = maintenant(self.tz)
             auj = n.date().isoformat()
+            if self.opts.get("evenements_actif", True) and time.time() - dernier_guet >= 60:
+                dernier_guet = time.time()
+                try:
+                    guet.tour()
+                except Exception as e:
+                    log("guet impossible :", e)
+                att = guet.a_traiter()
+                debut_e, fin_e = int(self.opts.get("fond_debut", 6)), int(self.opts.get("fond_fin", 23))
+                compte = self.fait.get("evenements") or {}
+                if compte.get("jour") != auj:
+                    compte = {"jour": auj, "nb": 0, "dernier": 0}
+                if att and not (self.opts.get("cle_api") or "").strip():
+                    guet.vider()
+                elif att and not (debut_e <= n.hour < fin_e):
+                    log("événements ignorés la nuit :", len(att))
+                    guet.vider()
+                elif att and compte["nb"] >= int(self.opts.get("evenements_max_jour", 12)):
+                    log("événements ignorés : maximum du jour atteint")
+                    guet.vider()
+                elif (att and (self.opts.get("cle_api") or "").strip()
+                        and time.time() - compte.get("dernier", 0) >= 600):
+                    guet.vider()
+                    compte["nb"] += 1
+                    compte["dernier"] = time.time()
+                    self.fait["evenements"] = compte
+                    ecrire_json("fait.json", self.fait)
+                    self.passe("evenement", att)
             for tache, cle, defaut in (("brief_lever", "heure_brief_lever", "06:30"),
                                        ("brief_soir", "heure_brief_soir", "18:00")):
                 h, m = self._heure(cle, defaut)
