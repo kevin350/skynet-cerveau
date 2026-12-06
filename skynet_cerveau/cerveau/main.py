@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -657,14 +657,16 @@ class Cerveau:
                                        ("brief_soir", "heure_brief_soir", "18:00")):
                 h, m = self._heure(cle, defaut)
                 cible = n.replace(hour=h, minute=m, second=0, microsecond=0)
-                if cible <= n < cible + dt.timedelta(hours=2) and self.fait.get(tache) != auj:
+                if (cible <= n < cible + dt.timedelta(hours=2) and self.fait.get(tache) != auj
+                        and (self.opts.get("cle_api") or "").strip()):
                     self.fait[tache] = auj
                     ecrire_json("fait.json", self.fait)
                     self.passe(tache)
             debut, fin = int(self.opts.get("fond_debut", 6)), int(self.opts.get("fond_fin", 23))
             cle_h = n.strftime("%Y-%m-%dT%H")
             pret = time.time() - depart > 60
-            if (pret and self.opts.get("fond_actif", True) and debut <= n.hour < fin
+            a_cle = bool((self.opts.get("cle_api") or "").strip())
+            if (pret and a_cle and self.opts.get("fond_actif", True) and debut <= n.hour < fin
                     and self.fait.get("fond") != cle_h and (n.minute >= 5 or not self.fait.get("fond"))):
                 self.fait["fond"] = cle_h
                 ecrire_json("fait.json", self.fait)

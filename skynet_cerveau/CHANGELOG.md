@@ -1,3 +1,3 @@
-# 0.1.1
-- Lecture du jeton de l'app depuis l'environnement s6 (erreur 401 au premier démarrage).
+# 0.1.2
+- Sans clé, une heure de passage n'est plus comptée comme faite.
 

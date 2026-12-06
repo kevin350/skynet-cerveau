@@ -1,5 +1,5 @@
 name: "Skynet cerveau"
-version: "0.1.1"
+version: "0.1.2"
 slug: "skynet_cerveau"
 description: "Lit la maison, les rappels et les mails triés, réfléchit avec Claude et dépose des propositions. Ne commande jamais rien."
 url: "https://github.com/kevin350/skynet-cerveau"
