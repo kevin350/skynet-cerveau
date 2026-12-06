@@ -1,0 +1,25 @@
+# Skynet cerveau
+
+Une app Home Assistant qui lit la maison, réfléchit avec Claude et dépose des propositions. **Elle ne commande jamais rien.**
+
+## Ce qu'elle fait
+- **Toutes les heures** (dans la plage réglée) : cherche une chose à proposer, ou se tait.
+- **Brief du lever et brief du soir** aux heures réglées.
+- **Se relit** avant de publier : contrôles en code (action dans la liste fermée, rappel ou mail qui existe, jour cité exact, pas de doublon, pas déjà proposé cette semaine), puis une relecture par un second appel.
+- **Compte sa dépense** par tâche, avec le modèle et l'effort, et **s'arrête au plafond du jour**.
+
+## Ce qu'elle lit (lecture seule)
+États des entités, le script d'état réglé, la météo, les listes de rappels, de mails triés et le carnet.
+
+## Ce qu'elle écrit
+Uniquement son capteur `sensor.skynet_cerveau` (propositions, briefs, ce qu'elle a écarté, dépense). Tout autre appel est refusé par le code.
+
+## Réglages
+- `cle_api` : la clé de l'API Claude (gardée sur la machine, jamais dans ce dépôt).
+- `prenom` : le prénom de l'utilisateur.
+- `plafond_jour` : dépense maximale par jour ; `eur_par_usd` : taux de conversion (1 = on compte les dollars comme des euros).
+- `heure_brief_lever`, `heure_brief_soir`, `fond_actif`, `fond_debut`, `fond_fin`.
+- `modele_*`, `effort_*` : le modèle et l'effort de chaque tâche.
+- `liste_rappels`, `liste_mails`, `liste_carnet`, `script_etat`, `meteo`, `entites`.
+
+Les réglages sont lus au démarrage : redémarrer l'app après une modification.
