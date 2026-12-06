@@ -21,10 +21,25 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
-HA_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
+def _jeton():
+    """Le jeton de l'app : variable d'environnement, ou fichier d'environnement s6."""
+    t = os.environ.get("SUPERVISOR_TOKEN") or os.environ.get("HASSIO_TOKEN") or ""
+    for f in ("/run/s6/container_environment/SUPERVISOR_TOKEN",
+              "/var/run/s6/container_environment/SUPERVISOR_TOKEN"):
+        if t:
+            break
+        try:
+            with open(f, encoding="utf-8") as h:
+                t = h.read().strip()
+        except OSError:
+            pass
+    return t
+
+
+HA_TOKEN = _jeton()
 API_URL = os.environ.get("SKYNET_API_URL", "https://api.anthropic.com/v1/messages")
 
 CAPTEUR = "sensor.skynet_cerveau"
@@ -631,7 +646,7 @@ class Cerveau:
         return int(h), int(m)
 
     def boucle(self):
-        log(f"Skynet cerveau {VERSION} démarré")
+        log(f"Skynet cerveau {VERSION} démarré (jeton {'présent' if HA_TOKEN else 'ABSENT'})")
         self.publier()
         depart = time.time()
         derniere_publication = time.time()
