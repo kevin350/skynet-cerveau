@@ -1,5 +1,5 @@
 name: "Skynet cerveau"
-version: "0.1.4"
+version: "0.1.5"
 slug: "skynet_cerveau"
 description: "Lit la maison, les rappels et les mails triés, réfléchit avec Claude et dépose des propositions. Ne commande jamais rien."
 url: "https://github.com/kevin350/skynet-cerveau"
@@ -35,6 +35,8 @@ options:
   liste_rappels: "todo.skynet_rappels"
   liste_mails: "todo.skynet_mails"
   liste_carnet: "todo.skynet_carnet"
+  liste_suivi: "todo.skynet_suivi"
+  credit_eur: 0
   script_etat: "script.etat_a_date_skynet"
   meteo: ""
   entites: []
@@ -64,6 +66,8 @@ schema:
   liste_rappels: str
   liste_mails: str
   liste_carnet: str
+  liste_suivi: "str?"
+  credit_eur: "float(0,10000)"
   script_etat: str
   meteo: "str?"
   entites:

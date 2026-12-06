@@ -1,3 +1,8 @@
+# 0.1.5
+- Dossiers en cours : écrits et mis à jour par le brief (Opus), sans les dossiers clos dans le carnet.
+- Suivi : lit la liste « suivi » (appuyé, « Pas besoin », masqué, gardé) et compte les propositions restées 24 h sans réponse ; le cerveau en tient compte.
+- Publie pour le carnet : dossiers, suivi, tâches prévues avec modèle et effort, crédit.
+
 # 0.1.4
 - Événements : un mail à traiter qui arrive, un retour à la maison (après 30 min dehors) ou un appareil qui a fini déclenchent un coup d'œil du cerveau (Sonnet, effort moyen), 2 min après, au plus un toutes les 10 min et 12 par jour, jamais la nuit.
 - Le « sujet » d'une proposition devient une étiquette courte en français (affichée au-dessus de la proposition).

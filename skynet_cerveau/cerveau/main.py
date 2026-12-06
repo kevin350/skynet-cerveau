@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -273,11 +273,16 @@ SCHEMA_FOND = _obj({
     "propositions": {"type": "array", "items": S_PROP},
     "ecartes": {"type": "array", "items": S_ECART},
 })
+S_DOSSIER = _obj({
+    "nom": {"type": "string"},
+    "lignes": {"type": "array", "items": _obj({"quand": {"type": "string"}, "quoi": {"type": "string"}})},
+})
 SCHEMA_BRIEF = _obj({
     "entete": {"type": "string"},
     "propositions": {"type": "array", "items": S_PROP},
     "maison_gere": {"type": "string"},
     "semaine": {"type": "string"},
+    "dossiers": {"type": "array", "items": S_DOSSIER},
     "ecartes": {"type": "array", "items": S_ECART},
 })
 SCHEMA_RELECTURE = _obj({
@@ -313,6 +318,8 @@ Règles, toutes obligatoires :
 12. Le carnet contient ce que {prenom} a dit ou corrigé : il a toujours raison sur toi.
 13. « sujet » : un à trois mots en français qui nomment le dossier, affichés en étiquette au-dessus de la proposition (« Abonnements », « Mail », « Amele », « Énergie »). Toujours le même mot pour le même dossier.
 14. Un « événement » (mail qui arrive, retour à la maison, appareil qui a fini) n'est qu'une occasion de regarder : ne propose rien s'il ne change rien.
+15. « suivi » et « ignores » disent ce que {prenom} a fait de tes propositions (appuyé, « Pas besoin », masqué, laissé sans réponse 24 h). Un genre de proposition souvent masqué, ignoré ou refusé : propose-en moins. Un genre souvent appuyé : il est utile.
+16. Le carnet peut dire « Dossier clos : X » : ne rouvre pas ce dossier, sauf fait nouveau et important.
 """
 
 CONSIGNES_RELECTURE = """Tu relis les propositions d'un assistant avant qu'elles soient montrées à l'utilisateur. Pour chacune, réponds strictement :
@@ -333,6 +340,38 @@ def calendrier(tz, jours=21):
     auj = maintenant(tz).date()
     return [f"{JOURS[d.weekday()]} {d.day} {MOIS[d.month - 1]} {d.year} ({d.isoformat()})"
             for d in (auj + dt.timedelta(days=i) for i in range(jours))]
+
+
+def lire_suivi(ha, liste, jours=30):
+    """Ce que l'utilisateur a fait des propositions (liste remplie par le guichet). Lecture seule."""
+    r = ha.lire("todo", "get_items", {"entity_id": liste, "status": ["needs_action", "completed"]})
+    out = []
+    for i in (r.get(liste) or {}).get("items", []):
+        try:
+            d = json.loads(i.get("description") or "{}")
+        except ValueError:
+            d = {}
+        if d.get("id"):
+            out.append({"id": d["id"], "quoi": d.get("quoi", ""), "sujet": d.get("sujet", ""),
+                        "titre": (i.get("summary") or "").split(" · ", 2)[-1], "le": d.get("le", "")})
+    out.sort(key=lambda x: x["le"])
+    return out[-80:]
+
+
+def ignores(hist, suivi, n, jours=14):
+    """Propositions montrées il y a plus de 24 h sans aucun appui (et pas plus vieilles que 14 jours)."""
+    vus = {s["id"] for s in suivi}
+    debut = (n - dt.timedelta(days=jours)).isoformat()
+    fin = (n - dt.timedelta(hours=24)).isoformat()
+    return [{"sujet": h["sujet"], "le": h["le"][:16], "id": h.get("id")} for h in hist
+            if h.get("id") and debut <= h.get("le", "") <= fin and h["id"] not in vus][-40:]
+
+
+def clos(faits):
+    """Noms des dossiers clos par l'utilisateur (lignes « Dossier clos : X » du carnet)."""
+    return [_norm(c["note"].split(":", 1)[1]) for c in (faits.get("carnet") or [])
+            if (c.get("note") or "").lower().startswith("dossier clos")
+            and ":" in c["note"]]
 
 
 def rassembler(ha, opts, tz):
@@ -428,7 +467,11 @@ def rassembler(ha, opts, tz):
             {"note": i.get("summary"), "detail": i.get("description") or ""}
             for i in liste(lc, ["needs_action"])])
 
+    ls = opts.get("liste_suivi")
+    if ls:
+        essai("suivi", lambda: lire_suivi(ha, ls))
     hist = lire_json("historique.json", [])
+    faits["ignores"] = ignores(hist, faits.get("suivi") or [], n)
     limite = (n - dt.timedelta(days=7)).isoformat()
     faits["deja_propose"] = [{"sujet": h["sujet"], "le": h["le"][:16]} for h in hist
                              if h.get("le", "") >= limite]
@@ -630,6 +673,42 @@ class Cerveau:
     def consignes(self):
         return CONSIGNES.replace("{prenom}", (self.opts.get("prenom") or "l'utilisateur").strip())
 
+    def taches_prevues(self):
+        o = self.opts
+        m = lambda cle, d: o.get(cle) or d
+        return [
+            {"tache": "fond", "libelle": "Passage de chaque heure", "modele": m("modele_fond", "claude-sonnet-5-5"), "effort": m("effort_fond", "low"), "actif": bool(o.get("fond_actif", True))},
+            {"tache": "evenement", "libelle": "Réagir à un événement", "modele": m("modele_evenement", "claude-sonnet-5-5"), "effort": m("effort_evenement", "medium"), "actif": bool(o.get("evenements_actif", True))},
+            {"tache": "brief", "libelle": "Briefs du lever et du soir, dossiers", "modele": m("modele_brief", "claude-opus-5-5"), "effort": m("effort_brief", "high"), "actif": True},
+            {"tache": "relecture", "libelle": "Relecture avant affichage", "modele": m("modele_relecture", "claude-sonnet-5-5"), "effort": m("effort_relecture", "low"), "actif": True},
+            {"tache": "mails", "libelle": "Lire les mails (fiches)", "modele": "tri actuel de HA", "effort": "", "actif": False},
+            {"tache": "brouillons", "libelle": "Brouillons de réponse", "modele": "claude-sonnet-5-5", "effort": "medium", "actif": False},
+            {"tache": "questions", "libelle": "Tes questions", "modele": "claude-sonnet-5-5", "effort": "medium", "actif": False},
+            {"tache": "rangement", "libelle": "Rangement du carnet (nuit)", "modele": "claude-sonnet-5-5", "effort": "low", "actif": False},
+            {"tache": "bilan", "libelle": "Bilan de la semaine", "modele": "claude-opus-5-5", "effort": "high", "actif": False},
+        ]
+
+    def suivi_publie(self):
+        """Les derniers appuis et les propositions restées sans réponse, pour le carnet."""
+        n = maintenant(self.tz)
+        s = []
+        ls = self.opts.get("liste_suivi")
+        if ls:
+            try:
+                s = lire_suivi(self.ha, ls)
+            except Exception as ex:
+                log("suivi illisible :", ex)
+        hist = lire_json("historique.json", [])
+        titres = {}
+        for p in self.etat.get("propositions", []) + [q for b in self.etat.get("briefs", {}).values() for q in b.get("propositions", [])]:
+            titres[p.get("id")] = p.get("titre", "")
+        ign = [dict(i, quoi="ignore", titre=titres.get(i.get("id"), "")) for i in ignores(hist, s, n, 7)]
+        tout = sorted(s + ign, key=lambda x: x.get("le", ""))[-15:]
+        comptes = {}
+        for x in s + ign:
+            comptes[x["quoi"]] = comptes.get(x["quoi"], 0) + 1
+        return {"recents": list(reversed(tout)), "comptes_30j": comptes}
+
     # -- publication
     def publier(self):
         auj = maintenant(self.tz).date().isoformat()
@@ -652,6 +731,11 @@ class Cerveau:
             "derniere_passe": e.get("derniere_passe"),
             "erreur": e.get("erreur"),
             "depense": self.dep.resume(auj),
+            "credit_eur": float(self.opts.get("credit_eur", 0) or 0),
+            "taches_prevues": self.taches_prevues(),
+            "dossiers": e.get("dossiers", []),
+            "dossiers_le": e.get("dossiers_le"),
+            "suivi": self.suivi_publie(),
         }
         try:
             self.ha.publier(CAPTEUR, statut, attributs)
@@ -740,11 +824,16 @@ class Cerveau:
                 modele = self.opts.get("modele_brief", "claude-opus-5-5")
                 effort = self.opts.get("effort_brief", "high")
                 moment = "du lever" if tache == "brief_lever" else "du soir"
+                faits["dossiers_actuels"] = self.etat.get("dossiers", [])
+                contenu = json.dumps(faits, ensure_ascii=False)
                 consigne = (f"Écris le bloc Skynet du brief {moment}. « entete » : une phrase qui dit "
                             "combien de choses régler et ce que la maison gère seule. Trois propositions "
                             "au plus. « maison_gere » : ce que la maison fait seule et qu'il n'a pas à "
                             "faire (vide si rien). « semaine » : ce qui compte plus tard dans la semaine "
-                            "(vide si rien).\n\nDonnées :\n" + contenu)
+                            "(vide si rien). « dossiers » : les dossiers en cours (8 au plus), chacun avec ses "
+                            "dates clés (« quand » court : « mar. 8 », « 30/11 », « auj. 13:30 » ; « quoi » en une ligne). "
+                            "Reprends « dossiers_actuels » et mets-les à jour d'après les données ; retire un "
+                            "dossier terminé ou clos dans le carnet.\n\nDonnées :\n" + contenu)
                 r, usd = appeler_claude(self.opts, self.dep, auj, tache, modele, effort,
                                         self.consignes(), consigne, SCHEMA_BRIEF, 16000)
                 props, ecartes = self._finaliser(auj, r.get("propositions", []), faits,
@@ -759,6 +848,10 @@ class Cerveau:
                     "cout_eur": round(self.dep.eur(usd), 3),
                 }
                 self.etat["propositions"] = props[:3]
+                fermes = clos(faits)
+                self.etat["dossiers"] = [d for d in r.get("dossiers", [])
+                                         if d.get("nom") and _norm(d["nom"]) not in fermes][:8]
+                self.etat["dossiers_le"] = n.isoformat(timespec="minutes")
             ecartes = r.get("ecartes", []) + ecartes
             self.etat["ecartes"] = (self.etat.get("ecartes", []) + [
                 dict(e, le=n.isoformat(timespec="minutes")) for e in ecartes])[-30:]
