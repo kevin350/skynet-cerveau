@@ -1,3 +1,6 @@
+# 0.1.7
+- Bilan : l'historique de la maison est demandé avec sa date de fin (sinon HA ne rend qu'une journée).
+
 # 0.1.6
 - Rangement de nuit (03:00, Sonnet, effort bas) : signale les lignes du carnet périmées ou en double (il ne retire rien) et résume ce qu'il a appris des appuis ; ce résumé est passé aux autres tâches.
 - Bilan de la semaine (dimanche, après le brief du soir, Opus, effort élevé) : ce qui reste en plan, la semaine qui vient, la maison sur 7 jours (historique en lecture seule), ce qu'il a appris ; la dépense de la semaine est calculée par l'app.

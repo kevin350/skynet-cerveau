@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -125,11 +125,13 @@ class HA:
     def config(self):
         return self._req("GET", "/config")
 
-    def historique(self, entites, debut):
-        """Historique des états (lecture seule), réponse minimale sans attributs."""
+    def historique(self, entites, debut, fin=None):
+        """Historique des états (lecture seule), réponse minimale sans attributs.
+        Sans end_time, HA ne rend qu'une journée : la fin est donc toujours donnée."""
         from urllib.parse import quote
+        fin = fin or dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         chemin = (f"/history/period/{quote(debut)}?filter_entity_id={quote(','.join(entites))}"
-                  "&minimal_response&no_attributes")
+                  f"&end_time={quote(fin)}&minimal_response&no_attributes")
         return self._req("GET", chemin, None, 60) or []
 
     def lire(self, domaine, service, corps):
