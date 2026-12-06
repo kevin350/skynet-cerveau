@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -287,7 +287,7 @@ SCHEMA_RELECTURE = _obj({
 
 CONSIGNES = """Tu es le cerveau de Skynet, l'assistant personnel de {prenom}, sur son iPhone. Tu écris en français, en tutoyant {prenom}, sans jargon technique.
 
-Ton rôle : croiser ce que tu lis (maison, énergie, météo, rappels, mails déjà triés, carnet) pour trouver ce que {prenom} ne verrait pas seul, et le lui proposer avec un seul bouton.
+Ton rôle : croiser ce que tu lis (maison, énergie, météo, rappels, mails déjà triés (à traiter et déjà traités), carnet) pour trouver ce que {prenom} ne verrait pas seul, et le lui proposer avec un seul bouton.
 
 Règles, toutes obligatoires :
 1. Pas d'évidence. Ne redis jamais ce que la maison fait déjà seule (le carnet le dit) ni ce que {prenom} voit déjà dans ses rappels. Une proposition utile croise au moins deux sujets ou trouve un oubli.
@@ -389,16 +389,27 @@ def rassembler(ha, opts, tz):
 
     lm = opts.get("liste_mails")
     if lm:
-        def mails():
-            out = []
-            for i in liste(lm, ["needs_action"]):
-                try:
-                    fiche = json.loads(i.get("summary") or "{}")
-                except ValueError:
-                    fiche = {"bref": i.get("summary")}
-                out.append({"uid": i.get("uid"), "fiche": fiche})
+        def fiche(i):
+            try:
+                f = json.loads(i.get("description") or "{}")
+            except ValueError:
+                f = {}
+            garder = ("de", "recu", "tas", "action", "bref", "limite", "rappel_le", "urgent",
+                      "deja", "fait")
+            out = {k: f.get(k) for k in garder if f.get(k) not in (None, "", 0)}
+            out["objet"] = i.get("summary")
             return out
+
+        def mails():
+            return [{"uid": i.get("uid"), "fiche": fiche(i)} for i in liste(lm, ["needs_action"])]
         essai("mails_a_traiter", mails)
+
+        def mails_traites():
+            # déjà triés et traités par l'utilisateur ces 7 derniers jours (lu, corbeille…)
+            limite = (n - dt.timedelta(days=7)).astimezone(dt.timezone.utc).isoformat()
+            items = [i for i in liste(lm, ["completed"]) if (i.get("completed") or "") >= limite[:19]]
+            return [fiche(i) for i in items][-60:]
+        essai("mails_traites_recents", mails_traites)
 
     lc = opts.get("liste_carnet")
     if lc:

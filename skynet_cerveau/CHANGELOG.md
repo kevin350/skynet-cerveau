@@ -1,3 +1,3 @@
-# 0.1.2
-- Sans clé, une heure de passage n'est plus comptée comme faite.
+# 0.1.3
+- Mails : la fiche du tri est lue dans la description (et non l'objet) ; ajout des mails traités des 7 derniers jours.
 
