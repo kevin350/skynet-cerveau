@@ -1,3 +1,7 @@
+# 0.1.6
+- Rangement de nuit (03:00, Sonnet, effort bas) : signale les lignes du carnet périmées ou en double (il ne retire rien) et résume ce qu'il a appris des appuis ; ce résumé est passé aux autres tâches.
+- Bilan de la semaine (dimanche, après le brief du soir, Opus, effort élevé) : ce qui reste en plan, la semaine qui vient, la maison sur 7 jours (historique en lecture seule), ce qu'il a appris ; la dépense de la semaine est calculée par l'app.
+
 # 0.1.5
 - Dossiers en cours : écrits et mis à jour par le brief (Opus), sans les dossiers clos dans le carnet.
 - Suivi : lit la liste « suivi » (appuyé, « Pas besoin », masqué, gardé) et compte les propositions restées 24 h sans réponse ; le cerveau en tient compte.

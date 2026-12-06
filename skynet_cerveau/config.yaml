@@ -1,5 +1,5 @@
 name: "Skynet cerveau"
-version: "0.1.5"
+version: "0.1.6"
 slug: "skynet_cerveau"
 description: "Lit la maison, les rappels et les mails triés, réfléchit avec Claude et dépose des propositions. Ne commande jamais rien."
 url: "https://github.com/kevin350/skynet-cerveau"
@@ -30,6 +30,14 @@ options:
   modele_evenement: "claude-sonnet-5-5"
   effort_evenement: "medium"
   evenements_max_jour: 12
+  rangement_actif: true
+  heure_rangement: "03:00"
+  modele_rangement: "claude-sonnet-5-5"
+  effort_rangement: "low"
+  bilan_actif: true
+  bilan_jour: 6
+  modele_bilan: "claude-opus-5-5"
+  effort_bilan: "high"
   personne: ""
   appareils: []
   liste_rappels: "todo.skynet_rappels"
@@ -60,6 +68,14 @@ schema:
   modele_evenement: str
   effort_evenement: "list(low|medium|high|xhigh|max)"
   evenements_max_jour: "int(0,50)"
+  rangement_actif: bool
+  heure_rangement: "match(^[0-2][0-9]:[0-5][0-9]$)"
+  modele_rangement: str
+  effort_rangement: "list(low|medium|high|xhigh|max)"
+  bilan_actif: bool
+  bilan_jour: "int(0,6)"
+  modele_bilan: str
+  effort_bilan: "list(low|medium|high|xhigh|max)"
   personne: "str?"
   appareils:
     - "str?"

@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -124,6 +124,13 @@ class HA:
 
     def config(self):
         return self._req("GET", "/config")
+
+    def historique(self, entites, debut):
+        """Historique des états (lecture seule), réponse minimale sans attributs."""
+        from urllib.parse import quote
+        chemin = (f"/history/period/{quote(debut)}?filter_entity_id={quote(','.join(entites))}"
+                  "&minimal_response&no_attributes")
+        return self._req("GET", chemin, None, 60) or []
 
     def lire(self, domaine, service, corps):
         """Appel de service en lecture seule, avec réponse."""
@@ -284,6 +291,15 @@ SCHEMA_BRIEF = _obj({
     "semaine": {"type": "string"},
     "dossiers": {"type": "array", "items": S_DOSSIER},
     "ecartes": {"type": "array", "items": S_ECART},
+})
+SCHEMA_RANGEMENT = _obj({
+    "a_retirer": {"type": "array", "items": _obj({"uid": {"type": "string"}, "raison": {"type": "string"}})},
+    "appris": {"type": "array", "items": {"type": "string"}},
+})
+SCHEMA_BILAN = _obj({
+    "titre": {"type": "string"},
+    "points": {"type": "array", "items": {"type": "string"}},
+    "semaine_qui_vient": {"type": "string"},
 })
 SCHEMA_RELECTURE = _obj({
     "verdicts": {"type": "array", "items": _obj({
@@ -464,7 +480,7 @@ def rassembler(ha, opts, tz):
     lc = opts.get("liste_carnet")
     if lc:
         essai("carnet", lambda: [
-            {"note": i.get("summary"), "detail": i.get("description") or ""}
+            {"uid": i.get("uid"), "note": i.get("summary"), "detail": i.get("description") or ""}
             for i in liste(lc, ["needs_action"])])
 
     ls = opts.get("liste_suivi")
@@ -684,8 +700,8 @@ class Cerveau:
             {"tache": "mails", "libelle": "Lire les mails (fiches)", "modele": "tri actuel de HA", "effort": "", "actif": False},
             {"tache": "brouillons", "libelle": "Brouillons de réponse", "modele": "claude-sonnet-5-5", "effort": "medium", "actif": False},
             {"tache": "questions", "libelle": "Tes questions", "modele": "claude-sonnet-5-5", "effort": "medium", "actif": False},
-            {"tache": "rangement", "libelle": "Rangement du carnet (nuit)", "modele": "claude-sonnet-5-5", "effort": "low", "actif": False},
-            {"tache": "bilan", "libelle": "Bilan de la semaine", "modele": "claude-opus-5-5", "effort": "high", "actif": False},
+            {"tache": "rangement", "libelle": "Rangement du carnet (nuit)", "modele": m("modele_rangement", "claude-sonnet-5-5"), "effort": m("effort_rangement", "low"), "actif": bool(o.get("rangement_actif", True))},
+            {"tache": "bilan", "libelle": "Bilan de la semaine", "modele": m("modele_bilan", "claude-opus-5-5"), "effort": m("effort_bilan", "high"), "actif": bool(o.get("bilan_actif", True))},
         ]
 
     def suivi_publie(self):
@@ -736,6 +752,8 @@ class Cerveau:
             "dossiers": e.get("dossiers", []),
             "dossiers_le": e.get("dossiers_le"),
             "suivi": self.suivi_publie(),
+            "rangement": e.get("rangement"),
+            "bilan": e.get("bilan"),
         }
         try:
             self.ha.publier(CAPTEUR, statut, attributs)
@@ -799,6 +817,7 @@ class Cerveau:
         self.etat["plafond"] = False
         try:
             faits = rassembler(self.ha, self.opts, self.tz)
+            faits["ce_que_tu_as_appris"] = (self.etat.get("rangement") or {}).get("appris", [])
             contenu = json.dumps(faits, ensure_ascii=False)
             if tache in ("fond", "evenement"):
                 if tache == "fond":
@@ -867,6 +886,118 @@ class Cerveau:
         self.etat["derniere_passe"] = {"tache": tache, "le": n.isoformat(timespec="minutes")}
         self.publier()
 
+    # -- rangement de nuit (Sonnet, effort bas) : il signale, il ne retire rien
+    def rangement(self):
+        n = maintenant(self.tz)
+        auj = n.date().isoformat()
+        modele = self.opts.get("modele_rangement", "claude-sonnet-5-5")
+        effort = self.opts.get("effort_rangement", "low")
+        try:
+            f = rassembler(self.ha, self.opts, self.tz)
+            faits = {k: f.get(k) for k in ("maintenant", "calendrier", "carnet", "suivi", "ignores",
+                                           "rappels_ouverts", "deja_propose")}
+            faits["dossiers"] = self.etat.get("dossiers", [])
+            faits["appris_avant"] = (self.etat.get("rangement") or {}).get("appris", [])
+            consigne = ("Rangement de nuit du carnet. Tu ne modifies rien : tu signales.\n"
+                        "« a_retirer » : les lignes du carnet (uid exact) devenues fausses ou périmées "
+                        "(date passée, chose terminée d'après une preuve écrite) ou en double d'une autre "
+                        "ligne ; « raison » en quelques mots. Jamais une ligne « Ne plus proposer » ni "
+                        "« Dossier clos » de moins de 30 jours. Dans le doute, ne signale pas.\n"
+                        "« appris » : 5 phrases au plus, courtes, sur ce que les appuis montrent (ce qu'il "
+                        "utilise, ce qu'il masque ou ignore, et ce que tu en fais). Reprends et corrige "
+                        "« appris_avant ». Rien d'inventé : si le suivi est vide, dis-le en une phrase.\n\n"
+                        "Données :\n" + json.dumps(faits, ensure_ascii=False))
+            r, usd = appeler_claude(self.opts, self.dep, auj, "rangement", modele, effort,
+                                    self.consignes(), consigne, SCHEMA_RANGEMENT, 3000)
+            uids = {c.get("uid"): c.get("note") for c in (faits.get("carnet") or [])}
+            ar = [{"uid": a["uid"], "raison": a["raison"][:160], "note": uids[a["uid"]]}
+                  for a in r.get("a_retirer", []) if a.get("uid") in uids][:8]
+            self.etat["rangement"] = {"le": n.isoformat(timespec="minutes"), "a_retirer": ar,
+                                      "appris": [str(x)[:220] for x in r.get("appris", [])][:5],
+                                      "ecrit_par": f"{modele} · effort {effort}",
+                                      "cout_eur": round(self.dep.eur(usd), 3)}
+            log(f"rangement : {len(ar)} ligne(s) à retirer signalée(s)")
+        except PlafondAtteint as e:
+            log(e)
+        except Exception as e:
+            self.etat["erreur"] = f"rangement : {e}"[:500]
+            log("erreur rangement", e)
+            traceback.print_exc()
+        self.publier()
+
+    # -- bilan de la semaine (Opus, effort élevé), le dimanche avec le brief du soir
+    def semaine_maison(self, n):
+        ent = [e for e in self.opts.get("entites", []) or []]
+        if not ent:
+            return {}
+        debut = (n - dt.timedelta(days=7)).astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+        out = {}
+        for serie in self.ha.historique(ent, debut):
+            if not serie:
+                continue
+            eid = serie[0].get("entity_id")
+            pts, avant = [], None
+            for s in serie:
+                v = s.get("state")
+                if v == avant or v in ("unknown", "unavailable"):
+                    continue
+                avant = v
+                try:
+                    q = dt.datetime.fromisoformat(s.get("last_changed", "").replace("Z", "+00:00")).astimezone(self.tz)
+                    pts.append(f"{JOURS[q.weekday()][:3]} {q.day} {q:%H:%M} = {v}")
+                except ValueError:
+                    pts.append(str(v))
+            out[eid] = pts[-30:]
+        return out
+
+    def bilan(self):
+        n = maintenant(self.tz)
+        auj = n.date().isoformat()
+        modele = self.opts.get("modele_bilan", "claude-opus-5-5")
+        effort = self.opts.get("effort_bilan", "high")
+        jours = [(n.date() - dt.timedelta(days=i)).isoformat() for i in range(7)]
+        usd_sem = sum(self.dep.d["jours"].get(j, {}).get("usd", 0.0) for j in jours)
+        try:
+            faits = rassembler(self.ha, self.opts, self.tz)
+            faits["dossiers"] = self.etat.get("dossiers", [])
+            faits["ce_que_tu_as_appris"] = (self.etat.get("rangement") or {}).get("appris", [])
+            try:
+                faits["maison_7_jours"] = self.semaine_maison(n)
+            except Exception as e:
+                faits["erreurs_lecture"].append(f"historique : {e}")
+            faits["depense_skynet_7_jours_eur"] = round(self.dep.eur(usd_sem), 2)
+            consigne = ("Bilan de la semaine, montré dimanche soir en tête du brief. Contenu voulu, rien "
+                        "d'autre : (1) ce qui reste en plan et la semaine qui vient (dossiers, rappels en "
+                        "retard, échéances des 7 prochains jours) ; (2) la maison sur 7 jours d'après "
+                        "« maison_7_jours » et « maison » (énergie, jours Sobriété, recharge, alertes) ; "
+                        "(3) ce que Skynet a appris (« ce_que_tu_as_appris »). Pas la liste de ce qui a été "
+                        "fait. Le coût est affiché à part : ne le cite pas.\n"
+                        "« titre » : une phrase. « points » : 6 au plus, une ligne chacun, chiffres exacts "
+                        "seulement. « semaine_qui_vient » : une ou deux phrases avec les jours exacts.\n\n"
+                        "Données :\n" + json.dumps(faits, ensure_ascii=False))
+            r, usd = appeler_claude(self.opts, self.dep, auj, "bilan", modele, effort,
+                                    self.consignes(), consigne, SCHEMA_BILAN, 8000)
+            textes = [r.get("titre", "")] + r.get("points", []) + [r.get("semaine_qui_vient", "")]
+            faux = jours_faux(" ".join(textes), self.tz)
+            if faux:
+                raise RuntimeError("bilan écarté, jour faux : " + ", ".join(faux))
+            usd_sem += usd
+            self.etat["bilan"] = {"le": n.isoformat(timespec="minutes"), "titre": r.get("titre", ""),
+                                  "points": [str(p) for p in r.get("points", [])][:6],
+                                  "semaine_qui_vient": r.get("semaine_qui_vient", ""),
+                                  "depense_semaine_eur": round(self.dep.eur(usd_sem), 2),
+                                  "plafond_semaine_eur": round(float(self.opts.get("plafond_jour", 10)) * 7, 2),
+                                  "ecrit_par": f"{modele} · effort {effort}",
+                                  "cout_eur": round(self.dep.eur(usd), 3)}
+            log("bilan de la semaine écrit")
+        except PlafondAtteint as e:
+            log(e)
+        except Exception as e:
+            self.etat["erreur"] = f"bilan : {e}"[:500]
+            log("erreur bilan", e)
+            traceback.print_exc()
+        self.publier()
+
     # -- horloge
     def _heure(self, cle, defaut):
         h, m = (self.opts.get(cle) or defaut).split(":")
@@ -918,6 +1049,23 @@ class Cerveau:
                     self.fait[tache] = auj
                     ecrire_json("fait.json", self.fait)
                     self.passe(tache)
+            a_cle0 = bool((self.opts.get("cle_api") or "").strip())
+            # bilan : le jour choisi, juste après le brief du soir
+            if (a_cle0 and self.opts.get("bilan_actif", True) and n.weekday() == int(self.opts.get("bilan_jour", 6))
+                    and self.fait.get("brief_soir") == auj and self.fait.get("bilan") != auj):
+                h, m = self._heure("heure_brief_soir", "18:00")
+                if n < n.replace(hour=h, minute=m, second=0, microsecond=0) + dt.timedelta(hours=3):
+                    self.fait["bilan"] = auj
+                    ecrire_json("fait.json", self.fait)
+                    self.bilan()
+            # rangement de nuit
+            h, m = self._heure("heure_rangement", "03:00")
+            cible = n.replace(hour=h, minute=m, second=0, microsecond=0)
+            if (a_cle0 and self.opts.get("rangement_actif", True) and cible <= n < cible + dt.timedelta(hours=2)
+                    and self.fait.get("rangement") != auj):
+                self.fait["rangement"] = auj
+                ecrire_json("fait.json", self.fait)
+                self.rangement()
             debut, fin = int(self.opts.get("fond_debut", 6)), int(self.opts.get("fond_fin", 23))
             cle_h = n.strftime("%Y-%m-%dT%H")
             pret = time.time() - depart > 60

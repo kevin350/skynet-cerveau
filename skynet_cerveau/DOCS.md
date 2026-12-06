@@ -20,6 +20,8 @@ Uniquement son capteur `sensor.skynet_cerveau` (propositions, briefs, ce qu'elle
 - `plafond_jour` : dépense maximale par jour ; `eur_par_usd` : taux de conversion (1 = on compte les dollars comme des euros).
 - `heure_brief_lever`, `heure_brief_soir`, `fond_actif`, `fond_debut`, `fond_fin`.
 - `evenements_actif`, `modele_evenement`, `effort_evenement`, `evenements_max_jour` : coups d'œil sur événement (mail à traiter qui arrive, retour, appareil qui a fini), aux mêmes heures que le passage de fond.
+- `rangement_actif`, `heure_rangement`, `modele_rangement`, `effort_rangement` : rangement de nuit du carnet (il signale, il ne retire rien).
+- `bilan_actif`, `bilan_jour` (0 = lundi … 6 = dimanche), `modele_bilan`, `effort_bilan` : bilan de la semaine, juste après le brief du soir.
 - `liste_suivi` : la liste où la carte note ce que tu fais des propositions ; `credit_eur` : le crédit de l'API, affiché dans le carnet (0 = masqué).
 - `personne` : l'entité `person.…` dont le retour à la maison compte ; `appareils` : les entités dont la fin de marche compte (robots, lave-vaisselle…).
 - `modele_*`, `effort_*` : le modèle et l'effort de chaque tâche.
