@@ -500,6 +500,9 @@ class Cerveau:
         except Exception as e:
             log("fuseau non lu, Europe/Paris par défaut :", e)
         self.fait = lire_json("fait.json", {})
+        if not self.etat.get("derniere_passe"):
+            # jamais passé pour de vrai : l'heure en cours n'est pas faite
+            self.fait.pop("fond", None)
 
     def consignes(self):
         return CONSIGNES.replace("{prenom}", (self.opts.get("prenom") or "l'utilisateur").strip())
