@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -575,6 +575,14 @@ FINI = {"docked", "idle", "off", "stop", "standby", "finished", "end", "done", "
         "terminé", "fini", "returning"}
 
 
+def entete_recalee(n, moment):
+    """Phrase d'en-tête quand le contrôle ou la relecture a retiré des propositions."""
+    if n == 0:
+        return f"Rien à régler {moment}."
+    mots = {1: "Une chose", 2: "Deux choses", 3: "Trois choses"}
+    return f"{mots.get(n, str(n) + ' choses')} à régler {moment}."
+
+
 def duree(minutes):
     h, m = divmod(int(minutes), 60)
     return f"{h} h {m:02d}" if h else f"{m} min"
@@ -857,11 +865,17 @@ class Cerveau:
                             "dossier terminé ou clos dans le carnet.\n\nDonnées :\n" + contenu)
                 r, usd = appeler_claude(self.opts, self.dep, auj, tache, modele, effort,
                                         self.consignes(), consigne, SCHEMA_BRIEF, 16000)
-                props, ecartes = self._finaliser(auj, r.get("propositions", []), faits,
+                ecrites = r.get("propositions", [])
+                props, ecartes = self._finaliser(auj, ecrites, faits,
                                                  tache, modele, effort, usd)
+                entete = r.get("entete", "")
+                if len(props) != len(ecrites):
+                    # des propositions ont été écartées après coup : la phrase d'Opus
+                    # annoncerait un nombre faux, le code la réécrit
+                    entete = entete_recalee(len(props), "ce matin" if tache == "brief_lever" else "ce soir")
                 self.etat["briefs"][tache] = {
                     "le": n.isoformat(timespec="minutes"),
-                    "entete": r.get("entete", ""),
+                    "entete": entete,
                     "propositions": props,
                     "maison_gere": r.get("maison_gere", ""),
                     "semaine": r.get("semaine", ""),

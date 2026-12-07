@@ -1,3 +1,6 @@
+# 0.1.8
+- Briefs : quand le contrôle ou la relecture écarte des propositions, la phrase d'en-tête est réécrite par le code (« Rien à régler ce soir. », « Une chose à régler ce soir. »…) au lieu de garder le nombre annoncé par Opus.
+
 # 0.1.7
 - Bilan : l'historique de la maison est demandé avec sa date de fin (sinon HA ne rend qu'une journée).
 
