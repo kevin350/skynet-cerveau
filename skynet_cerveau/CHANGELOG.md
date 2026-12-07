@@ -1,3 +1,7 @@
+# 0.2.0
+- Tes questions : le cerveau lit la question écrite par le guichet dans un champ texte (« id|question », toutes les 5 s), répond avec Sonnet (effort moyen) à partir des mêmes données que les autres tâches, et publie la réponse dans le capteur (attributs `question` en cours et `reponse`). Une question posée moins de 10 min après la précédente en tient compte. Une seule action possible, contrôlée en code (sinon retirée) ; jours vérifiés. Dépense comptée à part (tâche « questions »). Réglages : `questions_actif`, `modele_questions`, `effort_questions`, `champ_question`.
+- La boucle tourne toutes les 5 s (au lieu de 30) pour répondre vite ; les autres tâches gardent leur rythme.
+
 # 0.1.8
 - Briefs : quand le contrôle ou la relecture écarte des propositions, la phrase d'en-tête est réécrite par le code (« Rien à régler ce soir. », « Une chose à régler ce soir. »…) au lieu de garder le nombre annoncé par Opus.
 
