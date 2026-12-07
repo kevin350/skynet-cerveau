@@ -1,3 +1,7 @@
+# 0.2.1
+- Voix (raccourci Skynet de l'iPhone) : chaque réponse a un `texte_court` (2 ou 3 phrases à dire) ; la réponse publiée porte `dire` (ce que le raccourci lit ; « Je t'ai mis un bouton dans Demander. » ajouté pour une action sur un mail ou un rappel à cocher) et `confirmer` (« Je crée le rappel « X », demain à 9 h ? » pour un rappel proposé, vide sinon), et `voix` (question posée par le raccourci, id commençant par « v »).
+- « fait|id » dans le champ des questions (écrit par le script du raccourci après un rappel créé à la voix) : la réponse est marquée `fait` (« Rappel créé à la voix. »), pour que Demander n'offre plus le bouton.
+
 # 0.2.0
 - Tes questions : le cerveau lit la question écrite par le guichet dans un champ texte (« id|question », toutes les 5 s), répond avec Sonnet (effort moyen) à partir des mêmes données que les autres tâches, et publie la réponse dans le capteur (attributs `question` en cours et `reponse`). Une question posée moins de 10 min après la précédente en tient compte. Une seule action possible, contrôlée en code (sinon retirée) ; jours vérifiés. Dépense comptée à part (tâche « questions »). Réglages : `questions_actif`, `modele_questions`, `effort_questions`, `champ_question`.
 - La boucle tourne toutes les 5 s (au lieu de 30) pour répondre vite ; les autres tâches gardent leur rythme.
