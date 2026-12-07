@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -321,6 +321,7 @@ Règles :
   - Jour sans heure : 09:00 ce jour-là, heure_devinee = vrai. Si c'est aujourd'hui et que 09:00 est passé : dans une heure, au quart d'heure suivant.
   - Heure sans jour : aujourd'hui si l'heure n'est pas passée, sinon demain.
   - « ce soir » = 19:00, « ce midi » ou « à midi » = 12:00, « cet après-midi » = 14:00, « demain matin » = demain 09:00, « dans N minutes / heures » = maintenant + N.
+  - Moment déjà passé aujourd'hui (« ce soir » dit à 22 h) : dans 15 minutes, au quart d'heure suivant, heure_devinee = vrai.
   - Ni jour ni heure : ok = faux, manque = « le jour ou l'heure ».
 - Rien de compréhensible à rappeler : ok = faux, manque = « ce qu'il faut te rappeler ».
 - Sinon ok = vrai et manque vide.
@@ -1011,6 +1012,12 @@ class Cerveau:
                 try:
                     q = dt.datetime.fromisoformat((r.get("quand") or "").strip()[:16])
                     q = q.replace(tzinfo=self.tz) if q.tzinfo is None else q.astimezone(self.tz)
+                    devinee = bool(r.get("heure_devinee"))
+                    if q.date() == n.date() and q < n:
+                        # « ce soir » dit après 19 h : dans 15 min, au quart d'heure suivant
+                        b = n + dt.timedelta(minutes=15)
+                        q = (b + dt.timedelta(minutes=(15 - b.minute % 15) % 15)).replace(second=0, microsecond=0)
+                        devinee = True
                     if not titre:
                         manque = "ce qu'il faut te rappeler"
                     elif q < n - dt.timedelta(minutes=1) or q > n + dt.timedelta(days=366):
@@ -1018,7 +1025,7 @@ class Cerveau:
                     else:
                         rv.update({"ok": True, "titre": titre[:1].upper() + titre[1:],
                                    "quand": q.strftime("%Y-%m-%dT%H:%M"),
-                                   "heure_devinee": bool(r.get("heure_devinee"))})
+                                   "heure_devinee": devinee})
                 except ValueError:
                     manque = "le jour ou l'heure"
             else:

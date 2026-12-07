@@ -1,3 +1,6 @@
+# 0.3.1
+- Rappel dicté : un moment déjà passé aujourd'hui (« ce soir » dit à 22 h) donne un rappel dans 15 min, au quart d'heure suivant, au lieu de ne rien créer.
+
 # 0.3.0
 - Rappels dictés à la voix : une demande dont l'identifiant commence par « r » (déposée par le guichet, action `rappel_voix`) est lue par Haiku (sans les mails ni la maison) et publiée dans l'attribut `rappel_voix` du capteur (`ok`, `titre`, `quand`, `message`). Le cerveau ne crée rien : c'est l'automatisation « Skynet · rappel dicté à la voix » qui crée le rappel et envoie la notification avec « Annuler ». Identifiant en « t » = essai (publié, jamais créé). Dépense comptée à part (tâche « rappels_voix »). Réglages : `rappels_voix_actif`, `modele_rappels_voix`.
 - La boucle tourne toutes les secondes (au lieu de 5) : une question ou un rappel est vu tout de suite.
