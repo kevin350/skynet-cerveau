@@ -287,11 +287,19 @@ S_DOSSIER = _obj({
     "nom": {"type": "string"},
     "lignes": {"type": "array", "items": _obj({"quand": {"type": "string"}, "quoi": {"type": "string"}})},
 })
+METEO_TYPES = ["froid", "brouillard", "pluie", "neige", "vent", "chaud", "orage", "autre"]
+S_JOUR = _obj({
+    "date": {"type": "string"},
+    "lignes": {"type": "array", "items": _obj({"heure": {"type": "string"}, "quoi": {"type": "string"}})},
+    "meteo": {"type": "array", "items": _obj({"type": {"type": "string", "enum": METEO_TYPES},
+                                               "texte": {"type": "string"}})},
+})
 SCHEMA_BRIEF = _obj({
     "entete": {"type": "string"},
     "propositions": {"type": "array", "items": S_PROP},
     "maison_gere": {"type": "string"},
     "semaine": {"type": "string"},
+    "semaine_jours": {"type": "array", "items": S_JOUR},
     "dossiers": {"type": "array", "items": S_DOSSIER},
     "ecartes": {"type": "array", "items": S_ECART},
 })
@@ -547,6 +555,46 @@ def _norm(t):
     t = (t or "").lower()
     t = re.sub(r"[^a-zàâäéèêëîïôöùûüç0-9 ]", " ", t)
     return " ".join(t.split())
+
+
+JOURS_COURTS = ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."]
+
+
+def semaine_par_jour(jours, tz, horizon=14):
+    """« Plus tard dans la semaine » rangé par jour (maquette CE3). Le jour et le numéro sont
+    calculés par le code à partir de la date : jamais de jour faux. Dates passées, d'aujourd'hui
+    ou trop lointaines retirées ; un même jour fusionné ; jours vides retirés ; 8 jours au plus."""
+    auj = maintenant(tz).date()
+    par = {}
+    for j in jours or []:
+        try:
+            d = dt.date.fromisoformat((j.get("date") or "")[:10])
+        except ValueError:
+            continue
+        if not (auj < d <= auj + dt.timedelta(days=horizon)):
+            continue
+        x = par.setdefault(d, {"lignes": [], "meteo": []})
+        for l in j.get("lignes") or []:
+            quoi = (l.get("quoi") or "").strip()
+            if not quoi:
+                continue
+            h = (l.get("heure") or "").strip()
+            h = h if re.fullmatch(r"[0-2]\d:[0-5]\d", h) else ""
+            x["lignes"].append({"heure": h, "quoi": quoi[:120]})
+        for w in j.get("meteo") or []:
+            texte = (w.get("texte") or "").strip()
+            if texte:
+                t = w.get("type") if w.get("type") in METEO_TYPES else "autre"
+                x["meteo"].append({"type": t, "texte": texte[:40]})
+    out = []
+    for d in sorted(par):
+        x = par[d]
+        if not (x["lignes"] or x["meteo"]):
+            continue
+        x["lignes"].sort(key=lambda l: (l["heure"] == "", l["heure"]))
+        out.append({"date": d.isoformat(), "jour": JOURS_COURTS[d.weekday()], "num": str(d.day),
+                    "lignes": x["lignes"][:6], "meteo": x["meteo"][:3]})
+    return out[:8]
 
 
 def jours_faux(texte, tz):
@@ -908,7 +956,11 @@ class Cerveau:
                             "combien de choses régler et ce que la maison gère seule. Trois propositions "
                             "au plus. « maison_gere » : ce que la maison fait seule et qu'il n'a pas à "
                             "faire (vide si rien). « semaine » : ce qui compte plus tard dans la semaine "
-                            "(vide si rien). « dossiers » : les dossiers en cours (8 au plus), chacun avec ses "
+                            "(vide si rien). « semaine_jours » : la même chose rangée par jour, sans aujourd'hui "
+                            "(« date » AAAA-MM-JJ prise dans le calendrier ; « lignes » : une chose par ligne, "
+                            "« heure » HH:MM ou vide, « quoi » court avec une majuscule, sans le jour ni l'heure ; "
+                            "« meteo » : seulement ce qui mérite d'être surveillé ce jour-là, en 2 à 4 mots "
+                            "(« Nuit vers 0° », « Brouillard »), sinon vide). « dossiers » : les dossiers en cours (8 au plus), chacun avec ses "
                             "dates clés (« quand » court : « mar. 8 », « 30/11 », « auj. 13:30 » ; « quoi » en une ligne). "
                             "Reprends « dossiers_actuels » et mets-les à jour d'après les données ; retire un "
                             "dossier terminé ou clos dans le carnet.\n\nDonnées :\n" + contenu)
@@ -928,6 +980,7 @@ class Cerveau:
                     "propositions": props,
                     "maison_gere": r.get("maison_gere", ""),
                     "semaine": r.get("semaine", ""),
+                    "semaine_jours": semaine_par_jour(r.get("semaine_jours"), self.tz),
                     "ecrit_par": f"{modele} · effort {effort}",
                     "cout_eur": round(self.dep.eur(usd), 3),
                 }

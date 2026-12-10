@@ -1,3 +1,6 @@
+# 0.3.2
+- Briefs : « Plus tard dans la semaine » est aussi rendu jour par jour (`semaine_jours` : date, jour et numéro calculés par le code, lignes avec heure, météo à surveiller en étiquettes), pour l'affichage en cartes (maquette CE3). Le paragraphe `semaine` reste publié.
+
 # 0.3.1
 - Rappel dicté : un moment déjà passé aujourd'hui (« ce soir » dit à 22 h) donne un rappel dans 15 min, au quart d'heure suivant, au lieu de ne rien créer.
 
