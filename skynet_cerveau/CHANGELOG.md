@@ -1,3 +1,17 @@
+# 0.4.0
+- Consignes réécrites d'après une semaine d'usage : le cerveau doit croiser deux infos qu'il a déjà et en tirer une recommandation. Genres attendus : cocher un rappel sur preuve écrite (le titre dit quels rappels), caler un rappel sur l'heure réelle, échéance lue dans un mail sans rappel, chose arrivée pendant une absence, appareil pas prêt pour une tâche, suite logique d'un rappel coché, rappel reporté plusieurs fois (proposer un créneau, jamais le retirer), alerte de compte que rien n'explique (jamais rassurer), météo qui touche un départ du lendemain. Une question à poser (fait manquant) est notée dans les écartés (« Question possible : »).
+- Masquer une proposition = « j'ai vu » : plus aucune leçon tirée d'un masquage (consignes et rangement de nuit). Seul « Pas besoin » veut dire non.
+- Relecture : elle arrête ce qui est faux, pas ce qui est utile. Verdict garder / plus tard (avec l'heure) / refuser ; un fait faux ou déjà dit est toujours refusé.
+- Mise en attente : une proposition juste mais en avance (champ `a_partir_de`, ou verdict « plus tard ») est gardée dans `attente.json` et ressort à son heure, recontrôlée en code, sans être réécrite ni relue chaque heure. Publiée dans l'attribut `en_attente`.
+- Anti-répétition par fait (action + rappel ou mail visé) au lieu du sujet : un nouveau mail rouvre un sujet ; « déjà en attente » bloqué en code.
+- Heures locales partout (le « depuis » des entités et des personnes était en UTC). Présence : sorties et retours du jour, premier départ des jours récents.
+- Fiche des mails : `rappel_le` devient `rappel_conseille_le` (ce n'est pas un rappel), `fait` devient `ce_qu_il_en_a_fait`, `lie` transmis. Mails traités sur 14 jours sans les pubs ; fiches utiles gardées 60 jours (`preuves.json`, attribut de données `mails_plus_anciens`).
+- Rappels : nombre de reports suivi par rappel (hors routines, `reports.json`), heure de coche des rappels cochés.
+- Événement « rappel coché » (hors routines) dans le guetteur.
+- Brief du lever : phrase du jour (`aujourdhui` : retrait, rendez-vous), ajoutée à l'en-tête, jours contrôlés.
+- Version de Home Assistant fournie au cerveau.
+- Capteur allégé (brief d'un autre jour, vieille réponse, paragraphe en double, écartés) pour que HA garde son historique ; trace complète des écartés dans `/data/ecartes/AAAA-MM-JJ.json` (14 jours).
+
 # 0.3.2
 - Briefs : « Plus tard dans la semaine » est aussi rendu jour par jour (`semaine_jours` : date, jour et numéro calculés par le code, lignes avec heure, météo à surveiller en étiquettes), pour l'affichage en cartes (maquette CE3). Le paragraphe `semaine` reste publié.
 
