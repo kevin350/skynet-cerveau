@@ -1,3 +1,8 @@
+# 0.6.0
+- Champ `a_la_maison` dans chaque proposition : vrai quand la chose se fait sur place. L'affichage range ces points en « À ton retour » quand la personne suivie n'est pas à la maison, et le bouton conseillé suit.
+- Attribut `personne` du capteur (l'entité de la personne suivie), pour l'affichage.
+- « Plus tard » : un suivi `plus_tard` (quand = heure locale ou `retour`) retire la proposition de l'écran et la met en attente ; elle revient à l'heure choisie, ou quand la personne rentre à la maison (après l'appui), sans être réécrite ni relue, ni bloquée par l'anti-répétition. Un rappel conseillé dont l'heure est passée entre-temps est recalé au prochain 19:00 (sinon le lendemain 08:00). Une attente « au retour » de plus de 3 jours est abandonnée.
+
 # 0.5.0
 - Deux nouvelles actions pour les propositions (pas pour les réponses de « Demander ») : `rappel_reporter` (recaler un rappel ouvert : cible = son uid, quand = la nouvelle heure) et `question_oui_non` (une question quand un fait manque pour faire un lien : titre = la question, action.titre = ce que fait le oui, cible = rappel à cocher si oui).
 - Contrôles en code : rappel à recaler existant, nouvelle heure dans les 90 jours et différente de l'actuelle (l'heure d'avant est ajoutée pour l'affichage, `action.avant`) ; une question par jour au plus, jamais en complément, jamais déjà répondue (lignes « Réponse : » du carnet) ; le titre d'un rappel à cocher ou à recaler est toujours celui de la liste.
