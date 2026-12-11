@@ -1,3 +1,9 @@
+# 0.5.0
+- Deux nouvelles actions pour les propositions (pas pour les réponses de « Demander ») : `rappel_reporter` (recaler un rappel ouvert : cible = son uid, quand = la nouvelle heure) et `question_oui_non` (une question quand un fait manque pour faire un lien : titre = la question, action.titre = ce que fait le oui, cible = rappel à cocher si oui).
+- Contrôles en code : rappel à recaler existant, nouvelle heure dans les 90 jours et différente de l'actuelle (l'heure d'avant est ajoutée pour l'affichage, `action.avant`) ; une question par jour au plus, jamais en complément, jamais déjà répondue (lignes « Réponse : » du carnet) ; le titre d'un rappel à cocher ou à recaler est toujours celui de la liste.
+- Champ `coche_vu` : une coche « Vu » à côté du réveil quand l'info suffit peut-être (colis livré pendant une absence).
+- Consignes : genre B (recaler au lieu d'ouvrir les rappels), D (coche Vu), F (question oui / non au lieu d'un écarté), H (recaler sur un créneau libre, 19:00 par défaut), suivi « Vu » traité comme « Masqué », réponses du carnet utilisées comme des faits.
+
 # 0.4.0
 - Consignes réécrites d'après une semaine d'usage : le cerveau doit croiser deux infos qu'il a déjà et en tirer une recommandation. Genres attendus : cocher un rappel sur preuve écrite (le titre dit quels rappels), caler un rappel sur l'heure réelle, échéance lue dans un mail sans rappel, chose arrivée pendant une absence, appareil pas prêt pour une tâche, suite logique d'un rappel coché, rappel reporté plusieurs fois (proposer un créneau, jamais le retirer), alerte de compte que rien n'explique (jamais rassurer), météo qui touche un départ du lendemain. Une question à poser (fait manquant) est notée dans les écartés (« Question possible : »).
 - Masquer une proposition = « j'ai vu » : plus aucune leçon tirée d'un masquage (consignes et rangement de nuit). Seul « Pas besoin » veut dire non.
