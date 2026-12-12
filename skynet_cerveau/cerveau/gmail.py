@@ -263,16 +263,39 @@ class Gmail:
         self._envoyer(msg)
         return [x[1] for x in a + cc]
 
-    def transferer(self, orig, destinataires, texte=""):
+    @staticmethod
+    def _adresses(destinataires):
         a = []
         for d in destinataires or []:
             d = (d or "").strip()
-            if adresse_valide(d) and d.lower() not in [x.lower() for x in a]:
+            if not adresse_valide(d):
+                raise ErreurGmail(f"Adresse invalide : {d[:60]}")
+            if d.lower() not in [x.lower() for x in a]:
                 a.append(d)
         if not a:
-            raise ErreurGmail("Aucune adresse valide pour le transfert.")
+            raise ErreurGmail("Aucune adresse valide.")
         if len(a) > 5:
-            raise ErreurGmail("5 destinataires au plus pour un transfert.")
+            raise ErreurGmail("5 destinataires au plus.")
+        return a
+
+    def nouveau(self, destinataires, sujet, texte):
+        """Un nouveau mail (sans mail d'origine), aux adresses choisies par l'utilisateur."""
+        a = self._adresses(destinataires)
+        texte = (texte or "").strip()
+        if not texte:
+            raise ErreurGmail("Message vide.")
+        msg = EmailMessage()
+        msg["From"] = self._de()
+        msg["To"] = ", ".join(a)
+        msg["Subject"] = (sujet or "").strip()[:200]
+        msg["Date"] = email.utils.formatdate(localtime=True)
+        msg["Message-ID"] = email.utils.make_msgid(domain=self.adresse.split("@")[-1])
+        msg.set_content(texte + "\n")
+        self._envoyer(msg)
+        return a
+
+    def transferer(self, orig, destinataires, texte=""):
+        a = self._adresses(destinataires)
         sujet = str(orig.get("Subject", "")).strip()
         if not re.match(r"^\s*(fwd?|tr)\s*:", sujet, re.I):
             sujet = "Fwd: " + sujet

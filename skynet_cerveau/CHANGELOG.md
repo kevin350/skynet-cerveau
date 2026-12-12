@@ -1,3 +1,6 @@
+# 0.9.1
+- Envoi d'un nouveau mail (`type: nouveau`, `a`, `sujet`, `texte`), sans mail d'origine, aux adresses choisies (5 au plus). Une adresse invalide arrête l'envoi au lieu d'être ignorée.
+
 # 0.9.0
 - Gmail : réglages `gmail_adresse`, `gmail_mot_de_passe` (mot de passe d'application Google, champ masqué), `gmail_nom` (nom affiché à l'envoi). Connexion vérifiée au démarrage puis toutes les 6 h, sans rien lire ni envoyer ; résultat publié dans l'attribut `gmail` (`pret`, `erreur`, `verifie_le`).
 - Envoi : une demande déposée par le guichet dans la liste `liste_envois` (titre « envoi|id », description JSON `{type: repondre|transferer, uid, de, sujet, texte, tous, a, le, relance}`) est envoyée une seule fois, depuis Gmail, si elle a moins de 15 minutes ; `envois_max_jour` au plus par jour. Réponse : destinataires tirés des en-têtes du mail d'origine (Reply-To, sinon From ; « tous » ajoute To et Cc), en-têtes In-Reply-To / References pour rester dans la conversation, mail cité. Transfert : 5 adresses au plus, texte d'origine et pièces jointes (20 Mo au plus). Résultat dans l'attribut `envois` (8 derniers, sans le texte) et `envois.json`. L'app ne touche pas à la liste : la carte la range.

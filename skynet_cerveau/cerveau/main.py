@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, texte_de
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -2421,8 +2421,14 @@ class Cerveau:
                           and x.get("statut") == "envoyé"]
                 if len(compte) >= int(self.opts.get("envois_max_jour", 20)):
                     raise ErreurGmail("Maximum d'envois du jour atteint : rien n'a été envoyé.")
-                orig = self.gmail.original(d.get("uid"), d.get("de", ""), d.get("sujet", ""))
-                if d.get("type") == "repondre":
+                if d.get("type") == "nouveau":
+                    rec["a"] = self.gmail.nouveau(d.get("a") or [], d.get("sujet", ""), d.get("texte", ""))
+                    orig = None
+                else:
+                    orig = self.gmail.original(d.get("uid"), d.get("de", ""), d.get("sujet", ""))
+                if d.get("type") == "nouveau":
+                    pass
+                elif d.get("type") == "repondre":
                     rec["a"] = self.gmail.repondre(orig, d.get("texte", ""), bool(d.get("tous")))
                 elif d.get("type") == "transferer":
                     rec["a"] = self.gmail.transferer(orig, d.get("a") or [], d.get("texte", ""))
