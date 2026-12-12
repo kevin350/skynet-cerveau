@@ -26,5 +26,6 @@ Uniquement son capteur `sensor.skynet_cerveau` (propositions, briefs, ce qu'elle
 - `personne` : l'entité `person.…` dont le retour à la maison compte ; `appareils` : les entités dont la fin de marche compte (robots, lave-vaisselle…).
 - `modele_*`, `effort_*` : le modèle et l'effort de chaque tâche.
 - `liste_rappels`, `liste_mails`, `liste_carnet`, `script_etat`, `meteo`, `entites`.
+- Courses : `courses_actif`, `jour_courses` (0 = lundi … 6 = dimanche), `heure_courses`, `modele_courses`, `effort_courses`, `modele_pourquoi`, `effort_pourquoi`, `liste_bring`, `liste_journal_courses`, `liste_courses_carnet`, `liste_courses_ub`, `liste_commandes`. Propositions Drive / Biocoop le jour réglé, « pourquoi ? » après une commande Drive validée ; tout passe par un appui (guichet).
 
 Les réglages sont lus au démarrage : redémarrer l'app après une modification.

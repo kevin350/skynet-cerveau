@@ -1,5 +1,5 @@
 name: "Skynet cerveau"
-version: "0.6.0"
+version: "0.7.0"
 slug: "skynet_cerveau"
 description: "Lit la maison, les rappels et les mails triés, réfléchit avec Claude et dépose des propositions. Ne commande jamais rien."
 url: "https://github.com/kevin350/skynet-cerveau"
@@ -54,6 +54,18 @@ options:
   script_etat: "script.etat_a_date_skynet"
   meteo: ""
   entites: []
+  courses_actif: true
+  jour_courses: 3
+  heure_courses: "16:30"
+  modele_courses: "claude-sonnet-5-5"
+  effort_courses: "medium"
+  modele_pourquoi: "claude-sonnet-5-5"
+  effort_pourquoi: "low"
+  liste_bring: "todo.maison"
+  liste_journal_courses: "todo.journal_courses_maison"
+  liste_courses_carnet: "todo.courses_carnet"
+  liste_courses_ub: "todo.courses_ub"
+  liste_commandes: "todo.courses_commandes"
 schema:
   cle_api: "password?"
   prenom: "str?"
@@ -100,3 +112,15 @@ schema:
   meteo: "str?"
   entites:
     - str
+  courses_actif: "bool?"
+  jour_courses: "int(0,6)?"
+  heure_courses: "match(^[0-2][0-9]:[0-5][0-9]$)?"
+  modele_courses: "str?"
+  effort_courses: "list(low|medium|high|xhigh|max)?"
+  modele_pourquoi: "str?"
+  effort_pourquoi: "list(low|medium|high|xhigh|max)?"
+  liste_bring: "str?"
+  liste_journal_courses: "str?"
+  liste_courses_carnet: "str?"
+  liste_courses_ub: "str?"
+  liste_commandes: "str?"

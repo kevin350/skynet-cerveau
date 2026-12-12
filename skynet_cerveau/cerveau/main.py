@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1038,6 +1038,427 @@ class Guetteur:
 
 # ---------------------------------------------------------------- un passage
 
+# ---------------------------------------------------------------- courses (0.7.0)
+# Partie Courses du cerveau : propositions du jeudi (Drive et Biocoop) et « pourquoi ? » après une
+# commande Drive. Mêmes droits que le reste : il lit, il dépose dans son capteur, il ne commande rien.
+# L'ajout à Bring et les réponses passent par le guichet, après un appui.
+
+COURSES_RAISONS = ["Habitude", "Envie", "Promo", "Saison", "Remplacement", "Fête"]
+
+S_COURSE = _obj({"mot": {"type": "string"}, "raison": {"type": "string"}})
+SCHEMA_COURSES = _obj({
+    "drive": {"type": "array", "items": S_COURSE},
+    "biocoop": {"type": "array", "items": S_COURSE},
+    "ecartes": {"type": "array", "items": S_ECART},
+})
+SCHEMA_POURQUOI = _obj({
+    "lignes": {"type": "array", "items": _obj({
+        "produit": {"type": "string"}, "detail": {"type": "string"}})},
+    "ecartes": {"type": "array", "items": S_ECART},
+})
+
+CONSIGNES_COURSES = """Tu es la partie Courses du cerveau de Skynet, l'assistant de {prenom}. Tu écris en français, en tutoyant, sans jargon.
+
+La maison fait ses courses dans deux magasins : le Drive Intermarché (commande en ligne, le plus souvent le jeudi soir, retrait le lendemain ou le surlendemain) et la Biocoop (sur place, le samedi). La liste de courses commune est Bring (« bring_ouverts » = ce qui est déjà noté). L'onglet Courses montre déjà, pour le Drive, les achats « Recommandé » du moteur (reco 70 et plus dans « ub ») : tu ne les répètes pas.
+
+Le carnet Courses (« carnet ») est la seule source des règles : le magasin de chaque mot, les règles de choix, ce qui va ensemble, le rythme et la saison, les envies, les habitudes, et les réponses « Après commande : produit → raison » données par {prenom}. Une ligne « Après commande » dit pourquoi un achat a été fait : « Habitude » compte comme un rythme ; « Envie », « Promo », « Fête », « Remplacement » ne font pas une habitude ; « Saison » vaut pour la même saison.
+
+Ce que tu apportes, et que le moteur ne voit pas : la saison (date du jour), ce qui va ensemble (un mot de Bring qui en appelle un autre), une habitude du carnet, une envie qui date (jamais d'office, une par semaine au plus), le rythme de la Biocoop lu dans le journal des coches.
+
+Tu ne proposes jamais : un article déjà dans Bring (même écrit autrement), une promo (pas de promos le jeudi), un premier prix, un achat de fête comme une habitude, ce que {prenom} a écarté ces deux dernières semaines (« ecartes_par_lui »), un article qui n'a aucun appui dans les données. Dans le doute, tu ne proposes pas : une liste vide est une bonne réponse."""
+
+CONSIGNE_JEUDI = """Propositions Courses de la semaine. Pour chaque magasin, 4 au plus (souvent 0 à 2).
+« mot » : le mot tel qu'il l'écrit dans Bring (pris dans « ub », le journal ou le carnet), court, avec une majuscule.
+« raison » : 45 caractères au plus, le fait qui le justifie (« Tu as mis Quenelles », « Chaque samedi depuis le 05/12 », « L'hiver, plus souvent »). Pas de prix inventé.
+Le magasin suit les lignes « Magasin » du carnet ; un mot de la Biocoop ne va jamais dans « drive ».
+« ecartes » : ce que tu as hésité à proposer et pourquoi (3 au plus).
+
+Données :
+"""
+
+CONSIGNE_POURQUOI = """Une commande Drive vient d'être validée. Trouve les écarts : les produits de la commande qui ne viennent pas de la liste préparée (« liste_preparee » : mots de Bring cochés ou ouverts autour de la commande) ni des achats « Recommandé » du moteur (reco 70 et plus dans « ub »), et ceux qui remplacent l'habituel (le carnet le dit, lignes « Mot »).
+Pour chaque écart, 6 au plus, les plus parlants d'abord :
+« produit » : court, tel qu'on le reconnaît (« Mouchoirs Labell × 2 », « Grana Padano râpé »), pris dans la commande ; ajoute « × N » si la quantité dépasse 1.
+« detail » : 40 caractères au plus : « ajouté par toi », « pas dans ta liste », « à la place de l'habituel ».
+Rien d'autre : pas les produits qui correspondent à un mot de la liste préparée (même écrit autrement : « Jus fruits » = Pago ACE), pas les fruits et légumes. Pas d'écart : liste vide.
+
+Données :
+"""
+
+
+def _num(t):
+    try:
+        return float(str(t).replace("€", "").replace(",", ".").replace(" ", "").strip())
+    except ValueError:
+        return None
+
+
+def lire_commande(item):
+    """Une ligne de la liste des commandes (écrite par l'automatisation HA à l'arrivée du mail
+    « Votre commande est validée ! »). Description = « COMMANDE {json} ». Produits relus en code
+    (nom, format, xN, prix unitaire, total) ; le texte brut reste joint si la lecture échoue."""
+    d = (item.get("description") or "").strip()
+    if d.startswith("COMMANDE "):
+        d = d[9:]
+    try:
+        f = json.loads(d or "{}")
+    except ValueError:
+        f = {}
+    lignes = [l.strip() for l in (f.get("texte") or "").splitlines() if l.strip()]
+    produits = []
+    for i, l in enumerate(lignes):
+        m = re.fullmatch(r"x\s?(\d{1,3})", l)
+        if not m or i < 2:
+            continue
+        fmt = lignes[i - 1]
+        if "indisponible" in fmt.lower():
+            continue
+        prix = _num(lignes[i + 1]) if i + 1 < len(lignes) else None
+        produits.append({"nom": lignes[i - 2][:90], "format": fmt[:50], "qte": int(m.group(1)), "prix": prix})
+    return {"uid": item.get("uid"), "titre": item.get("summary") or "", "n": str(f.get("n") or ""),
+            "recu": f.get("recu") or "", "retrait": f.get("retrait") or "", "total": f.get("total") or "",
+            "produits": produits, "texte": "" if produits else (f.get("texte") or "")[:5000]}
+
+
+def _mot_n(t):
+    t = _norm(t)
+    for a, b in (("é", "e"), ("è", "e"), ("ê", "e"), ("ë", "e"), ("à", "a"), ("â", "a"), ("ä", "a"), ("ô", "o"),
+                 ("ö", "o"), ("î", "i"), ("ï", "i"), ("û", "u"), ("ù", "u"), ("ü", "u"), ("ç", "c")):
+        t = t.replace(a, b)
+    return re.sub(r"s\b", "", t)  # pluriel simple
+
+
+def meme_mot(a, b):
+    """« Bieres » = « Bière », « Jus » = « Jus pomme », mais « Quenelles » ≠ « Sauce à quenelles »."""
+    a, b = _mot_n(a), _mot_n(b)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    court, long_ = sorted((a, b), key=len)
+    return len(court) >= 3 and long_.split(" ")[0] == court
+
+
+class Courses:
+    """Données et tâches Courses. Les listes sont lues seulement par ces tâches (pas par le passage
+    de chaque heure, pour ne pas payer leur relecture)."""
+
+    def __init__(self, c):
+        self.c = c  # le Cerveau
+
+    # -- réglages
+    def o(self, cle, defaut):
+        v = self.c.opts.get(cle)
+        return defaut if v in (None, "") else v
+
+    def actif(self):
+        return bool(self.o("courses_actif", True))
+
+    def _liste(self, eid, statuts):
+        r = self.c.ha.lire("todo", "get_items", {"entity_id": eid, "status": statuts})
+        return (r.get(eid) or {}).get("items", [])
+
+    def etat(self):
+        return self.c.etat.setdefault("courses", {"propositions": None, "pourquoi": None, "dernier_pourquoi": None})
+
+    # -- lecture
+    def lire(self, jours_journal=70):
+        tz = self.c.tz
+        n = maintenant(tz)
+        f = {"maintenant": n.strftime("%Y-%m-%d %H:%M") + f" ({JOURS[n.weekday()]})", "erreurs_lecture": []}
+
+        def essai(nom, fn):
+            try:
+                f[nom] = fn()
+            except Exception as e:
+                f["erreurs_lecture"].append(f"{nom} : {e}")
+
+        essai("bring_ouverts", lambda: [{"mot": i.get("summary"), "note": (i.get("description") or "")[:60]}
+                                        for i in self._liste(self.o("liste_bring", "todo.maison"), ["needs_action"])])
+
+        def journal():
+            lim = (n.date() - dt.timedelta(days=jours_journal)).isoformat()
+            out = []
+            for i in self._liste(self.o("liste_journal_courses", "todo.journal_courses_maison"),
+                                 ["needs_action", "completed"]):
+                d = i.get("description") or ""
+                if "ANNULÉ" in d or (i.get("due") or "") < lim:
+                    continue
+                x = {"mot": i.get("summary"), "le": (d[:16] or i.get("due") or "")}
+                if "AUTRE MAGASIN" in d:
+                    x["autre_magasin"] = d.split("AUTRE MAGASIN", 1)[1].strip(" :·")[:80]
+                elif " · " in d:
+                    x["precision"] = d.split(" · ", 1)[1][:40]
+                out.append(x)
+            return out
+        essai("journal", journal)
+
+        essai("carnet", lambda: [{"uid": i.get("uid"), "ligne": i.get("summary"),
+                                  "detail": (i.get("description") or "")[:80]}
+                                 for i in self._liste(self.o("liste_courses_carnet", "todo.courses_carnet"), ["needs_action"])])
+
+        def ub():
+            out = []
+            for i in self._liste(self.o("liste_courses_ub", "todo.courses_ub"), ["needs_action"]):
+                d = (i.get("description") or "")
+                try:
+                    x = json.loads(d[3:] if d.startswith("UB ") else d)
+                except ValueError:
+                    continue
+                y = {"mot": i.get("summary"), "mots": x.get("mots") or [], "reco": x.get("reco"),
+                     "magasin": "Biocoop" if x.get("magasin") == "B" else "Drive", "prix": x.get("prix")}
+                for k in ("type", "delai", "dernier", "prevision"):
+                    if x.get(k) not in (None, ""):
+                        y[k] = x[k]
+                out.append(y)
+            return out
+        essai("ub", ub)
+
+        essai("commandes", lambda: [lire_commande(i) for i in
+                                    self._liste(self.o("liste_commandes", "todo.courses_commandes"),
+                                                ["needs_action", "completed"])][-6:])
+        return f
+
+    def ecartes_par_lui(self, jours=14):
+        """Propositions Courses que la carte a notées « pas cette fois » (suivi masqué, sujet Courses)."""
+        ls = self.c.opts.get("liste_suivi")
+        if not ls:
+            return []
+        n = maintenant(self.c.tz)
+        lim = (n - dt.timedelta(days=jours)).isoformat()[:16]
+        return [{"mot": s.get("titre"), "le": s.get("le", "")[:10]} for s in lire_suivi(self.c.ha, ls)
+                if s.get("sujet") == "Courses" and s.get("quoi") in ("masque", "pas_besoin") and s.get("le", "") >= lim]
+
+    # -- propositions du jeudi
+    def jeudi(self):
+        c = self.c
+        n = maintenant(c.tz)
+        auj = n.date().isoformat()
+        modele = self.o("modele_courses", "claude-sonnet-5-5")
+        effort = self.o("effort_courses", "medium")
+        e = self.etat()
+        try:
+            f = self.lire()
+            f["ecartes_par_lui"] = self.ecartes_par_lui()
+            f["calendrier"] = calendrier(c.tz, 10)
+            # le contenu des dernières commandes, en court : ce qui a été pris et quand
+            f["dernieres_commandes"] = [{"recu": k["recu"][:10], "produits": [p["nom"][:50] for p in k["produits"]][:40]}
+                                        for k in f.pop("commandes", [])[-4:]]
+            prenom = (c.opts.get("prenom") or "l'utilisateur").strip()
+            r, usd = appeler_claude(c.opts, c.dep, auj, "courses", modele, effort,
+                                    CONSIGNES_COURSES.replace("{prenom}", prenom),
+                                    CONSIGNE_JEUDI + json.dumps(f, ensure_ascii=False), SCHEMA_COURSES, 3000)
+            props, ecartes = self.controler(r, f)
+            e["propositions"] = {"le": n.isoformat(timespec="minutes"), "drive": props["drive"],
+                                 "biocoop": props["biocoop"], "drive_fini": False,
+                                 "ecrit_par": f"{modele} · effort {effort}", "cout_eur": round(c.dep.eur(usd), 3)}
+            e["ecartes"] = (r.get("ecartes", []) + ecartes)[-8:]
+            e["erreur"] = None
+            log(f"courses : {len(props['drive'])} Drive, {len(props['biocoop'])} Biocoop, {len(ecartes)} écartée(s) par le code")
+        except PlafondAtteint as ex:
+            log(ex)
+        except Exception as ex:
+            e["erreur"] = f"courses : {ex}"[:300]
+            log("erreur courses", ex)
+            traceback.print_exc()
+        c.publier()
+
+    def controler(self, r, f):
+        """En code : mot court et non vide, pas déjà dans Bring, pas écarté par lui ces 14 jours,
+        pas deux fois, magasin d'une UB connue respecté, 4 par magasin."""
+        ouverts = [x.get("mot") or "" for x in f.get("bring_ouverts") or []]
+        refuses = [x.get("mot") or "" for x in f.get("ecartes_par_lui") or []]
+        ub = f.get("ub") or []
+        out, ecartes, vus = {"drive": [], "biocoop": []}, [], []
+        for mag in ("drive", "biocoop"):
+            for p in r.get(mag) or []:
+                mot = (p.get("mot") or "").strip()[:40]
+                raison = (p.get("raison") or "").strip()[:70]
+                if not mot:
+                    continue
+                if any(meme_mot(mot, o) for o in ouverts):
+                    ecartes.append({"sujet": mot, "raison": "contrôle : déjà dans Bring"})
+                    continue
+                if any(meme_mot(mot, o) for o in refuses):
+                    ecartes.append({"sujet": mot, "raison": "contrôle : écarté par lui ces 14 jours"})
+                    continue
+                if any(meme_mot(mot, v) for v in vus):
+                    continue
+                u = next((x for x in ub if any(meme_mot(mot, m) for m in [x["mot"]] + list(x.get("mots") or []))), None)
+                cible = mag
+                if u:
+                    cible = "biocoop" if u["magasin"] == "Biocoop" else "drive"
+                q = {"id": uuid.uuid4().hex[:10], "mot": mot, "raison": raison}
+                if u and cible == "drive" and isinstance(u.get("prix"), (int, float)):
+                    q["prix"] = round(float(u["prix"]), 2)
+                if len(out[cible]) < 4:
+                    out[cible].append(q)
+                    vus.append(mot)
+        return out, ecartes
+
+    # -- « pourquoi ? » après la commande
+    def preparee(self, f, recu):
+        """Ce qui était dans la liste au moment de la commande : mots du journal cochés de 36 h avant
+        à 3 h après le mail, plus les mots encore ouverts dans Bring."""
+        try:
+            q = dt.datetime.fromisoformat(recu)
+        except ValueError:
+            q = maintenant(self.c.tz)
+        if q.tzinfo is None:
+            q = q.replace(tzinfo=self.c.tz)
+        mots = []
+        for j in f.get("journal") or []:
+            try:
+                t = dt.datetime.strptime(j["le"][:16], "%d/%m/%Y %H:%M").replace(tzinfo=self.c.tz)
+            except (ValueError, KeyError):
+                continue
+            if q - dt.timedelta(hours=36) <= t <= q + dt.timedelta(hours=3) and not j.get("autre_magasin"):
+                mots.append(j["mot"] + (f" ({j['precision']})" if j.get("precision") else ""))
+        mots += [x["mot"] for x in f.get("bring_ouverts") or [] if x.get("mot")]
+        return sorted(set(mots))
+
+    def apres_commande(self, k):
+        c = self.c
+        n = maintenant(c.tz)
+        auj = n.date().isoformat()
+        modele = self.o("modele_pourquoi", "claude-sonnet-5-5")
+        effort = self.o("effort_pourquoi", "low")
+        e = self.etat()
+        # la commande est passée : les propositions Drive de la semaine se taisent
+        if e.get("propositions"):
+            e["propositions"]["drive"] = []
+            e["propositions"]["drive_fini"] = True
+        try:
+            f = self.lire()
+            f.pop("commandes", None)
+            donnees = {"commande": {"recue_le": k["recu"][:16], "produits": k["produits"]} if k["produits"]
+                       else {"recue_le": k["recu"][:16], "texte": k["texte"]},
+                       "liste_preparee": self.preparee(f, k["recu"]),
+                       "ub": [u for u in f.get("ub") or [] if (u.get("reco") or 0) >= 70 and u["magasin"] == "Drive"],
+                       "carnet": [x["ligne"] for x in f.get("carnet") or []]}
+            prenom = (c.opts.get("prenom") or "l'utilisateur").strip()
+            r, usd = appeler_claude(c.opts, c.dep, auj, "courses_pourquoi", modele, effort,
+                                    CONSIGNES_COURSES.replace("{prenom}", prenom),
+                                    CONSIGNE_POURQUOI + json.dumps(donnees, ensure_ascii=False), SCHEMA_POURQUOI, 2000)
+            # en code : chaque produit doit se retrouver dans la commande
+            source = _mot_n(" ".join(p["nom"] for p in k["produits"]) or k["texte"])
+            lignes = []
+            for x in r.get("lignes") or []:
+                p = (x.get("produit") or "").strip()[:60]
+                base = _mot_n(re.sub(r"[×x]\s*\d+\s*$", "", p))
+                mots = [m for m in base.split(" ") if len(m) >= 4]
+                if not p or not mots or not any(m in source for m in mots):
+                    continue
+                lignes.append({"produit": p, "detail": (x.get("detail") or "").strip()[:50]})
+            lignes = lignes[:6]
+            try:
+                jour = dt.datetime.fromisoformat(k["recu"]).astimezone(c.tz).strftime("%d/%m")
+            except ValueError:
+                jour = n.strftime("%d/%m")
+            if lignes:
+                e["pourquoi"] = {"id": "p" + uuid.uuid4().hex[:9], "commande": k["n"], "jour": jour,
+                                 "le": n.isoformat(timespec="minutes"), "lignes": lignes, "raisons": COURSES_RAISONS,
+                                 "ecrit_par": f"{modele} · effort {effort}", "cout_eur": round(c.dep.eur(usd), 3)}
+                log(f"courses : pourquoi ? {len(lignes)} écart(s) pour la commande du {jour}")
+            else:
+                e["dernier_pourquoi"] = {"commande": k["n"], "jour": jour, "le": n.isoformat(timespec="minutes"),
+                                         "fin": "aucun écart"}
+                log(f"courses : commande du {jour} sans écart")
+            e["erreur"] = None
+        except PlafondAtteint as ex:
+            log(ex)
+        except Exception as ex:
+            e["erreur"] = f"courses_pourquoi : {ex}"[:300]
+            log("erreur courses pourquoi", ex)
+            traceback.print_exc()
+        c.publier()
+
+    # -- chaque minute : commandes arrivées, réponses, ménage
+    def tour(self, a_cle):
+        c = self.c
+        n = maintenant(c.tz)
+        e = self.etat()
+        vues = c.fait.get("commandes_vues")
+        lc = self.o("liste_commandes", "todo.courses_commandes")
+        s = c.ha.etat(lc)
+        nb = s.get("state") if s else None
+        if vues is None or (nb is not None and nb != c.fait.get("nb_commandes")):
+            items = self._liste(lc, ["needs_action", "completed"])
+            if vues is None:
+                # premier démarrage : les commandes déjà là sont anciennes, aucune question
+                c.fait["commandes_vues"] = [i.get("uid") for i in items][-50:]
+                c.fait["nb_commandes"] = nb
+                ecrire_json("fait.json", c.fait)
+                return
+            nouvelles = [i for i in items if i.get("uid") not in vues]
+            if nouvelles and a_cle:
+                k = lire_commande(nouvelles[-1])
+                try:
+                    recu = dt.datetime.fromisoformat(k["recu"])
+                    recu = recu if recu.tzinfo else recu.replace(tzinfo=c.tz)
+                except ValueError:
+                    recu = n
+                if n - recu < dt.timedelta(minutes=30):
+                    return  # laisser le temps de cocher Bring
+                c.fait["commandes_vues"] = (vues + [i.get("uid") for i in nouvelles])[-50:]
+                c.fait["nb_commandes"] = nb
+                ecrire_json("fait.json", c.fait)
+                if n - recu < dt.timedelta(days=2):
+                    self.apres_commande(k)
+                return
+            c.fait["nb_commandes"] = nb
+            ecrire_json("fait.json", c.fait)
+        # réponse au « pourquoi ? » (suivi « pourquoi » noté par le guichet) ou trop vieux (4 jours)
+        p = e.get("pourquoi")
+        if p and (time.time() - (c.fait.get("courses_suivi_lu") or 0)) > 60:
+            c.fait["courses_suivi_lu"] = time.time()
+            fin = None
+            ls = c.opts.get("liste_suivi")
+            if ls:
+                try:
+                    if any(x.get("id") == p["id"] and x.get("quoi") == "pourquoi" for x in lire_suivi(c.ha, ls)):
+                        fin = "répondu"
+                except Exception as ex:
+                    log("suivi illisible :", ex)
+            if not fin and p.get("le", "") < (n - dt.timedelta(days=4)).isoformat():
+                fin = "sans réponse (4 jours)"
+            if fin:
+                e["dernier_pourquoi"] = {"commande": p.get("commande"), "jour": p.get("jour"),
+                                         "le": n.isoformat(timespec="minutes"), "fin": fin}
+                e["pourquoi"] = None
+                log("courses : pourquoi ?", fin)
+                c.publier()
+
+    def publie(self):
+        """Ce que l'affichage lit (attribut « courses » du capteur). Les propositions de plus de
+        6 jours ne sont plus montrées."""
+        e = self.etat()
+        n = maintenant(self.c.tz)
+        pr = e.get("propositions")
+        if pr and pr.get("le", "") < (n - dt.timedelta(days=6)).isoformat():
+            pr = None
+        return {"actif": self.actif(), "propositions": pr, "pourquoi": e.get("pourquoi"),
+                "dernier_pourquoi": e.get("dernier_pourquoi"), "ecartes": (e.get("ecartes") or [])[-5:],
+                "erreur": e.get("erreur"),
+                "prochain": self.prochain(n)}
+
+    def prochain(self, n):
+        j = int(self.o("jour_courses", 3))
+        h, m = (self.o("heure_courses", "16:30")).split(":")
+        d = n.replace(hour=int(h), minute=int(m), second=0, microsecond=0) + dt.timedelta(days=(j - n.weekday()) % 7)
+        if d <= n and self.c.fait.get("courses_jeudi") == n.date().isoformat():
+            d += dt.timedelta(days=7)
+        return d.strftime("%Y-%m-%dT%H:%M")
+
+    def heure_venue(self, n):
+        """Le jour et l'heure réglés, dans les 3 heures qui suivent, pas encore faits aujourd'hui."""
+        if n.weekday() != int(self.o("jour_courses", 3)) or self.c.fait.get("courses_jeudi") == n.date().isoformat():
+            return False
+        h, m = (self.o("heure_courses", "16:30")).split(":")
+        cible = n.replace(hour=int(h), minute=int(m), second=0, microsecond=0)
+        return cible <= n < cible + dt.timedelta(hours=3)
+
+
 class Cerveau:
     def __init__(self):
         self.opts = options()
@@ -1051,6 +1472,7 @@ class Cerveau:
         except Exception as e:
             log("fuseau non lu, Europe/Paris par défaut :", e)
         self.fait = lire_json("fait.json", {})
+        self.courses = Courses(self)
         if not self.etat.get("derniere_passe"):
             # jamais passé pour de vrai : l'heure en cours n'est pas faite
             self.fait.pop("fond", None)
@@ -1070,6 +1492,8 @@ class Cerveau:
             {"tache": "brouillons", "libelle": "Brouillons de réponse", "modele": "claude-sonnet-5-5", "effort": "medium", "actif": False},
             {"tache": "questions", "libelle": "Tes questions", "modele": m("modele_questions", "claude-sonnet-5-5"), "effort": m("effort_questions", "medium"), "actif": bool(o.get("questions_actif", True))},
             {"tache": "rappels_voix", "libelle": "Rappels dictés à la voix", "modele": m("modele_rappels_voix", "claude-haiku-5-5"), "effort": "", "actif": bool(o.get("rappels_voix_actif", True))},
+            {"tache": "courses", "libelle": "Courses : propositions du jeudi", "modele": m("modele_courses", "claude-sonnet-5-5"), "effort": m("effort_courses", "medium"), "actif": self.courses.actif()},
+            {"tache": "courses_pourquoi", "libelle": "Courses : pourquoi ? après la commande", "modele": m("modele_pourquoi", "claude-sonnet-5-5"), "effort": m("effort_pourquoi", "low"), "actif": self.courses.actif()},
             {"tache": "rangement", "libelle": "Rangement du carnet (nuit)", "modele": m("modele_rangement", "claude-sonnet-5-5"), "effort": m("effort_rangement", "low"), "actif": bool(o.get("rangement_actif", True))},
             {"tache": "bilan", "libelle": "Bilan de la semaine", "modele": m("modele_bilan", "claude-opus-5-5"), "effort": m("effort_bilan", "high"), "actif": bool(o.get("bilan_actif", True))},
         ]
@@ -1130,6 +1554,7 @@ class Cerveau:
             "en_attente": [{"sujet": a["p"].get("sujet"), "titre": a["p"].get("titre"),
                             "a_partir_de": a.get("a_partir_de")} for a in lire_json("attente.json", [])][:6],
             "personne": self.opts.get("personne") or "",
+            "courses": self.courses.publie(),
         }
         attributs = alleger(json.loads(json.dumps(attributs, ensure_ascii=False)), auj)  # copie : l'état gardé reste entier
         try:
@@ -1781,6 +2206,7 @@ class Cerveau:
         derniere_publication = time.time()
         guet = Guetteur(self.ha, self.opts, self.tz)
         dernier_guet = 0.0
+        dernier_courses = 0.0
         while True:
             try:
                 self.guetter_question()
@@ -1841,6 +2267,17 @@ class Cerveau:
                 self.fait["rangement"] = auj
                 ecrire_json("fait.json", self.fait)
                 self.rangement()
+            # courses : commandes arrivées et réponses (chaque minute), propositions du jour réglé
+            if self.courses.actif() and time.time() - dernier_courses >= 60:
+                dernier_courses = time.time()
+                try:
+                    self.courses.tour(a_cle0)
+                except Exception as e:
+                    log("courses : tour impossible :", e)
+                if a_cle0 and self.courses.heure_venue(n):
+                    self.fait["courses_jeudi"] = auj
+                    ecrire_json("fait.json", self.fait)
+                    self.courses.jeudi()
             debut, fin = int(self.opts.get("fond_debut", 6)), int(self.opts.get("fond_fin", 23))
             cle_h = n.strftime("%Y-%m-%dT%H")
             pret = time.time() - depart > 60
