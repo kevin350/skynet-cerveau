@@ -1,3 +1,13 @@
+# 0.11.0
+- Économies (bilan du 12/12) :
+  - Passage de l'heure : une empreinte de ce qui peut changer une proposition (rappels ouverts et ceux dont l'heure vient de passer, rappels cochés, mails à traiter et ce qui en a été fait, carnet, suivi, présence, attente, déjà proposé). Rien de neuf depuis le dernier passage réussi : aucun appel (réglage `fond_empreinte`).
+  - Portier (`portier_actif`, `modele_portier`, Haiku) : avant le passage de l'heure et les événements, il dit seulement s'il y a de quoi réfléchir. Non : on s'arrête là. Oui, ou portier en erreur : le cerveau réfléchit comme avant, avec le motif du portier.
+  - Événements regroupés sur 5 minutes (`evenements_delai`, avant 2).
+  - Questions simples (combien de mails ; rappels d'aujourd'hui, de ce soir, de demain) répondues par la maison, gratuitement (`questions_simples`). Une question non reconnue mot pour mot part au cerveau comme avant.
+  - Réglages par défaut : briefs en Sonnet (effort haut), événements et questions en effort bas.
+  - Attribut `economies` (14 jours) : passages sautés, non et oui du portier, questions simples.
+- Coût : la lecture du cache est comptée à 0,1× le prix d'entrée (0,05× avant).
+
 # 0.10.0
 - Réponses proposées (maquettes CP2, CP5, CP5b) : le même appel donne aussi `conseillee` (la réponse la plus probable) et `transfert` (`utile`, `adresse`, `nom`, `raison`, `mot`, `attention`). L'adresse doit venir des destinataires habituels et ne pas être déjà dans le mail (contrôlé en code ; sinon « … a déjà reçu ce mail »). Publiés aussi : `habituels` (4 premiers, `deja` = déjà dans le mail), `autres` (les autres personnes du mail, pour « Répondre à tous »), `a`, `sujet`, `relance`.
 - Destinataires habituels : les 200 derniers mails envoyés (dossier Messages envoyés, lecture seule), sans adresses automatiques, relus une fois par jour (`habituels.json`).

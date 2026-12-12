@@ -1,5 +1,5 @@
 name: "Skynet cerveau"
-version: "0.10.0"
+version: "0.11.0"
 slug: "skynet_cerveau"
 description: "Lit la maison, les rappels et les mails triés, réfléchit avec Claude et dépose des propositions. Ne commande jamais rien."
 url: "https://github.com/kevin350/skynet-cerveau"
@@ -22,13 +22,18 @@ options:
   fond_fin: 23
   modele_fond: "claude-sonnet-5-5"
   effort_fond: "low"
-  modele_brief: "claude-opus-5-5"
+  modele_brief: "claude-sonnet-5-5"
   effort_brief: "high"
   modele_relecture: "claude-sonnet-5-5"
   effort_relecture: "low"
   evenements_actif: true
   modele_evenement: "claude-sonnet-5-5"
-  effort_evenement: "medium"
+  effort_evenement: "low"
+  evenements_delai: 5
+  portier_actif: true
+  modele_portier: "claude-haiku-5-5"
+  fond_empreinte: true
+  questions_simples: true
   evenements_max_jour: 12
   rangement_actif: true
   heure_rangement: "03:00"
@@ -40,7 +45,7 @@ options:
   effort_bilan: "high"
   questions_actif: true
   modele_questions: "claude-sonnet-5-5"
-  effort_questions: "medium"
+  effort_questions: "low"
   champ_question: "input_text.skynet_question"
   rappels_voix_actif: true
   modele_rappels_voix: "claude-haiku-5-5"
@@ -96,6 +101,11 @@ schema:
   evenements_actif: bool
   modele_evenement: str
   effort_evenement: "list(low|medium|high|xhigh|max)"
+  evenements_delai: "int(1,30)?"
+  portier_actif: "bool?"
+  modele_portier: "str?"
+  fond_empreinte: "bool?"
+  questions_simples: "bool?"
   evenements_max_jour: "int(0,50)"
   rangement_actif: bool
   heure_rangement: "match(^[0-2][0-9]:[0-5][0-9]$)"

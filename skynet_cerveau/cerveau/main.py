@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, texte_de
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -183,7 +183,7 @@ class Depense:
         lu_cache = usage.get("cache_read_input_tokens", 0) or 0
         ecrit_cache = usage.get("cache_creation_input_tokens", 0) or 0
         sortie = usage.get("output_tokens", 0) or 0
-        return (entree * e + lu_cache * e * 0.05 + ecrit_cache * e * 1.25 + sortie * s) / 1e6
+        return (entree * e + lu_cache * e * 0.1 + ecrit_cache * e * 1.25 + sortie * s) / 1e6
 
     @staticmethod
     def pire_cas(modele, caracteres, max_sortie):
@@ -219,6 +219,10 @@ class Depense:
 
 class PlafondAtteint(Exception):
     pass
+
+
+class _Simple(Exception):
+    """0.10.0 : question réglée par une réponse toute faite."""
 
 
 # ---------------------------------------------------------------- Claude
@@ -361,6 +365,13 @@ SCHEMA_REPONSE = _obj({
     "bouton": {"type": "string"},
     "action": S_ACTION_REPONSE,
 })
+# 0.10.0 : le portier (Haiku) dit seulement s'il y a de quoi réfléchir
+SCHEMA_PORTIER = _obj({"reflechir": {"type": "boolean"}, "motif": {"type": "string"}})
+CONSIGNE_PORTIER = """Tu es le portier du cerveau. Tu ne proposes rien toi-même : tu dis seulement si le cerveau (un modèle plus cher) doit réfléchir maintenant.
+Réponds « reflechir » = vrai si les données contiennent au moins une chose qui pourrait mériter une proposition selon les consignes (les genres A à J) et qui n'est pas déjà dans « deja_propose », « en_attente », « ignores » ou le carnet : un rappel en retard ou proche, une échéance ou un rendez-vous dans un mail, un mail à traiter récent, un retour à la maison, un appareil qui a fini, un lien possible entre deux infos, une question utile à poser.
+Réponds faux si tout ce qui compte est déjà proposé, réglé, écarté par lui ou sans suite possible.
+Dans le doute, réponds vrai. « motif » : 12 mots au plus, la chose qui mérite réflexion (vide si faux)."""
+
 SCHEMA_RELECTURE = _obj({
     "verdicts": {"type": "array", "items": _obj({
         "index": {"type": "integer"},
@@ -709,6 +720,122 @@ def rassembler(ha, opts, tz):
     faits["en_attente"] = [{"sujet": a["p"].get("sujet"), "titre": a["p"].get("titre"),
                             "a_partir_de": a.get("a_partir_de")} for a in lire_json("attente.json", [])]
     return faits
+
+
+def empreinte_fond(faits, n):
+    """0.10.0 : ce qui peut changer une proposition, sans ce qui bouge sans cesse (températures, « depuis »).
+    Un rappel ou une échéance qui vient de passer change l'empreinte."""
+    maint = n.strftime("%Y-%m-%dT%H:%M")
+
+    def passe(d):
+        d = str(d or "")
+        return bool(d) and d[:16] <= maint
+    base = {
+        "jour": n.date().isoformat(),
+        "rappels": sorted((str(r.get("uid")), str(r.get("pour")), passe(r.get("pour")))
+                          for r in faits.get("rappels_ouverts") or []),
+        "coches": sorted(str(r.get("titre")) + "|" + str(r.get("coche_le")) for r in faits.get("rappels_coches_recents") or []),
+        "mails": sorted((str(m.get("uid")), json.dumps(m.get("fiche", {}).get("ce_qu_il_en_a_fait"), ensure_ascii=False),
+                         passe((m.get("fiche") or {}).get("limite")))
+                        for m in faits.get("mails_a_traiter") or []),
+        "carnet": sorted(str(c.get("uid")) for c in faits.get("carnet") or []),
+        "suivi": json.dumps(faits.get("suivi"), ensure_ascii=False, sort_keys=True, default=str),
+        "personnes": sorted((k, (v or {}).get("etat")) for k, v in (faits.get("personnes") or {}).items()),
+        "attente": sorted(json.dumps(a, ensure_ascii=False, sort_keys=True) for a in faits.get("en_attente") or []),
+        "deja": sorted(str(d.get("cle")) for d in faits.get("deja_propose") or []),
+    }
+    import hashlib
+    return hashlib.sha1(json.dumps(base, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+_SIMPLE_PREFIXE = re.compile(r"^(?:(?:dis|hey|ok)\s+)?(?:skynet|jarvis)?[\s,]*")
+_Q_MAILS = [re.compile(x) for x in (
+    r"^(?:combien (?:de |d')?(?:nouveaux )?mails?|combien j'?ai de (?:nouveaux )?mails?|(?:j'?ai|il y a|y a-t-il) combien de (?:nouveaux )?mails?)(?: (?:j'?ai|ai-je|il y a|y a-t-il))?(?: (?:a|à) (?:lire|traiter))?(?: en attente)?$",
+    r"^(?:est-ce que )?(?:j'?ai|ai-je|il y a|y a-t-il) (?:des |de nouveaux |des nouveaux )?(?:nouveaux )?mails?(?: (?:a|à) (?:lire|traiter))?(?: en attente)?$",
+    r"^(?:mes |les )?mails? (?:a|à) (?:lire|traiter)$",
+)]
+_Q_JOUR = re.compile(
+    r"^(?:qu'?est-ce que j'?ai|j'?ai quoi|quoi|qu'?ai-je|mes rappels|les rappels|rappels|qu'?est-ce qu'il y a)"
+    r"(?: (?:a|à) faire| de pr[eé]vu| comme rappels?)? (?:pour |d'|de )?(aujourd'?hui|ce soir|demain)(?: (?:a|à) faire)?$")
+
+
+def _norm_question(texte):
+    t = (texte or "").strip().lower().replace("’", "'")
+    t = re.sub(r"[?!.]+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return _SIMPLE_PREFIXE.sub("", t).strip()
+
+
+def _heure_rappel(pour):
+    p = str(pour or "")
+    return p[11:16] if len(p) >= 16 else ""
+
+
+def reponse_simple(texte, faits, n):
+    """0.10.0 : quelques questions simples répondues par la maison, sans appel à Claude (gratuit).
+    Renvoie None si la question n'est pas reconnue mot pour mot."""
+    t = _norm_question(texte)
+    if not t:
+        return None
+    if any(r.match(t) for r in _Q_MAILS):
+        if "mails_a_traiter" not in faits:
+            return None
+        ms = faits.get("mails_a_traiter") or []
+        tas = {"traiter": [], "info": [], "pub": []}
+        for m in ms:
+            f = m.get("fiche") or {}
+            tas.setdefault(f.get("tas") or "info", []).append(f)
+        nb = len(ms)
+        if not nb:
+            txt = "Aucun mail à lire."
+        else:
+            parts = []
+            if tas["traiter"]:
+                parts.append(f"{len(tas['traiter'])} à traiter")
+            if tas["info"]:
+                parts.append(f"{len(tas['info'])} pour info")
+            if tas["pub"]:
+                parts.append(f"{len(tas['pub'])} pub" + ("s" if len(tas["pub"]) > 1 else ""))
+            txt = f"Tu as {nb} mail{'s' if nb > 1 else ''} à lire : " + ", ".join(parts) + "."
+            noms = [str(f.get("de") or f.get("objet") or "").strip() for f in tas["traiter"]][:3]
+            noms = [x for x in noms if x]
+            if noms:
+                txt += " À traiter : " + ", ".join(noms) + "."
+        return {"texte": txt, "texte_court": txt, "sait": True,
+                "sources": [{"quoi": "Mails à traiter", "detail": f"{nb} mail(s) dans Skynet"}],
+                "bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""}}
+    m = _Q_JOUR.match(t)
+    if m:
+        if "rappels_ouverts" not in faits:
+            return None
+        quand = m.group(1)
+        jour = n.date() + dt.timedelta(days=1 if quand == "demain" else 0)
+        cle = jour.isoformat()
+        maint = n.strftime("%Y-%m-%dT%H:%M")
+        rs = [r for r in faits.get("rappels_ouverts") or [] if str(r.get("pour") or "")[:10] == cle]
+        if quand == "ce soir":
+            rs = [r for r in rs if _heure_rappel(r.get("pour")) >= "17:00" or not _heure_rappel(r.get("pour"))]
+        rs.sort(key=lambda r: _heure_rappel(r.get("pour")) or "99")
+        retard = []
+        if quand != "demain":
+            retard = [r for r in faits.get("rappels_ouverts") or []
+                      if str(r.get("pour") or "") and str(r.get("pour"))[:10] < cle]
+        mot = {"aujourd'hui": "Aujourd'hui", "aujourdhui": "Aujourd'hui", "ce soir": "Ce soir", "demain": "Demain"}[quand]
+        lignes = [((_heure_rappel(r.get("pour")) + " ") if _heure_rappel(r.get("pour")) else "") + str(r.get("titre") or "")
+                  for r in rs]
+        if lignes:
+            txt = f"{mot} : " + " · ".join(lignes) + "."
+        else:
+            txt = f"{mot} : aucun rappel."
+        if retard:
+            txt += f" En retard : {len(retard)} (" + ", ".join(str(r.get('titre') or '') for r in retard[:3]) + ")."
+        court = f"{mot}, {len(rs)} rappel{'s' if len(rs) > 1 else ''}" + (" : " + ", ".join(
+            str(r.get("titre") or "") for r in rs[:4]) if rs else "") + "."
+        return {"texte": txt, "texte_court": court, "sait": True,
+                "sources": [{"quoi": "Rappels Skynet", "detail": f"{len(rs)} pour {mot.lower()}"}],
+                "bouton": "", "action": {"type": "ouvrir_rappels", "titre": "Ouvrir les rappels", "quand": "", "cible": ""}
+                if rs or retard else {"type": "aucune", "titre": "", "quand": "", "cible": ""}}
+    return None
 
 
 def garder_preuves(traites, n, jours=60):
@@ -1711,17 +1838,27 @@ class Cerveau:
     def consignes(self):
         return CONSIGNES.replace("{prenom}", (self.opts.get("prenom") or "l'utilisateur").strip())
 
+    def compter(self, quoi):
+        """0.10.0 : appels évités, publiés dans l'attribut « economies » (14 jours)."""
+        auj = maintenant(self.tz).date().isoformat()
+        e = self.etat.setdefault("economies", {})
+        j = e.setdefault(auj, {})
+        j[quoi] = j.get(quoi, 0) + 1
+        for k in sorted(e)[:-14]:
+            del e[k]
+
     def taches_prevues(self):
         o = self.opts
         m = lambda cle, d: o.get(cle) or d
         return [
             {"tache": "fond", "libelle": "Passage de chaque heure", "modele": m("modele_fond", "claude-sonnet-5-5"), "effort": m("effort_fond", "low"), "actif": bool(o.get("fond_actif", True))},
-            {"tache": "evenement", "libelle": "Réagir à un événement", "modele": m("modele_evenement", "claude-sonnet-5-5"), "effort": m("effort_evenement", "medium"), "actif": bool(o.get("evenements_actif", True))},
-            {"tache": "brief", "libelle": "Briefs du lever et du soir, dossiers", "modele": m("modele_brief", "claude-opus-5-5"), "effort": m("effort_brief", "high"), "actif": True},
+            {"tache": "evenement", "libelle": "Réagir à un événement", "modele": m("modele_evenement", "claude-sonnet-5-5"), "effort": m("effort_evenement", "low"), "actif": bool(o.get("evenements_actif", True))},
+            {"tache": "brief", "libelle": "Briefs du lever et du soir, dossiers", "modele": m("modele_brief", "claude-sonnet-5-5"), "effort": m("effort_brief", "high"), "actif": True},
+            {"tache": "portier", "libelle": "Portier : y a-t-il de quoi réfléchir ? (avant l'heure et les événements)", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": bool(o.get("portier_actif", True))},
             {"tache": "relecture", "libelle": "Relecture avant affichage", "modele": m("modele_relecture", "claude-sonnet-5-5"), "effort": m("effort_relecture", "low"), "actif": True},
             {"tache": "mails", "libelle": "Lire les mails (fiches)", "modele": "tri actuel de HA", "effort": "", "actif": False},
             {"tache": "brouillons", "libelle": "Réponses proposées à un mail", "modele": m("modele_brouillons", "claude-sonnet-5-5"), "effort": m("effort_brouillons", "low"), "actif": bool(o.get("envois_actif", True)) and self.gmail.pret()},
-            {"tache": "questions", "libelle": "Tes questions", "modele": m("modele_questions", "claude-sonnet-5-5"), "effort": m("effort_questions", "medium"), "actif": bool(o.get("questions_actif", True))},
+            {"tache": "questions", "libelle": "Tes questions", "modele": m("modele_questions", "claude-sonnet-5-5"), "effort": m("effort_questions", "low"), "actif": bool(o.get("questions_actif", True))},
             {"tache": "rappels_voix", "libelle": "Rappels dictés à la voix", "modele": m("modele_rappels_voix", "claude-haiku-5-5"), "effort": "", "actif": bool(o.get("rappels_voix_actif", True))},
             {"tache": "courses", "libelle": "Courses : propositions du jeudi", "modele": m("modele_courses", "claude-sonnet-5-5"), "effort": m("effort_courses", "medium"), "actif": self.courses.actif()},
             {"tache": "courses_pourquoi", "libelle": "Courses : pourquoi ? après la commande", "modele": m("modele_pourquoi", "claude-sonnet-5-5"), "effort": m("effort_pourquoi", "low"), "actif": self.courses.actif()},
@@ -1791,6 +1928,7 @@ class Cerveau:
             "brouillon": e.get("brouillon"),
             "relances": [{k: r.get(k) for k in ("id", "sujet", "a", "envoye_le", "relance_le", "repondu", "repondu_le", "repondu_par")}
                          for r in lire_json("relances.json", [])[-10:]],
+            "economies": e.get("economies", {}),
         }
         attributs = alleger(json.loads(json.dumps(attributs, ensure_ascii=False)), auj)  # copie : l'état gardé reste entier
         try:
@@ -2031,15 +2169,49 @@ class Cerveau:
                                 "\n\nDonnées :\n" + contenu)
                 else:
                     modele = self.opts.get("modele_evenement", "claude-sonnet-5-5")
-                    effort = self.opts.get("effort_evenement", "medium")
+                    effort = self.opts.get("effort_evenement", "low")
                     quoi = "\n".join(f"- {e['le'][11:16]} : {e['quoi']}" for e in (evenements or []))
                     consigne = ("Événements qui viennent d'arriver :\n" + quoi + "\n\nEst-ce que l'un d'eux, croisé "
                                 "avec le reste, appelle UNE chose (trois au plus) à proposer, maintenant ou à "
                                 "son heure (a_partir_de) ? Un retour à la maison : regarde ce qui est arrivé "
                                 "pendant l'absence (genre D). Un rappel coché : regarde s'il a une suite "
                                 "(genre G). Sinon renvoie une liste vide.\n\nDonnées :\n" + contenu)
-                r, usd = appeler_claude(self.opts, self.dep, auj, tache, modele, effort,
-                                        self.consignes(), consigne, SCHEMA_FOND, 8000)
+                # 0.10.0 : passage de l'heure sans rien de neuf = aucun appel ; sinon le portier (Haiku) d'abord
+                sauter, emp = False, None
+                if tache == "fond" and self.opts.get("fond_empreinte", True):
+                    emp = empreinte_fond(faits, n)
+                    if emp == self.fait.get("empreinte_fond") and not pretes:
+                        sauter = True
+                motif = ""
+                if not sauter and self.opts.get("portier_actif", True):
+                    try:
+                        mp = self.opts.get("modele_portier") or "claude-haiku-5-5"
+                        rp, _ = appeler_claude(self.opts, self.dep, auj, "portier", mp, "",
+                                               self.consignes(), CONSIGNE_PORTIER + "\n\n" + consigne, SCHEMA_PORTIER, 300)
+                        if rp.get("reflechir") is False:
+                            sauter = True
+                            self.compter("portier_non")
+                            log(f"{tache} : le portier ne voit rien à proposer")
+                        else:
+                            motif = (rp.get("motif") or "").strip()[:120]
+                            self.compter("portier_oui")
+                    except PlafondAtteint:
+                        raise
+                    except Exception as ex:  # dans le doute, le cerveau réfléchit
+                        log("portier impossible, le cerveau réfléchit :", ex)
+                elif sauter:
+                    self.compter("fond_saute")
+                    log("fond : rien de neuf depuis le dernier passage, pas d'appel")
+                if sauter:
+                    r, usd = {"propositions": [], "ecartes": []}, 0.0
+                else:
+                    if motif:
+                        consigne += "\n\nLe portier a repéré : " + motif
+                    r, usd = appeler_claude(self.opts, self.dep, auj, tache, modele, effort,
+                                            self.consignes(), consigne, SCHEMA_FOND, 8000)
+                if emp:  # noté seulement une fois le passage réussi
+                    self.fait["empreinte_fond"] = emp
+                    ecrire_json("fait.json", self.fait)
                 props, ecartes = self._finaliser(auj, r.get("propositions", []), faits,
                                                  tache, modele, effort, usd)
                 props = pretes + props
@@ -2047,7 +2219,7 @@ class Cerveau:
                 anciennes = [p for p in self.etat["propositions"] if p.get("le", "")[:10] == auj]
                 self.etat["propositions"] = (props + anciennes)[:3]
             else:
-                modele = self.opts.get("modele_brief", "claude-opus-5-5")
+                modele = self.opts.get("modele_brief", "claude-sonnet-5-5")
                 effort = self.opts.get("effort_brief", "high")
                 moment = "du lever" if tache == "brief_lever" else "du soir"
                 faits["dossiers_actuels"] = self.etat.get("dossiers", [])
@@ -2234,7 +2406,7 @@ class Cerveau:
     def question(self, qid, texte, n):
         auj = n.date().isoformat()
         modele = self.opts.get("modele_questions", "claude-sonnet-5-5")
-        effort = self.opts.get("effort_questions", "medium")
+        effort = self.opts.get("effort_questions", "low")
         self.etat["question"] = {"id": qid, "texte": texte, "le": n.isoformat(timespec="seconds")}
         self.publier()
         rep = {"id": qid, "question": texte, "le": None, "sait": True, "sources": [], "bouton": "",
@@ -2247,6 +2419,13 @@ class Cerveau:
             prec = (self.etat.get("echanges") or [])[-1:]
             if prec and prec[0].get("le") and (n - dt.datetime.fromisoformat(prec[0]["le"])).total_seconds() < 600:
                 faits["echange_precedent"] = {"question": prec[0]["question"], "reponse": prec[0]["texte"]}
+            simple = reponse_simple(texte, faits, n) if self.opts.get("questions_simples", True) else None
+            if simple:
+                rep.update(simple)
+                rep["ecrit_par"] = "réponse toute faite · gratuit"
+                self.compter("question_simple")
+                log(f"question {qid} : réponse toute faite")
+                raise _Simple()
             prenom = (self.opts.get("prenom") or "l'utilisateur").strip()
             consigne = (CONSIGNE_QUESTION.replace("{prenom}", prenom) + "\n\nQuestion : " + texte
                         + "\n\nDonnées :\n" + json.dumps(faits, ensure_ascii=False))
@@ -2257,6 +2436,8 @@ class Cerveau:
                         "sait": bool(r.get("sait", True)),
                         "sources": (r.get("sources") or [])[:4], "bouton": r.get("bouton", ""),
                         "action": r.get("action"), "cout_eur": round(self.dep.eur(usd), 3)})
+        except _Simple:
+            pass
         except PlafondAtteint:
             rep.update({"texte": "Le plafond de dépense du jour est atteint : je ne peux plus répondre avant demain.",
                         "sait": False})
@@ -2707,7 +2888,7 @@ class Cerveau:
                     guet.tour()
                 except Exception as e:
                     log("guet impossible :", e)
-                att = guet.a_traiter()
+                att = guet.a_traiter(int(self.opts.get("evenements_delai", 5)))
                 debut_e, fin_e = int(self.opts.get("fond_debut", 6)), int(self.opts.get("fond_fin", 23))
                 compte = self.fait.get("evenements") or {}
                 if compte.get("jour") != auj:
