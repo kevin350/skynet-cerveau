@@ -10,6 +10,7 @@ Les destinataires d'une réponse viennent toujours des en-têtes du mail d'origi
 """
 
 import email
+import email.header
 import email.policy
 import email.utils
 import html
@@ -257,6 +258,10 @@ class Gmail:
     def original(self, uid, de="", sujet=""):
         """Le mail reçu, retrouvé par son numéro dans la boîte de réception, sinon par expéditeur
         et objet dans « Tous les messages ». Lecture seule : rien n'est marqué lu."""
+        try:  # un nom d'expéditeur encore codé (=?utf-8?Q?…?=) est décodé
+            de = str(email.header.make_header(email.header.decode_header(de or "")))
+        except Exception:
+            pass
         m = self._imap()
         try:
             msg = None
@@ -271,9 +276,12 @@ class Gmail:
                 adr = email.utils.parseaddr(de or "")[1] or (de if adresse_valide(de) else "")
                 if adr:
                     q.append(f"from:{adr}")
+                elif de and not sujet:
+                    q.append(f'from:"{de[:60]}"')
                 if sujet:
                     q.append('subject:"' + _norm_sujet(sujet).replace('"', " ")[:120] + '"')
-                typ, data = m.uid("SEARCH", "X-GM-RAW", '"' + " ".join(q).replace('"', '\\"') + '"')
+                m.literal = " ".join(q).encode("utf-8")  # accents : recherche en UTF-8
+                typ, data = m.uid("SEARCH", "CHARSET", "UTF-8", "X-GM-RAW")
                 uids = (data[0].split() if typ == "OK" and data and data[0] else [])
                 for u in reversed(uids[-5:]):
                     c = self._lire_uid(m, u.decode())

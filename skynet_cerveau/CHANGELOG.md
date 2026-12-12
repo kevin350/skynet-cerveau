@@ -1,3 +1,6 @@
+# 0.11.1
+- Gmail : un expéditeur encore codé (« =?utf-8?Q?…?= ») est décodé avant de retrouver le mail d'origine ; la recherche dans « Tous les messages » passe en UTF-8 (un objet accentué faisait échouer les réponses proposées).
+
 # 0.11.0
 - Économies (bilan du 12/12) :
   - Passage de l'heure : une empreinte de ce qui peut changer une proposition (rappels ouverts et ceux dont l'heure vient de passer, rappels cochés, mails à traiter et ce qui en a été fait, carnet, suivi, présence, attente, déjà proposé). Rien de neuf depuis le dernier passage réussi : aucun appel (réglage `fond_empreinte`).
