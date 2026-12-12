@@ -1,5 +1,5 @@
 name: "Skynet cerveau"
-version: "0.7.0"
+version: "0.8.0"
 slug: "skynet_cerveau"
 description: "Lit la maison, les rappels et les mails triés, réfléchit avec Claude et dépose des propositions. Ne commande jamais rien."
 url: "https://github.com/kevin350/skynet-cerveau"
@@ -66,6 +66,9 @@ options:
   liste_courses_carnet: "todo.courses_carnet"
   liste_courses_ub: "todo.courses_ub"
   liste_commandes: "todo.courses_commandes"
+  liste_prix_biocoop: "todo.courses_prix_biocoop"
+  liste_appuis: "todo.courses_appuis"
+  liste_promos: "todo.courses_promos"
 schema:
   cle_api: "password?"
   prenom: "str?"
@@ -124,3 +127,6 @@ schema:
   liste_courses_carnet: "str?"
   liste_courses_ub: "str?"
   liste_commandes: "str?"
+  liste_prix_biocoop: "str?"
+  liste_appuis: "str?"
+  liste_promos: "str?"

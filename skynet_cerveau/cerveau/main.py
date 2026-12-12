@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1059,18 +1059,18 @@ SCHEMA_POURQUOI = _obj({
 
 CONSIGNES_COURSES = """Tu es la partie Courses du cerveau de Skynet, l'assistant de {prenom}. Tu écris en français, en tutoyant, sans jargon.
 
-La maison fait ses courses dans deux magasins : le Drive Intermarché (commande en ligne, le plus souvent le jeudi soir, retrait le lendemain ou le surlendemain) et la Biocoop (sur place, le samedi). La liste de courses commune est Bring (« bring_ouverts » = ce qui est déjà noté). L'onglet Courses montre déjà, pour le Drive, les achats « Recommandé » du moteur (reco 70 et plus dans « ub ») : tu ne les répètes pas.
+La maison fait ses courses dans deux magasins : le Drive Intermarché (commande en ligne, le plus souvent le jeudi soir, retrait le lendemain ou le surlendemain) et Biocoop (sur place, le samedi ; c'est une enseigne : dis toujours « Biocoop » sans article, « à Biocoop », « de Biocoop »). La liste de courses commune est Bring (« bring_ouverts » = ce qui est déjà noté). L'onglet Courses montre déjà, pour le Drive, les achats « Recommandé » du moteur (reco 70 et plus dans « ub ») : tu ne les répètes pas.
 
 Le carnet Courses (« carnet ») est la seule source des règles : le magasin de chaque mot, les règles de choix, ce qui va ensemble, le rythme et la saison, les envies, les habitudes, et les réponses « Après commande : produit → raison » données par {prenom}. Une ligne « Après commande » dit pourquoi un achat a été fait : « Habitude » compte comme un rythme ; « Envie », « Promo », « Fête », « Remplacement » ne font pas une habitude ; « Saison » vaut pour la même saison.
 
-Ce que tu apportes, et que le moteur ne voit pas : la saison (date du jour), ce qui va ensemble (un mot de Bring qui en appelle un autre), une habitude du carnet, une envie qui date (jamais d'office, une par semaine au plus), le rythme de la Biocoop lu dans le journal des coches.
+Ce que tu apportes, et que le moteur ne voit pas : la saison (date du jour), ce qui va ensemble (un mot de Bring qui en appelle un autre), une habitude du carnet, une envie qui date (jamais d'office, une par semaine au plus), le rythme de Biocoop lu dans le journal des coches, ce que {prenom} fait de tes propositions passées (« tes_propositions_passees » : ajoutée, pas cette fois, laissée) et de ses appuis sur les tuiles (« appuis » : ce qu'il ajoute lui-même d'un appui). Une proposition laissée deux fois de suite ne revient pas avant un mois ; un mot qu'il ajoute lui-même presque chaque semaine par une tuile n'a pas besoin de toi.
 
 Tu ne proposes jamais : un article déjà dans Bring (même écrit autrement), une promo (pas de promos le jeudi), un premier prix, un achat de fête comme une habitude, ce que {prenom} a écarté ces deux dernières semaines (« ecartes_par_lui »), un article qui n'a aucun appui dans les données. Dans le doute, tu ne proposes pas : une liste vide est une bonne réponse."""
 
 CONSIGNE_JEUDI = """Propositions Courses de la semaine. Pour chaque magasin, 4 au plus (souvent 0 à 2).
 « mot » : le mot tel qu'il l'écrit dans Bring (pris dans « ub », le journal ou le carnet), court, avec une majuscule.
 « raison » : 45 caractères au plus, le fait qui le justifie (« Tu as mis Quenelles », « Chaque samedi depuis le 05/12 », « L'hiver, plus souvent »). Pas de prix inventé.
-Le magasin suit les lignes « Magasin » du carnet ; un mot de la Biocoop ne va jamais dans « drive ».
+Le magasin suit les lignes « Magasin » du carnet ; un mot de Biocoop ne va jamais dans « drive ».
 « ecartes » : ce que tu as hésité à proposer et pourquoi (3 au plus).
 
 Données :
@@ -1080,6 +1080,7 @@ CONSIGNE_POURQUOI = """Une commande Drive vient d'être validée. Trouve les éc
 Pour chaque écart, 6 au plus, les plus parlants d'abord :
 « produit » : court, tel qu'on le reconnaît (« Mouchoirs Labell × 2 », « Grana Padano râpé »), pris dans la commande ; ajoute « × N » si la quantité dépasse 1.
 « detail » : 40 caractères au plus : « ajouté par toi », « pas dans ta liste », « à la place de l'habituel ».
+Si un écart est dans « promos_du_moment » (relevé des promos du Drive fait avant la commande), « detail » le dit (« en promo, 2e à −50 % »).
 Rien d'autre : pas les produits qui correspondent à un mot de la liste préparée (même écrit autrement : « Jus fruits » = Pago ACE), pas les fruits et légumes. Pas d'écart : liste vide.
 
 Données :
@@ -1118,6 +1119,34 @@ def lire_commande(item):
     return {"uid": item.get("uid"), "titre": item.get("summary") or "", "n": str(f.get("n") or ""),
             "recu": f.get("recu") or "", "retrait": f.get("retrait") or "", "total": f.get("total") or "",
             "produits": produits, "texte": "" if produits else (f.get("texte") or "")[:5000]}
+
+
+def lire_promo(item):
+    """Une ligne de la liste des promos (déposée par la conversation du Drive) : titre = produit,
+    description = « PROMO {le, format, promo, prix, mot} »."""
+    d = (item.get("description") or "").strip()
+    try:
+        f = json.loads(d[6:] if d.startswith("PROMO ") else d)
+    except ValueError:
+        return None
+    if not isinstance(f, dict) or not item.get("summary"):
+        return None
+    return {"uid": item.get("uid"), "produit": item.get("summary")[:90], "le": str(f.get("le") or "")[:10],
+            "promo": str(f.get("promo") or "")[:60], "prix": f.get("prix"), "mot": str(f.get("mot") or "")[:40],
+            "format": str(f.get("format") or "")[:40]}
+
+
+def promo_prise(promo, produits):
+    """Vrai si un produit de la commande est ce produit en promo : au moins 3 mots sur 4 du nom en
+    promo (mots de 3 lettres et plus) se retrouvent dans le nom d'un produit commandé."""
+    mots = {m for m in _mot_n(promo).split(" ") if len(m) >= 3}
+    if not mots:
+        return False
+    for p in produits:
+        cible = set(_mot_n(p).split(" "))
+        if len(mots & cible) / len(mots) >= 0.75:
+            return True
+    return False
 
 
 def _mot_n(t):
@@ -1214,6 +1243,23 @@ class Courses:
             return out
         essai("ub", ub)
 
+        def appuis():
+            lim = (n - dt.timedelta(days=56)).isoformat()[:16]
+            out = []
+            for i in self._liste(self.o("liste_appuis", "todo.courses_appuis"), ["needs_action", "completed"]):
+                d = i.get("description") or ""
+                try:
+                    x = json.loads(d[6:] if d.startswith("APPUI ") else d)
+                except ValueError:
+                    continue
+                if (x.get("le") or "") >= lim:
+                    out.append({"mot": i.get("summary"), "le": (x.get("le") or "")[:16], "source": x.get("source") or "tuile"})
+            return out
+        essai("appuis", appuis)
+
+        essai("promos", lambda: [p for p in (lire_promo(i) for i in self._liste(
+            self.o("liste_promos", "todo.courses_promos"), ["needs_action", "completed"])) if p])
+
         essai("commandes", lambda: [lire_commande(i) for i in
                                     self._liste(self.o("liste_commandes", "todo.courses_commandes"),
                                                 ["needs_action", "completed"])][-6:])
@@ -1241,6 +1287,10 @@ class Courses:
             f = self.lire()
             f["ecartes_par_lui"] = self.ecartes_par_lui()
             f["calendrier"] = calendrier(c.tz, 10)
+            f.pop("promos", None)  # pas de promos le jeudi (décision du 11/12)
+            f["prix_biocoop"] = (e.get("prix_biocoop") or {}).get("mots") or {}
+            f["tes_propositions_passees"] = self.passees(f.get("appuis") or [])
+            f["appuis"] = self.resume_appuis(f.get("appuis") or [])
             # le contenu des dernières commandes, en court : ce qui a été pris et quand
             f["dernieres_commandes"] = [{"recu": k["recu"][:10], "produits": [p["nom"][:50] for p in k["produits"]][:40]}
                                         for k in f.pop("commandes", [])[-4:]]
@@ -1249,6 +1299,7 @@ class Courses:
                                     CONSIGNES_COURSES.replace("{prenom}", prenom),
                                     CONSIGNE_JEUDI + json.dumps(f, ensure_ascii=False), SCHEMA_COURSES, 3000)
             props, ecartes = self.controler(r, f)
+            self.noter_propositions(props, n)
             e["propositions"] = {"le": n.isoformat(timespec="minutes"), "drive": props["drive"],
                                  "biocoop": props["biocoop"], "drive_fini": False,
                                  "ecrit_par": f"{modele} · effort {effort}", "cout_eur": round(c.dep.eur(usd), 3)}
@@ -1291,6 +1342,10 @@ class Courses:
                 q = {"id": uuid.uuid4().hex[:10], "mot": mot, "raison": raison}
                 if u and cible == "drive" and isinstance(u.get("prix"), (int, float)):
                     q["prix"] = round(float(u["prix"]), 2)
+                if cible == "biocoop":
+                    pb = next((v for k, v in (f.get("prix_biocoop") or {}).items() if meme_mot(mot, k)), None)
+                    if isinstance(pb, (int, float)):
+                        q["prix"] = round(float(pb), 2)
                 if len(out[cible]) < 4:
                     out[cible].append(q)
                     vus.append(mot)
@@ -1331,11 +1386,14 @@ class Courses:
         try:
             f = self.lire()
             f.pop("commandes", None)
+            self.evaluer_promos(k, f.get("promos") or [])
             donnees = {"commande": {"recue_le": k["recu"][:16], "produits": k["produits"]} if k["produits"]
                        else {"recue_le": k["recu"][:16], "texte": k["texte"]},
                        "liste_preparee": self.preparee(f, k["recu"]),
                        "ub": [u for u in f.get("ub") or [] if (u.get("reco") or 0) >= 70 and u["magasin"] == "Drive"],
-                       "carnet": [x["ligne"] for x in f.get("carnet") or []]}
+                       "carnet": [x["ligne"] for x in f.get("carnet") or []],
+                       "promos_du_moment": [{"produit": x["produit"], "promo": x["promo"], "prix": x["prix"]}
+                                            for x in self.promos_autour(f.get("promos") or [], k["recu"])]}
             prenom = (c.opts.get("prenom") or "l'utilisateur").strip()
             r, usd = appeler_claude(c.opts, c.dep, auj, "courses_pourquoi", modele, effort,
                                     CONSIGNES_COURSES.replace("{prenom}", prenom),
@@ -1371,6 +1429,141 @@ class Courses:
             e["erreur"] = f"courses_pourquoi : {ex}"[:300]
             log("erreur courses pourquoi", ex)
             traceback.print_exc()
+        c.publier()
+
+    # -- 0.8.0 : ce qu'il fait des propositions, ses appuis, les promos qu'il prend, les prix de Biocoop
+    def noter_propositions(self, props, n):
+        h = lire_json("courses_hist.json", [])
+        for mag, l in (("drive", props["drive"]), ("biocoop", props["biocoop"])):
+            for q in l:
+                h.append({"id": q["id"], "mot": q["mot"], "magasin": mag, "le": n.isoformat(timespec="minutes")})
+        lim = (n - dt.timedelta(days=70)).isoformat()
+        ecrire_json("courses_hist.json", [x for x in h if x.get("le", "") >= lim][-120:])
+
+    def passees(self, appuis):
+        """Chaque proposition des 6 dernières semaines et ce qu'il en a fait : ajoutée (appui venu de
+        Skynet après la proposition), pas cette fois (réveil), laissée (rien)."""
+        n = maintenant(self.c.tz)
+        lim = (n - dt.timedelta(days=42)).isoformat()
+        refus = {s.get("id") for s in self._suivi_courses() if s.get("quoi") in ("masque", "pas_besoin")}
+        out = []
+        for x in lire_json("courses_hist.json", []):
+            if x.get("le", "") < lim:
+                continue
+            if x.get("id") in refus:
+                issue = "pas cette fois"
+            elif any(a.get("source") == "skynet" and meme_mot(a.get("mot"), x["mot"]) and a.get("le", "") >= x["le"][:16]
+                     for a in appuis):
+                issue = "ajoutée"
+            else:
+                issue = "laissée"
+            out.append({"le": x["le"][:10], "mot": x["mot"], "magasin": x.get("magasin"), "issue": issue})
+        return out[-40:]
+
+    def _suivi_courses(self):
+        ls = self.c.opts.get("liste_suivi")
+        if not ls:
+            return []
+        try:
+            return [s for s in lire_suivi(self.c.ha, ls) if s.get("sujet") == "Courses"]
+        except Exception as ex:
+            log("suivi illisible :", ex)
+            return []
+
+    @staticmethod
+    def resume_appuis(appuis):
+        """Par mot : combien d'appuis sur 8 semaines, d'où (tuile ou Skynet), et le dernier."""
+        r = {}
+        for a in appuis:
+            x = r.setdefault(a.get("mot") or "?", {"tuile": 0, "skynet": 0, "dernier": ""})
+            x["skynet" if a.get("source") == "skynet" else "tuile"] += 1
+            x["dernier"] = max(x["dernier"], (a.get("le") or "")[:10])
+        return r
+
+    def promos_autour(self, promos, recu):
+        """Les promos relevées de 3 jours avant la commande au lendemain."""
+        try:
+            q = dt.datetime.fromisoformat(recu).date()
+        except ValueError:
+            q = maintenant(self.c.tz).date()
+        a, b = (q - dt.timedelta(days=3)).isoformat(), (q + dt.timedelta(days=1)).isoformat()
+        return [x for x in promos if a <= (x.get("le") or "") <= b]
+
+    def evaluer_promos(self, k, promos):
+        """Pour une commande : les promos relevées autour d'elle, prises ou non (en code). Gardé dans
+        promos.json ; une promo prise une fois le reste."""
+        m = lire_json("promos.json", {})
+        noms = [p["nom"] for p in k.get("produits") or []] or [k.get("texte") or ""]
+        for x in self.promos_autour(promos, k.get("recu") or ""):
+            v = m.get(x["uid"]) or {}
+            prise = bool(v.get("prise")) or promo_prise(x["produit"], noms)
+            m[x["uid"]] = {"produit": x["produit"], "mot": x["mot"], "promo": x["promo"], "le": x["le"],
+                           "prise": prise, "commande": k.get("n") if prise else v.get("commande", "")}
+        lim = (maintenant(self.c.tz).date() - dt.timedelta(days=180)).isoformat()
+        ecrire_json("promos.json", {u: v for u, v in m.items() if v.get("le", "") >= lim})
+
+    @staticmethod
+    def promos_apprises():
+        """Par mot (ou par produit hors UB) : promos vues, prises, et les produits pris."""
+        g = {}
+        for v in lire_json("promos.json", {}).values():
+            cle = v.get("mot") or v.get("produit")
+            x = g.setdefault(cle, {"cle": cle, "vues": 0, "prises": 0, "pris": []})
+            x["vues"] += 1
+            if v.get("prise"):
+                x["prises"] += 1
+                if v["produit"] not in x["pris"]:
+                    x["pris"].append(v["produit"][:50])
+        return sorted(g.values(), key=lambda x: (-x["prises"], -x["vues"], x["cle"]))[:20]
+
+    def lire_prix_biocoop(self):
+        """Prix de Biocoop par mot (relevés sur les tickets) et dernier ticket."""
+        mots, ticket = {}, None
+        for i in self._liste(self.o("liste_prix_biocoop", "todo.courses_prix_biocoop"), ["needs_action"]):
+            d = (i.get("description") or "").strip()
+            try:
+                if d.startswith("PRIX "):
+                    x = json.loads(d[5:])
+                    if isinstance(x.get("prix"), (int, float)):
+                        mots[i.get("summary")] = round(float(x["prix"]), 2)
+                elif d.startswith("TICKET "):
+                    x = json.loads(d[7:])
+                    if not ticket or x.get("le", "") > ticket.get("le", ""):
+                        ticket = {"le": x.get("le"), "total": x.get("total"), "articles": x.get("articles")}
+            except ValueError:
+                continue
+        return {"mots": mots, "ticket": ticket}
+
+    def toutes_les_heures(self, a_cle):
+        """Prix de Biocoop relus, promos des commandes pas encore regardées (code seul, sans Claude)."""
+        c = self.c
+        e = self.etat()
+        try:
+            e["prix_biocoop"] = self.lire_prix_biocoop()
+        except Exception as ex:
+            log("prix Biocoop illisibles :", ex)
+        try:
+            faites = c.fait.get("promos_evaluees") or []
+            n = maintenant(c.tz)
+            items = self._liste(self.o("liste_commandes", "todo.courses_commandes"), ["needs_action", "completed"])
+            a_faire = [lire_commande(i) for i in items if i.get("uid") not in faites]
+            if a_faire:
+                promos = [p for p in (lire_promo(i) for i in self._liste(
+                    self.o("liste_promos", "todo.courses_promos"), ["needs_action", "completed"])) if p]
+                for k in a_faire:
+                    try:
+                        recu = dt.datetime.fromisoformat(k["recu"])
+                        recu = recu if recu.tzinfo else recu.replace(tzinfo=c.tz)
+                    except ValueError:
+                        recu = n
+                    if n - recu < dt.timedelta(minutes=30):
+                        continue
+                    self.evaluer_promos(k, promos)
+                    faites.append(k["uid"])
+                c.fait["promos_evaluees"] = faites[-50:]
+                ecrire_json("fait.json", c.fait)
+        except Exception as ex:
+            log("promos : bilan impossible :", ex)
         c.publier()
 
     # -- chaque minute : commandes arrivées, réponses, ménage
@@ -1440,6 +1633,8 @@ class Courses:
         return {"actif": self.actif(), "propositions": pr, "pourquoi": e.get("pourquoi"),
                 "dernier_pourquoi": e.get("dernier_pourquoi"), "ecartes": (e.get("ecartes") or [])[-5:],
                 "erreur": e.get("erreur"),
+                "prix_biocoop": e.get("prix_biocoop"),
+                "promos_apprises": self.promos_apprises()[:12],
                 "prochain": self.prochain(n)}
 
     def prochain(self, n):
@@ -2274,6 +2469,12 @@ class Cerveau:
                     self.courses.tour(a_cle0)
                 except Exception as e:
                     log("courses : tour impossible :", e)
+                if time.time() - (self.fait.get("courses_heure") or 0) >= 3600:
+                    self.fait["courses_heure"] = time.time()
+                    try:
+                        self.courses.toutes_les_heures(a_cle0)
+                    except Exception as e:
+                        log("courses : passage de l'heure impossible :", e)
                 if a_cle0 and self.courses.heure_venue(n):
                     self.fait["courses_jeudi"] = auj
                     ecrire_json("fait.json", self.fait)
