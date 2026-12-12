@@ -1,3 +1,8 @@
+# 0.10.0
+- Réponses proposées (maquettes CP2, CP5, CP5b) : le même appel donne aussi `conseillee` (la réponse la plus probable) et `transfert` (`utile`, `adresse`, `nom`, `raison`, `mot`, `attention`). L'adresse doit venir des destinataires habituels et ne pas être déjà dans le mail (contrôlé en code ; sinon « … a déjà reçu ce mail »). Publiés aussi : `habituels` (4 premiers, `deja` = déjà dans le mail), `autres` (les autres personnes du mail, pour « Répondre à tous »), `a`, `sujet`, `relance`.
+- Destinataires habituels : les 200 derniers mails envoyés (dossier Messages envoyés, lecture seule), sans adresses automatiques, relus une fois par jour (`habituels.json`).
+- Relances : une réponse envoyée avec `relance` (heure locale) est suivie ; toutes les 30 min, le cerveau cherche dans la conversation Gmail une réponse d'un autre que soi (lecture seule). Attribut `relances` (`id`, `sujet`, `a`, `envoye_le`, `relance_le`, `repondu`, `repondu_le`, `repondu_par`) ; c'est un automatisme HA qui coche le rappel de relance. « m<id>|<uid>|relance » demande 3 relances au lieu de 3 réponses.
+
 # 0.9.1
 - Envoi d'un nouveau mail (`type: nouveau`, `a`, `sujet`, `texte`), sans mail d'origine, aux adresses choisies (5 au plus). Une adresse invalide arrête l'envoi au lieu d'être ignorée.
 

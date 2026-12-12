@@ -89,6 +89,7 @@ def pieces_jointes(msg):
 
 class Gmail:
     def __init__(self, adresse, mot_de_passe, nom=""):
+        self.dernier_msgid = None
         self.adresse = (adresse or "").strip()
         self.mdp = re.sub(r"\s+", "", mot_de_passe or "")  # Google l'affiche par blocs de 4
         self.nom = (nom or "").strip()
@@ -134,16 +135,103 @@ class Gmail:
             pass
 
     # -- relire le mail d'origine
+
+
     @staticmethod
-    def _dossier_tous(m):
-        """Le dossier « Tous les messages » (son nom dépend de la langue du compte)."""
+    def _dossier(m, attribut, defaut):
         typ, lignes = m.list()
         for l in lignes or []:
             t = l.decode(errors="replace") if isinstance(l, bytes) else str(l)
-            if "\\All" in t:
-                nom = t.rsplit(' "/" ', 1)[-1].strip()
-                return nom
-        return '"[Gmail]/All Mail"'
+            if attribut in t:
+                return t.rsplit(' "/" ', 1)[-1].strip()
+        return defaut
+
+    def destinataires(self, orig):
+        """Les adresses du mail (expéditeur, À, Cc), sans la sienne : [(nom, adresse)]."""
+        moi = self.adresse.lower()
+        vus, out = set(), []
+        for x in email.utils.getaddresses([str(orig.get("From", "")), str(orig.get("To", "")), str(orig.get("Cc", ""))]):
+            a = (x[1] or "").lower()
+            if adresse_valide(a) and a != moi and a not in vus:
+                vus.add(a)
+                out.append((x[0] or "", a))
+        return out
+
+    def habituels(self, n=200, garder=8):
+        """Les personnes à qui l'utilisateur écrit le plus (ses 200 derniers envois), sans lui ni les
+        adresses automatiques : [{nom, adresse, nb}]. Lecture seule."""
+        m = self._imap()
+        try:
+            m.select(self._dossier(m, "\\Sent", '"[Gmail]/Sent Mail"'), readonly=True)
+            typ, data = m.uid("SEARCH", None, "ALL")
+            uids = (data[0].split() if typ == "OK" and data and data[0] else [])[-n:]
+            comptes, noms = {}, {}
+            moi = self.adresse.lower()
+            for i in range(0, len(uids), 50):
+                lot = b",".join(uids[i:i + 50]).decode()
+                typ, rep = m.uid("FETCH", lot, "(BODY.PEEK[HEADER.FIELDS (TO CC)])")
+                for d in rep or []:
+                    if not (isinstance(d, tuple) and len(d) > 1):
+                        continue
+                    h = email.message_from_bytes(d[1], policy=email.policy.default)
+                    for nom, a in email.utils.getaddresses([str(h.get("To", "")), str(h.get("Cc", ""))]):
+                        a = (a or "").lower()
+                        if not adresse_valide(a) or a == moi or re.search(r"no-?reply|ne-?pas-?repondre|notification", a):
+                            continue
+                        comptes[a] = comptes.get(a, 0) + 1
+                        nom = (nom or "").strip().strip("'\"")
+                        if nom and "@" not in nom:
+                            noms[a] = nom
+            top = sorted(comptes.items(), key=lambda x: -x[1])[:garder]
+            return [{"nom": noms.get(a) or a.split("@")[0], "adresse": a, "nb": nb} for a, nb in top]
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+
+    def reponse_dans_conversation(self, msgid, thrid=None, apres=None):
+        """Cherche une réponse d'un autre que soi dans la conversation Gmail d'un mail envoyé.
+        Renvoie (thrid, None) ou (thrid, {"de", "date"}). Lecture seule."""
+        m = self._imap()
+        try:
+            m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
+            if not thrid:
+                typ, data = m.uid("SEARCH", "X-GM-RAW", '"rfc822msgid:' + msgid.strip("<>").replace('"', "") + '"')
+                uids = data[0].split() if typ == "OK" and data and data[0] else []
+                if not uids:
+                    return None, None
+                typ, rep = m.uid("FETCH", uids[-1].decode(), "(X-GM-THRID)")
+                t = b" ".join(x if isinstance(x, bytes) else (x[0] if isinstance(x, tuple) else b"") for x in rep or [])
+                mt = re.search(rb"X-GM-THRID (\d+)", t)
+                if not mt:
+                    return None, None
+                thrid = mt.group(1).decode()
+            typ, data = m.uid("SEARCH", "X-GM-THRID", thrid)
+            uids = data[0].split() if typ == "OK" and data and data[0] else []
+            moi = self.adresse.lower()
+            for u in reversed(uids[-20:]):
+                typ, rep = m.uid("FETCH", u.decode(), "(BODY.PEEK[HEADER.FIELDS (FROM DATE)])")
+                for d in rep or []:
+                    if not (isinstance(d, tuple) and len(d) > 1):
+                        continue
+                    h = email.message_from_bytes(d[1], policy=email.policy.default)
+                    de = email.utils.parseaddr(str(h.get("From", "")))
+                    if (de[1] or "").lower() == moi:
+                        continue
+                    try:
+                        quand = email.utils.parsedate_to_datetime(str(h.get("Date", "")))
+                    except Exception:
+                        quand = None
+                    if apres is not None and quand is not None and quand <= apres:
+                        continue
+                    return thrid, {"de": de[0] or de[1], "date": quand.isoformat() if quand else None}
+            return thrid, None
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
 
     @staticmethod
     def _lire_uid(m, uid):
@@ -178,7 +266,7 @@ class Gmail:
                 if msg is not None and not self._correspond(msg, de, sujet):
                     msg = None
             if msg is None and (sujet or de):
-                m.select(self._dossier_tous(m), readonly=True)
+                m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
                 q = []
                 adr = email.utils.parseaddr(de or "")[1] or (de if adresse_valide(de) else "")
                 if adr:
@@ -206,6 +294,7 @@ class Gmail:
         return email.utils.formataddr((self.nom, self.adresse)) if self.nom else self.adresse
 
     def _envoyer(self, msg):
+        self.dernier_msgid = str(msg.get("Message-ID", "")).strip() or None
         s = self._smtp()
         try:
             refus = s.send_message(msg)
