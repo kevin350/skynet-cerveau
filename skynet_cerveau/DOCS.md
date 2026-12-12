@@ -12,7 +12,10 @@ Une app Home Assistant qui lit la maison, réfléchit avec Claude et dépose des
 États des entités, le script d'état réglé, la météo, les listes de rappels, de mails triés et le carnet.
 
 ## Ce qu'elle écrit
-Uniquement son capteur `sensor.skynet_cerveau` (propositions, briefs, ce qu'elle a écarté, dépense). Tout autre appel est refusé par le code.
+Uniquement son capteur `sensor.skynet_cerveau` (propositions, briefs, ce qu'elle a écarté, dépense). Tout autre appel à Home Assistant est refusé par le code.
+
+## Ce qu'elle envoie (0.9.0)
+Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa part a déposé la demande dans la liste des envois (guichet). Jamais de sa propre initiative. Une réponse va aux adresses du mail d'origine ; un transfert, aux adresses choisies (5 au plus).
 
 ## Réglages
 - `cle_api` : la clé de l'API Claude (gardée sur la machine, jamais dans ce dépôt).
@@ -27,5 +30,7 @@ Uniquement son capteur `sensor.skynet_cerveau` (propositions, briefs, ce qu'elle
 - `modele_*`, `effort_*` : le modèle et l'effort de chaque tâche.
 - `liste_rappels`, `liste_mails`, `liste_carnet`, `script_etat`, `meteo`, `entites`.
 - Courses : `courses_actif`, `jour_courses` (0 = lundi … 6 = dimanche), `heure_courses`, `modele_courses`, `effort_courses`, `modele_pourquoi`, `effort_pourquoi`, `liste_bring`, `liste_journal_courses`, `liste_courses_carnet`, `liste_courses_ub`, `liste_commandes`, `liste_prix_biocoop`, `liste_appuis`, `liste_promos`. Propositions Drive / Biocoop le jour réglé, « pourquoi ? » après une commande Drive validée ; tout passe par un appui (guichet).
+
+- Gmail : `gmail_adresse`, `gmail_mot_de_passe` (mot de passe d'application Google, 16 lettres, à coller ici et nulle part ailleurs), `gmail_nom`, `envois_actif`, `liste_envois`, `envois_max_jour`, `modele_brouillons`, `effort_brouillons`.
 
 Les réglages sont lus au démarrage : redémarrer l'app après une modification.
