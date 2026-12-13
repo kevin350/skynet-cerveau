@@ -1,3 +1,9 @@
+# 0.13.0
+- Audit du 13/12 :
+  - Réponses coupées : le portier et les rappels dictés à la voix demandaient 300 jetons au plus, et Haiku était coupé avant la fin (« réponse coupée (max_tokens) » : 7 passages du portier sur 11 depuis la 0.11.0, 2 rappels dictés perdus les 12 et 13/12). Plafond porté à 2000 ; seul ce qui est écrit est facturé.
+  - Demander : `rappel_reporter` est permis dans une réponse (« décale mon rappel pharmacie à demain 8 h ») : cible = uid d'un rappel ouvert, quand = nouvelle heure (contrôlés en code, titre repris du rappel). Les propositions l'avaient depuis la 0.5.0.
+  - Rappel dicté avec une répétition (« tous les lundis… ») : `rappel_voix.repetition` recopie les mots de la répétition ; le rappel est créé une fois et le message le dit (« Créé une seule fois : … »). La vraie routine à la voix reste à construire.
+
 # 0.12.0
 - Courses à la demande (13/12, « Ajouter épinards à la liste de courses » restait sans suite) :
   - Phrase reconnue mot pour mot (« ajoute / mets / note … à la liste (de courses) », « … aux courses », « … dans Bring », listes Maison, Hors Courses, Hors Budget ; plusieurs articles séparés par une virgule ou « et ») : aucune question à Claude, réponse gratuite publiée avec `reponse.courses` (`liste`, `entite`, `mots` à ajouter, `deja`). Le cerveau n'ajoute rien lui-même : l'automatisation HA « Skynet · courses ajoutées à la demande » ajoute les articles par le guichet (`courses_demande`), prévient avec « Annuler », puis dépose « fait|id » ; le cerveau écrit alors `reponse.fait`. Réglage `courses_direct`. Compté dans `economies` (`courses_direct`).
