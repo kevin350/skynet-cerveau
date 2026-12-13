@@ -1,5 +1,5 @@
 name: "Skynet cerveau"
-version: "0.11.1"
+version: "0.12.0"
 slug: "skynet_cerveau"
 description: "Lit la maison, les rappels et les mails triés, réfléchit avec Claude et dépose des propositions. Ne commande jamais rien."
 url: "https://github.com/kevin350/skynet-cerveau"
@@ -34,6 +34,7 @@ options:
   modele_portier: "claude-haiku-5-5"
   fond_empreinte: true
   questions_simples: true
+  courses_direct: true
   evenements_max_jour: 12
   rangement_actif: true
   heure_rangement: "03:00"
@@ -106,6 +107,7 @@ schema:
   modele_portier: "str?"
   fond_empreinte: "bool?"
   questions_simples: "bool?"
+  courses_direct: "bool?"
   evenements_max_jour: "int(0,50)"
   rangement_actif: bool
   heure_rangement: "match(^[0-2][0-9]:[0-5][0-9]$)"

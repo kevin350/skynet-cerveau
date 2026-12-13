@@ -1,3 +1,9 @@
+# 0.12.0
+- Courses à la demande (13/12, « Ajouter épinards à la liste de courses » restait sans suite) :
+  - Phrase reconnue mot pour mot (« ajoute / mets / note … à la liste (de courses) », « … aux courses », « … dans Bring », listes Maison, Hors Courses, Hors Budget ; plusieurs articles séparés par une virgule ou « et ») : aucune question à Claude, réponse gratuite publiée avec `reponse.courses` (`liste`, `entite`, `mots` à ajouter, `deja`). Le cerveau n'ajoute rien lui-même : l'automatisation HA « Skynet · courses ajoutées à la demande » ajoute les articles par le guichet (`courses_demande`), prévient avec « Annuler », puis dépose « fait|id » ; le cerveau écrit alors `reponse.fait`. Réglage `courses_direct`. Compté dans `economies` (`courses_direct`).
+  - Autre tournure (« il faudrait racheter des épinards ») : Claude reçoit `listes_courses` (ce qui est déjà dans les trois listes) et peut proposer l'action `courses_ajouter` (réponses de Demander seulement, jamais les propositions) : titre = l'article, cible = la liste. Contrôlé en code (article vide, liste illisible, déjà dans la liste : bouton retiré).
+- Correction : une question écrite dans « Demander » a un identifiant qui commence par « m » (l'heure en base 36), comme une demande de réponses à un mail. Depuis la 0.9.0 elle partait donc en « réponses à un mail » et restait sans réponse. Une demande de réponses à un mail est maintenant reconnue à son numéro Gmail (des chiffres, « |relance » en option) ; un identifiant « q… » est toujours une question.
+
 # 0.11.1
 - Gmail : un expéditeur encore codé (« =?utf-8?Q?…?= ») est décodé avant de retrouver le mail d'origine ; la recherche dans « Tous les messages » passe en UTF-8 (un objet accentué faisait échouer les réponses proposées).
 

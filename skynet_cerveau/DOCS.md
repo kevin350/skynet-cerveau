@@ -30,6 +30,7 @@ Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa par
 - `modele_*`, `effort_*` : le modèle et l'effort de chaque tâche.
 - `liste_rappels`, `liste_mails`, `liste_carnet`, `script_etat`, `meteo`, `entites`.
 - Courses : `courses_actif`, `jour_courses` (0 = lundi … 6 = dimanche), `heure_courses`, `modele_courses`, `effort_courses`, `modele_pourquoi`, `effort_pourquoi`, `liste_bring`, `liste_journal_courses`, `liste_courses_carnet`, `liste_courses_ub`, `liste_commandes`, `liste_prix_biocoop`, `liste_appuis`, `liste_promos`. Propositions Drive / Biocoop le jour réglé, « pourquoi ? » après une commande Drive validée ; tout passe par un appui (guichet).
+- `courses_direct` (0.12.0) : « ajoute … à la liste de courses » est reconnu sans appel à Claude ; l'app publie `reponse.courses` et c'est une automatisation de la maison qui ajoute les articles (l'app n'écrit toujours que son capteur).
 
 - Gmail : `gmail_adresse`, `gmail_mot_de_passe` (mot de passe d'application Google, 16 lettres, à coller ici et nulle part ailleurs), `gmail_nom`, `envois_actif`, `liste_envois`, `envois_max_jour`, `modele_brouillons`, `effort_brouillons`.
 

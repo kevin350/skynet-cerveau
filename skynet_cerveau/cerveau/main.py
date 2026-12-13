@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, texte_de
 
-VERSION = "0.11.1"
+VERSION = "0.12.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -62,10 +62,12 @@ MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août
 # Appels de service autorisés en lecture (domaine, service).
 LECTURES = {("weather", "get_forecasts"), ("todo", "get_items"), ("calendar", "get_events")}
 
-ACTIONS_REPONSE = ["rappel_creer", "rappel_cocher", "mail_corbeille", "mail_lu",
-                   "ouvrir_mail", "ouvrir_rappels", "aucune"]
+ACTIONS_BASE = ["rappel_creer", "rappel_cocher", "mail_corbeille", "mail_lu",
+                "ouvrir_mail", "ouvrir_rappels"]
+# 0.12.0 : dans une réponse de Demander seulement, un bouton « ajouter à la liste de courses »
+ACTIONS_REPONSE = ACTIONS_BASE + ["courses_ajouter", "aucune"]
 # 0.5.0 : recaler un rappel existant, question Oui / Non (propositions seulement, pas les réponses de Demander)
-ACTIONS = ACTIONS_REPONSE[:-1] + ["rappel_reporter", "question_oui_non", "aucune"]
+ACTIONS = ACTIONS_BASE + ["rappel_reporter", "question_oui_non", "aucune"]
 
 
 def log(*a):
@@ -467,6 +469,7 @@ CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds
 - Court : 5 lignes au plus, des phrases simples, les jours et heures exacts. Pas de titre, pas de liste à puces sauf pour une suite de dates.
 - Si l'info n'est pas dans les données (banque, comptes, agenda d'autres personnes, mails d'avant le tri, ce que tu ne lis pas), dis-le franchement et dis ce que tu vois à la place : « sait » = false.
 - Action : une seule, et seulement si elle sert directement la question (liste fermée de la règle 4). Sinon type « aucune », titre, quand et cible vides, « bouton » vide. Rien n'est fait sans son appui.
+- Courses : « listes_courses » donne ce qui est déjà dans ses listes de courses (Bring). S'il veut ajouter, racheter ou ne pas oublier un article (« il faudrait racheter des épinards », « on n'a plus de lait »), propose l'action courses_ajouter, qui n'existe que dans une réponse : titre = l'article tel qu'il s'écrit dans une liste (« Épinards », « Lait », 40 caractères au plus, un seul article), cible = « Maison » (par défaut), « Hors Courses » ou « Hors Budget » s'il nomme cette liste, quand vide, bouton = « Ajouter Épinards aux courses ». Ne propose pas de rappel à la place. Si l'article est déjà dans la liste, dis-le, sans action. Tu ne retires et ne coches rien dans une liste de courses. Le Drive et le panier, ce n'est pas toi.
 - S'il demande d'agir sur la maison (volets, chauffage, musique, lumières, robots…), dis-lui que Jarvis le fait, sans action.
 - S'il demande un rappel qui ressemble à un rappel existant, signale-le dans le texte, puis propose quand même rappel_creer s'il l'a demandé.
 - « echange_precedent » (s'il existe) est la question d'avant, posée il y a moins de 10 minutes : la nouvelle question peut y faire suite.
@@ -836,6 +839,68 @@ def reponse_simple(texte, faits, n):
                 "bouton": "", "action": {"type": "ouvrir_rappels", "titre": "Ouvrir les rappels", "quand": "", "cible": ""}
                 if rs or retard else {"type": "aucune", "titre": "", "quand": "", "cible": ""}}
     return None
+
+
+# 0.12.0 : « ajoute X à la liste de courses » reconnu sans appel à Claude (gratuit).
+LISTES_COURSES = {"Maison": "todo.maison", "Hors Courses": "todo.hors_courses", "Hors Budget": "todo.hors_budget"}
+_C_VERBE = (r"(?:(?:est-ce que )?tu peux |peux-tu |pourrais-tu |il faut |merci d')?"
+            r"(?:r?ajoute[rsz]?|mets?|mettre|note[rsz]?|inscri[st]|inscrire)(?:[- ]moi)?")
+_C_LISTE = (r"(?:(?:à|a|sur|dans) (?:la |ma |notre )?liste(?: (?:de|des) (?:courses?|commissions))?"
+            r"(?: bring)?(?: (maison|hors courses?|hors budget))?"
+            r"|aux courses|aux commissions|(?:à|a|sur|dans) bring"
+            r"|(?:à|a|sur|dans) (?:la |ma |notre )?liste (?:de |des )?(?:courses? |bring )?(maison|hors courses?|hors budget))")
+_C_DIRECT = re.compile(r"^" + _C_VERBE + r" (.+?) " + _C_LISTE + r"$", re.I)
+_C_ARTICLE = re.compile(r"^(?:des |du |de la |de l'|d'|les |le |la |l'|un peu de |un peu d'|une? )", re.I)
+
+
+def norme_article(t):
+    """Pour comparer deux articles : sans accents, sans majuscules, sans « s » ou « x » final."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(t or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = re.sub(r"[^a-z0-9]+", " ", t).strip()
+    return " ".join(re.sub(r"[sx]$", "", m) for m in t.split())
+
+
+def courses_direct(texte):
+    """« Ajoute des épinards à la liste de courses » → {"liste": "Maison", "mots": ["Épinards"]}.
+    None si la phrase n'est pas reconnue mot pour mot (elle part alors au cerveau)."""
+    t = (texte or "").strip().replace("’", "'")
+    t = re.sub(r"[?!.…]+$", "", t).strip()
+    t = re.sub(r"\s+", " ", t)
+    t = re.sub(r"^(?:(?:dis|hey|ok)\s+)?(?:skynet|jarvis)?[\s,:]*", "", t, flags=re.I).strip()
+    t = re.sub(r"[\s,]*(?:s'il te pla[iî]t|stp|merci)$", "", t, flags=re.I).strip()
+    m = _C_DIRECT.match(t)
+    if not m:
+        return None
+    nom = (m.group(2) or m.group(3) or "maison").lower()
+    liste = "Hors Budget" if "budget" in nom else "Hors Courses" if "hors" in nom else "Maison"
+    mots = []
+    for bout in re.split(r"\s*,\s*|\s+et\s+|\s+puis\s+", m.group(1)):
+        b = _C_ARTICLE.sub("", bout.strip()).strip(" .;:")
+        if not b:
+            continue
+        if len(b) > 40 or re.search(r"rappel|mail|minuteur|alarme|musique|playlist", b, re.I):
+            return None
+        b = b[:1].upper() + b[1:]
+        if norme_article(b) and norme_article(b) not in [norme_article(x) for x in mots]:
+            mots.append(b)
+    if not mots or len(mots) > 8:
+        return None
+    return {"liste": liste, "mots": mots}
+
+
+def lire_listes_courses(ha):
+    """Ce qui est déjà dans les listes de courses (Bring), en lecture seule."""
+    out = {}
+    for nom, eid in LISTES_COURSES.items():
+        try:
+            r = ha.lire("todo", "get_items", {"entity_id": eid, "status": ["needs_action"]})
+            out[nom] = [str(i.get("summary") or "").strip() for i in (r.get(eid) or {}).get("items", [])
+                        if str(i.get("summary") or "").strip()]
+        except Exception as e:  # une liste illisible ne bloque pas la réponse
+            log("liste de courses illisible :", nom, e)
+    return out
 
 
 def garder_preuves(traites, n, jours=60):
@@ -2314,6 +2379,20 @@ class Cerveau:
                     motif = "date du rappel hors délai"
             except ValueError:
                 motif = "date du rappel illisible"
+        elif t == "courses_ajouter":
+            titre = re.sub(r"\s+", " ", (act.get("titre") or "").strip())[:40]
+            liste = next((k for k in LISTES_COURSES if norme_article(k) == norme_article(act.get("cible"))), "Maison")
+            deja = [norme_article(x) for x in (faits.get("listes_courses") or {}).get(liste, [])]
+            if not norme_article(titre):
+                motif = "article vide"
+            elif liste not in (faits.get("listes_courses") or {}):
+                motif = "liste de courses illisible"
+            elif norme_article(titre) in deja:
+                motif = "article déjà dans la liste"
+            else:
+                act.update({"titre": titre[:1].upper() + titre[1:], "cible": liste, "quand": ""})
+                if not (r.get("bouton") or "").strip():
+                    r["bouton"] = f"Ajouter {act['titre']} aux courses"
         if motif or t == "aucune" or not (r.get("bouton") or "").strip():
             if motif:
                 log("question : action retirée,", motif)
@@ -2399,7 +2478,7 @@ class Cerveau:
                 confirmer = f"Je crée le rappel « {act.get('titre', '').strip()} », {jour} à {h} ?"
             except (ValueError, KeyError):
                 confirmer = ""
-        elif t in ("mail_lu", "mail_corbeille", "ouvrir_mail", "rappel_cocher", "ouvrir_rappels"):
+        elif t in ("mail_lu", "mail_corbeille", "ouvrir_mail", "rappel_cocher", "ouvrir_rappels", "courses_ajouter"):
             dire = dire.rstrip() + " Je t'ai mis un bouton dans Demander."
         return dire, confirmer
 
@@ -2419,6 +2498,29 @@ class Cerveau:
             prec = (self.etat.get("echanges") or [])[-1:]
             if prec and prec[0].get("le") and (n - dt.datetime.fromisoformat(prec[0]["le"])).total_seconds() < 600:
                 faits["echange_precedent"] = {"question": prec[0]["question"], "reponse": prec[0]["texte"]}
+            faits["listes_courses"] = lire_listes_courses(self.ha)
+            direct = courses_direct(texte) if self.opts.get("courses_direct", True) else None
+            if direct and direct["liste"] in faits["listes_courses"]:
+                # 0.12.0 : la phrase dit quoi ajouter ; une automatisation de la maison l'ajoute, pas le cerveau
+                deja_n = [norme_article(x) for x in faits["listes_courses"][direct["liste"]]]
+                mots = [m for m in direct["mots"] if norme_article(m) not in deja_n]
+                deja = [m for m in direct["mots"] if norme_article(m) in deja_n]
+                nom = "ta liste de courses" + ("" if direct["liste"] == "Maison" else f" « {direct['liste']} »")
+                bouts = []
+                if mots:
+                    bouts.append(f"Je mets dans {nom} : " + ", ".join(mots) + ".")
+                if deja:
+                    bouts.append(("Déjà dans la liste : " if mots else f"Déjà dans {nom} : ") + ", ".join(deja) + ".")
+                txt = " ".join(bouts)
+                rep.update({"texte": txt, "texte_court": txt, "sait": True,
+                            "sources": [{"quoi": "Liste de courses " + direct["liste"],
+                                         "detail": f"{len(deja_n)} article(s) avant ta demande"}],
+                            "courses": {"liste": direct["liste"], "entite": LISTES_COURSES[direct["liste"]],
+                                        "mots": mots, "deja": deja},
+                            "ecrit_par": "réponse toute faite · gratuit"})
+                self.compter("courses_direct")
+                log(f"question {qid} : ajout direct aux courses ({len(mots)} article(s))")
+                raise _Simple()
             simple = reponse_simple(texte, faits, n) if self.opts.get("questions_simples", True) else None
             if simple:
                 rep.update(simple)
@@ -2468,8 +2570,13 @@ class Cerveau:
             fid = s["state"].split("|", 1)[1].strip()
             r = self.etat.get("reponse") or {}
             if r.get("id") == fid and not r.get("fait"):
-                r["fait"] = "Rappel créé à la voix."
-                log(f"question {fid} : rappel créé à la voix")
+                if r.get("courses"):
+                    nb = len(r["courses"].get("mots") or [])
+                    r["fait"] = "Ajouté à ta liste. « Annuler » est dans la notification." if nb else "Rien à ajouter."
+                    log(f"question {fid} : ajouté aux courses")
+                else:
+                    r["fait"] = "Rappel créé à la voix."
+                    log(f"question {fid} : rappel créé à la voix")
                 self.publier()
             return
         qid, texte = s["state"].split("|", 1)
@@ -2477,8 +2584,11 @@ class Cerveau:
         faites = self.fait.get("questions") or []
         if not qid or not texte or qid in faites:
             return
-        rappel = qid[0] in "rt"
-        brouillon = qid[0] == "m"
+        # 0.12.0 : les questions écrites dans Demander ont un identifiant qui commence aussi par « m »
+        # (l'heure en base 36) : depuis la 0.9.0 elles partaient en « réponses à un mail » et restaient sans réponse.
+        # Une demande de réponses à un mail porte un numéro Gmail (des chiffres, « |relance » en option), rien d'autre.
+        brouillon = qid[0] == "m" and re.fullmatch(r"\d+(\|relance)?", texte) is not None
+        rappel = qid[0] in "rt" and not qid.startswith("q")
         if rappel and not self.opts.get("rappels_voix_actif", True):
             return
         if brouillon and not (self.opts.get("envois_actif", True) and self.gmail.pret()):
