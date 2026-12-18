@@ -1,7 +1,7 @@
 name: "Skynet cerveau"
-version: "0.14.0"
+version: "0.15.0"
 slug: "skynet_cerveau"
-description: "Lit la maison, les rappels et les mails triés, réfléchit avec Claude et dépose des propositions. Ne commande jamais rien."
+description: "Prépare tes dossiers à l'arrivée d'un mail à traiter et conseille sur la maison. Ne commande, n'envoie et ne paie jamais rien de lui-même."
 url: "https://github.com/kevin350/skynet-cerveau"
 arch:
   - aarch64
@@ -10,10 +10,24 @@ init: false
 startup: application
 boot: auto
 homeassistant_api: true
+map:
+  - media:rw
 options:
   cle_api: ""
   prenom: ""
   plafond_jour: 10
+  plafond_euros: 2
+  propositions_actif: false
+  dossiers_actif: true
+  dossiers_max_jour: 8
+  modele_dossier: "claude-sonnet-5-5"
+  effort_dossier: "medium"
+  dossier_recherche: true
+  ranger_pieces: true
+  tour_maison_actif: true
+  heure_tour_maison: "20:30"
+  modele_tour_maison: "claude-sonnet-5-5"
+  effort_tour_maison: "low"
   eur_par_usd: 1.0
   heure_brief_lever: "06:30"
   heure_brief_soir: "18:00"
@@ -87,7 +101,19 @@ options:
 schema:
   cle_api: "password?"
   prenom: "str?"
-  plafond_jour: "float(0.5,100)"
+  plafond_jour: "float(0.5,100)?"
+  plafond_euros: "float(0.2,100)?"
+  propositions_actif: "bool?"
+  dossiers_actif: "bool?"
+  dossiers_max_jour: "int(0,50)?"
+  modele_dossier: "str?"
+  effort_dossier: "list(low|medium|high|xhigh|max)?"
+  dossier_recherche: "bool?"
+  ranger_pieces: "bool?"
+  tour_maison_actif: "bool?"
+  heure_tour_maison: "match(^[0-2][0-9]:[0-5][0-9]$)?"
+  modele_tour_maison: "str?"
+  effort_tour_maison: "list(low|medium|high|xhigh|max)?"
   eur_par_usd: "float(0.1,10)"
   heure_brief_lever: "match(^[0-2][0-9]:[0-5][0-9]$)"
   heure_brief_soir: "match(^[0-2][0-9]:[0-5][0-9]$)"

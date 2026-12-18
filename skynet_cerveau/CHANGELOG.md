@@ -1,3 +1,16 @@
+# 0.15.0
+- Refonte « il prépare, tu valides » (schéma du 18/12/2026, maquettes DC4, DC5, DC6 et DC9 retenues par Kevin) :
+  - Dossier préparé à l'arrivée d'un mail à traiter (arrivé depuis moins de 3 jours) : le mail entier, ses pièces jointes (PDF et images lus par Claude, 3 au plus), les derniers échanges avec la même personne (Gmail, lecture seule), les rappels ouverts et le carnet. Le dossier : titre, contexte, étapes (6 au plus), conseils (3 au plus), « ce qui est prêt » (pièce à ouvrir, réponse prête à envoyer, rappel à créer, lien), sources, date limite. Rien de solide : rien de montré. Un nouveau mail du même expéditeur sur le même sujet met le dossier à jour. Réglages `dossiers_actif`, `dossiers_max_jour` (8), `modele_dossier`, `effort_dossier` (Sonnet, moyen).
+  - Contrôles en code : une pièce doit exister dans le mail, un lien doit être écrit dans le mail ou être une page officielle lue par la recherche, un rappel doit être à venir et pas déjà ouvert ; sinon la ligne est retirée.
+  - Recherche web sur les sites officiels seulement (service-public.gouv.fr, legifrance.gouv.fr, justice.fr, impots.gouv.fr, ameli.fr, caf.fr, ants.gouv.fr, notaires.fr, economie.gouv.fr), 2 recherches au plus par dossier, page citée (`dossier_recherche`).
+  - Copie des pièces jointes rangée dans la maison : Médias › skynet › AAAA-MM (`ranger_pieces`, accès `media:rw`). Rien d'autre n'est écrit hors du capteur.
+  - Dossier demandé : identifiant « d… » et numéro Gmail dans le champ des questions (guichet `question`).
+  - Recos de la maison : règles en code toutes les 10 minutes, sans appel à Claude (pile d'un capteur sous 20 %, capteur muet depuis plus de 3 h, buzzer d'un détecteur coupé depuis plus de 30 min, mode invité qui finit ce soir) ; tour du soir à 20h30 par Claude (piles comparées avec il y a 30 jours, modes laissés en route, automatismes arrêtés depuis peu), 3 recos au plus (`tour_maison_actif`, `heure_tour_maison`, `modele_tour_maison`, `effort_tour_maison`). Vu, Plus tard et « Ajouter aux courses » passent par le guichet (suivi, courses_demande).
+  - Nouveau capteur `sensor.skynet_cerveau_pret` (dossiers des mails encore à traiter, recos, dernier dossier fait).
+  - Propositions retirées : plus de passages de fond, d'événements, de portier ni de bandeau « Skynet propose » (`propositions_actif`, faux par défaut ; celles qui restaient sont retirées au démarrage). Les briefs, Demander, les réponses proposées, les envois, les Courses, le rangement et le bilan ne changent pas.
+  - Plafond de dépense : réglage `plafond_euros`, 2 € par jour par défaut (l'ancien `plafond_jour` n'est plus lu).
+  - Appel à Claude : contenu en blocs (pièces jointes), recherche web (le JSON est lu à la fin du texte, coût de 0,01 $ par recherche compté), reprise après `pause_turn`.
+
 # 0.14.0
 - Point des coûts du 18/12 (≈ 3,1 € par jour au lieu de 1 € visé : un passage Sonnet presque chaque heure, une relecture à chaque fois, aucune proposition affichée ; le portier disait oui 9 fois sur 10) :
   - Passage de fond à heures fixes : réglage `fond_heures` (« 7,12,17,21 » par défaut ; vide = toutes les heures comme avant). Les événements (mail à traiter, retour, rappel coché, appareil fini) et les briefs ne changent pas.

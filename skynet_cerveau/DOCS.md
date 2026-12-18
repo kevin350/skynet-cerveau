@@ -1,6 +1,11 @@
 # Skynet cerveau
 
-Une app Home Assistant qui lit la maison, réfléchit avec Claude et dépose des propositions. **Elle ne commande jamais rien.**
+Une app Home Assistant qui prépare tes dossiers et conseille sur la maison (« il prépare, tu valides », 0.15.0). **Elle ne commande, n'envoie et ne paie jamais rien d'elle-même.**
+
+## Ce qu'elle prépare (0.15.0)
+- **Un dossier à l'arrivée d'un mail à traiter** : elle lit le mail entier et ses pièces jointes, les derniers échanges avec la même personne, tes rappels et ton carnet, cherche si besoin sur quelques sites officiels, range une copie des pièces dans Médias › skynet, puis écrit le dossier (contexte, étapes, conseils, ce qui est prêt). S'il n'y a rien de solide, elle se tait.
+- **Des recos de la maison** : tout de suite pour une pile très basse, un capteur muet, un buzzer coupé ou un mode invité qui finit ; un tour le soir (20h30) pour le reste. Une à trois recos, ou rien.
+- Tout est publié dans `sensor.skynet_cerveau_pret`. Chaque geste (envoyer, créer un rappel, ajouter aux courses, Vu, Plus tard) part d'un appui et passe par le guichet de la maison.
 
 ## Ce qu'elle fait
 - **Aux heures réglées** (`fond_heures`, par défaut 7 h, 12 h, 17 h et 21 h) et **sur événement** (mail à traiter, retour, rappel coché) : cherche une chose à proposer, ou se tait. Un portier (Haiku) décide d'abord s'il y a un fait nouveau ; dans le doute, non.
@@ -20,7 +25,10 @@ Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa par
 ## Réglages
 - `cle_api` : la clé de l'API Claude (gardée sur la machine, jamais dans ce dépôt).
 - `prenom` : le prénom de l'utilisateur.
-- `plafond_jour` : dépense maximale par jour ; `eur_par_usd` : taux de conversion (1 = on compte les dollars comme des euros).
+- `plafond_euros` (0.15.0) : dépense maximale par jour, 2 € par défaut ; `eur_par_usd` : taux de conversion (1 = on compte les dollars comme des euros). `plafond_jour` n'est plus lu.
+- `propositions_actif` (0.15.0) : faux par défaut. Vrai = les anciens passages de fond, événements, portier et propositions reviennent.
+- `dossiers_actif`, `dossiers_max_jour`, `modele_dossier`, `effort_dossier`, `dossier_recherche`, `ranger_pieces` : les dossiers préparés sur les mails.
+- `tour_maison_actif`, `heure_tour_maison`, `modele_tour_maison`, `effort_tour_maison` : le tour de la maison du soir.
 - `heure_brief_lever`, `heure_brief_soir`, `fond_actif`, `fond_debut`, `fond_fin`.
 - `fond_heures` (0.14.0) : heures du passage de fond, séparées par des virgules (« 7,12,17,21 ») ; vide = toutes les heures entre `fond_debut` et `fond_fin`.
 - `evenements_actif`, `modele_evenement`, `effort_evenement`, `evenements_max_jour` : coups d'œil sur événement (mail à traiter qui arrive, retour, appareil qui a fini), aux mêmes heures que le passage de fond.

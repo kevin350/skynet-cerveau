@@ -297,6 +297,37 @@ class Gmail:
             except Exception:
                 pass
 
+    def autour(self, orig, n=6, jours=365):
+        """0.15.0 : les derniers échanges avec l'expéditeur d'un mail (reçus et envoyés), pour préparer un dossier.
+        Lecture seule (BODY.PEEK) : rien n'est marqué lu. Renvoie [{date, de, a, objet, texte}], du plus récent au plus ancien,
+        sans le mail lui-même."""
+        exp = (email.utils.parseaddr(str(orig.get("From", "")))[1] or "").lower()
+        if not adresse_valide(exp) or exp == self.adresse.lower():
+            return []
+        msgid = str(orig.get("Message-ID", "")).strip()
+        m = self._imap()
+        try:
+            m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
+            m.literal = f"(from:{exp} OR to:{exp}) newer_than:{int(jours)}d".encode("utf-8")
+            typ, data = m.uid("SEARCH", "CHARSET", "UTF-8", "X-GM-RAW")
+            uids = (data[0].split() if typ == "OK" and data and data[0] else [])[-(n + 2):]
+            out = []
+            for u in reversed(uids):
+                c = self._lire_uid(m, u.decode())
+                if c is None or (msgid and str(c.get("Message-ID", "")).strip() == msgid):
+                    continue
+                out.append({"date": str(c.get("Date", ""))[:40], "de": str(c.get("From", ""))[:120],
+                            "a": str(c.get("To", ""))[:160], "objet": str(c.get("Subject", ""))[:160],
+                            "pieces": [p[0] for p in pieces_jointes(c)][:5], "texte": texte_de(c, 1500)})
+                if len(out) >= n:
+                    break
+            return out
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+
     # -- construire et envoyer
     def _de(self):
         return email.utils.formataddr((self.nom, self.adresse)) if self.nom else self.adresse
