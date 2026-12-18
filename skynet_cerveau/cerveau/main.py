@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, texte_de
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -290,6 +290,8 @@ S_PROP = _obj({
     "texte": {"type": "string"},
     "sources": {"type": "array", "items": S_SOURCE},
     "tire": {"type": "string"},
+    # 0.14.0 : uid du mail sur lequel repose la proposition (vide si aucun) : un même mail n'est proposé qu'une fois
+    "mail": {"type": "string"},
     "bouton": {"type": "string"},
     "action": S_ACTION,
     "complements": {"type": "array", "items": _obj({
@@ -373,9 +375,19 @@ SCHEMA_REPONSE = _obj({
 # 0.10.0 : le portier (Haiku) dit seulement s'il y a de quoi réfléchir
 SCHEMA_PORTIER = _obj({"reflechir": {"type": "boolean"}, "motif": {"type": "string"}})
 CONSIGNE_PORTIER = """Tu es le portier du cerveau. Tu ne proposes rien toi-même : tu dis seulement si le cerveau (un modèle plus cher) doit réfléchir maintenant.
-Réponds « reflechir » = vrai si les données contiennent au moins une chose qui pourrait mériter une proposition selon les consignes (les genres A à J) et qui n'est pas déjà dans « deja_propose », « en_attente », « ignores » ou le carnet : un rappel en retard ou proche, une échéance ou un rendez-vous dans un mail, un mail à traiter récent, un retour à la maison, un appareil qui a fini, un lien possible entre deux infos, une question utile à poser.
-Réponds faux si tout ce qui compte est déjà proposé, réglé, écarté par lui ou sans suite possible.
-Dans le doute, réponds vrai. « motif » : 12 mots au plus, la chose qui mérite réflexion (vide si faux)."""
+Réponds « reflechir » = vrai seulement si tu peux nommer UN fait précis et nouveau qui appelle une proposition selon les consignes (genres A à J) :
+- un mail à traiter arrivé depuis le dernier passage (ligne « Nouveau depuis le dernier passage », ou l'événement lui-même) qui porte une date, une échéance, un rendez-vous, une confirmation (commande, résiliation, livraison) ou une demande à laquelle répondre ;
+- un retour à la maison alors qu'une livraison ou un avis de passage est arrivé pendant l'absence ;
+- un rappel qui vient d'être coché et qui a une suite écrite dans le carnet (« Vont ensemble ») ;
+- un rendez-vous, une échéance ou une tâche de demain, lus dans un mail, sans rappel ouvert et sans proposition déjà faite ou en attente ;
+- un rappel ouvert dont l'heure ne colle pas à une info écrite (créneau de retrait, date limite).
+Réponds faux dans tous les autres cas, en particulier :
+- le sujet est déjà dans « deja_propose », « en_attente » ou « ignores », ou il a répondu « Pas besoin », l'a masqué, ou le carnet dit « Ne plus proposer » ou « Dossier clos », et aucun mail nouveau ne porte sur ce sujet ;
+- une routine ou un rappel simplement arrivé à son heure, en retard ou coché, sans suite écrite ;
+- un appareil qui a fini (robot, lave-linge) sans tâche qui en dépend ; ce que la maison gère seule (recharge, chauffage) ;
+- la météo sans gel ni neige un matin de départ ; une alerte de sécurité de la maison ; une alerte de compte déjà lue ;
+- une pub, une facture sans échéance, un mail d'information.
+Dans le doute, réponds faux : un fait vraiment nouveau déclenchera un autre passage. « motif » : 12 mots au plus, le fait précis (vide si faux)."""
 
 SCHEMA_RELECTURE = _obj({
     "verdicts": {"type": "array", "items": _obj({
@@ -450,7 +462,7 @@ Règles, toutes obligatoires :
 9. « deja_propose » liste les faits déjà proposés (avec le mail ou le rappel visé). Ne redis pas le même fait. Un mail nouveau ou un fait nouveau rouvre un sujet. « en_attente » liste ce que tu as déjà écrit et qui attend son heure : ne le réécris pas.
 10. Le bon moment. Donne à chaque proposition « a_partir_de » (AAAA-MM-JJTHH:MM, heure locale) quand elle ne doit pas s'afficher tout de suite : la veille au soir (18:00) pour un rendez-vous, un appareil ou la météo du lendemain, l'heure utile le jour même. Vide = tout de suite. Une idée juste mais en avance se garde pour plus tard : elle ne se tait pas.
 11. Si rien ne vaut la peine, renvoie une liste vide. Mais une recommandation juste vaut mieux qu'un silence prudent.
-12. « sources » : ce que tu as lu (quoi = « Mail Prime Video · ven. 4 déc. 20:04 », « Tes rappels », « Maison »…). « tire » : ce que tu en conclus, en une phrase. « ecartes » : ce que tu as regardé puis laissé de côté, et pourquoi.
+12. « mail » : l'uid du mail sur lequel repose la proposition (pris dans « mails_a_traiter », « mails_traites_recents » ou « mails_plus_anciens »), vide si elle ne repose sur aucun mail. Un mail n'est proposé qu'une fois : s'il l'a déjà été, il faut un autre mail ou un fait nouveau. « sources » : ce que tu as lu (quoi = « Mail Prime Video · ven. 4 déc. 20:04 », « Tes rappels », « Maison »…). « tire » : ce que tu en conclus, en une phrase. « ecartes » : ce que tu as regardé puis laissé de côté, et pourquoi.
 13. Le carnet contient ce que {prenom} a dit ou corrigé : il a toujours raison sur toi. Ses lignes « Vont ensemble : X → Y » relient deux sujets. Ses lignes « Réponse : question → Oui / Non » sont ses réponses à tes questions : sers-t'en comme d'un fait.
 14. « sujet » : un à trois mots en français qui nomment le dossier, affichés en étiquette au-dessus de la proposition. Reprends le nom du dossier s'il existe (« dossiers »), toujours le même mot pour le même dossier.
 15. Un « événement » (mail qui arrive, retour à la maison, appareil qui a fini, rappel coché) est une occasion de regarder : ne propose rien s'il ne change rien.
@@ -483,6 +495,15 @@ CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds
 
 
 # ---------------------------------------------------------------- rassembler
+
+def heures_fond(opts):
+    """0.14.0 : « fond_heures » = heures du passage de fond (« 7,12,17,21 »). Vide ou illisible : toutes les heures."""
+    try:
+        h = sorted({int(x) for x in str(opts.get("fond_heures", "7,12,17,21") or "").replace(";", ",").split(",") if x.strip()})
+    except ValueError:
+        return None
+    return [x for x in h if 0 <= x <= 23] or None
+
 
 def maintenant(tz):
     return dt.datetime.now(tz)
@@ -566,6 +587,30 @@ def cle_prop(p):
     if t == "rappel_creer" and (a.get("titre") or "").strip():
         return f"{t}:{_norm(a['titre'])[:60]}"
     return f"{t}:{_norm(p.get('sujet'))}|{_norm(p.get('titre'))[:60]}"
+
+
+TYPES_SANS_CIBLE = ("rappel_creer", "ouvrir_rappels", "aucune")
+
+
+def cle_fait(p):
+    """0.14.0 : le fait derrière une proposition, pour l'écarter sans appel quand il a déjà été montré.
+    « mail:uid:type » si elle repose sur un mail ; « sujet:nom:type » si elle n'a ni mail ni cible
+    (imprimante, météo…) ; None quand l'action vise un rappel ou un mail précis (la clé de l'action suffit)."""
+    a = p.get("action") or {}
+    t = a.get("type") or ""
+    if (p.get("mail") or "").strip():
+        return f"mail:{p['mail'].strip()}:{t}"
+    if t in TYPES_SANS_CIBLE and not a.get("cible"):
+        return f"sujet:{_norm(p.get('sujet'))}:{t}"
+    return None
+
+
+def fait_ancien(h):
+    """Le fait d'une entrée d'historique ; celles d'avant la 0.14.0 n'ont que le sujet et la clé de l'action."""
+    if "fait" in h:
+        return h.get("fait")
+    t = (h.get("cle") or "").split(":", 1)[0]
+    return f"sujet:{_norm(h.get('sujet'))}:{t}" if t in TYPES_SANS_CIBLE else None
 
 
 def lire_suivi(ha, liste, jours=30):
@@ -988,12 +1033,18 @@ def jours_faux(texte, tz):
     return erreurs
 
 
-def controler(prop, faits, tz, hist, brief=False):
-    """Contrôles en code. Renvoie la raison du rejet, ou None."""
+def controler(prop, faits, tz, hist, brief=False, sujet_strict=False):
+    """Contrôles en code. Renvoie la raison du rejet, ou None.
+    sujet_strict (passages de fond et événements) : un sujet sans mail ni cible n'est proposé qu'une fois par semaine."""
     rappels = faits.get("rappels_ouverts") or []
     mails = faits.get("mails_a_traiter") or []
     uids_rappels = {r["uid"] for r in rappels}
     uids_mails = {m["uid"] for m in mails}
+    # 0.14.0 : le mail cité doit exister, sinon il ne compte pas
+    connus = uids_mails | {m.get("uid") for k in ("mails_traites_recents", "mails_plus_anciens")
+                           for m in faits.get(k) or []}
+    if (prop.get("mail") or "").strip() not in connus:
+        prop["mail"] = ""
 
     par_uid = {r["uid"]: r for r in rappels}
     for i, act in enumerate([prop["action"]] + [c["action"] for c in prop.get("complements", [])]):
@@ -1073,8 +1124,31 @@ def controler(prop, faits, tz, hist, brief=False):
             if brief and h["le"] >= recent and not h.get("dans_brief"):
                 continue
             return "déjà proposé cette semaine"
-    if any(a.get("cle") == cle for a in lire_json("attente.json", [])):
+    # 0.14.0 : même fait déjà montré (même mail : 30 jours ; même sujet sans mail ni cible : 7 jours,
+    # passages de fond et événements seulement), écarté ici au lieu de payer une relecture
+    fait = cle_fait(prop)
+    if fait:
+        par_mail = fait.startswith("mail:")
+        debut = (n - dt.timedelta(days=30)).isoformat() if par_mail else limite
+        if par_mail or sujet_strict:
+            for h in hist:
+                if h.get("le", "") < debut or fait_ancien(h) != fait:
+                    continue
+                if brief and h["le"] >= recent and not h.get("dans_brief"):
+                    continue
+                return ("gratuit : ce mail a déjà donné cette proposition" if par_mail
+                        else "gratuit : sujet déjà proposé cette semaine, rien de neuf")
+    if not (prop.get("mail") or "").strip():
+        sujet = _norm(prop.get("sujet"))
+        for c in faits.get("carnet") or []:
+            note = (c.get("note") or "")
+            if note.lower().startswith("ne plus proposer") and ":" in note and _norm(note.split(":", 1)[1]) == sujet:
+                return "gratuit : le carnet dit de ne plus proposer ce sujet"
+    att = lire_json("attente.json", [])
+    if any(a.get("cle") == cle for a in att):
         return "déjà en attente"
+    if fait and any(cle_fait(a.get("p") or {}) == fait for a in att):
+        return "gratuit : déjà en attente"
     if prop["action"]["type"] == "question_oui_non":
         if any(h.get("cle", "").startswith("question_oui_non:") and h.get("le", "") >= recent for h in hist):
             return "une question par jour au plus"
@@ -1920,7 +1994,7 @@ class Cerveau:
         o = self.opts
         m = lambda cle, d: o.get(cle) or d
         return [
-            {"tache": "fond", "libelle": "Passage de chaque heure", "modele": m("modele_fond", "claude-sonnet-5-5"), "effort": m("effort_fond", "low"), "actif": bool(o.get("fond_actif", True))},
+            {"tache": "fond", "libelle": ("Passage de fond (" + ", ".join(f"{x} h" for x in heures_fond(o)) + ")") if heures_fond(o) else "Passage de chaque heure", "modele": m("modele_fond", "claude-sonnet-5-5"), "effort": m("effort_fond", "low"), "actif": bool(o.get("fond_actif", True))},
             {"tache": "evenement", "libelle": "Réagir à un événement", "modele": m("modele_evenement", "claude-sonnet-5-5"), "effort": m("effort_evenement", "low"), "actif": bool(o.get("evenements_actif", True))},
             {"tache": "brief", "libelle": "Briefs du lever et du soir, dossiers", "modele": m("modele_brief", "claude-sonnet-5-5"), "effort": m("effort_brief", "high"), "actif": True},
             {"tache": "portier", "libelle": "Portier : y a-t-il de quoi réfléchir ? (avant l'heure et les événements)", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": bool(o.get("portier_actif", True))},
@@ -2168,19 +2242,26 @@ class Cerveau:
             p.setdefault("id", uuid.uuid4().hex[:10])
             p["le"] = n
             hist.append({"sujet": p["sujet"], "titre": p.get("titre", ""), "cle": cle_prop(p),
-                         "le": n, "id": p["id"], "dans_brief": tache != "fond"})
+                         "fait": cle_fait(p), "le": n, "id": p["id"], "dans_brief": tache != "fond"})
         ecrire_json("historique.json", hist[-300:])
 
     def _finaliser(self, auj, props, faits, tache, modele, effort, usd):
         hist = lire_json("historique.json", [])
         n = maintenant(self.tz)
         ok, ecartes = [], []
+        strict = tache in ("fond", "evenement")
+        gratuits = 0
         for p in props:
-            raison = controler(p, faits, self.tz, hist, brief=tache != "fond")
+            raison = controler(p, faits, self.tz, hist, brief=tache != "fond", sujet_strict=strict)
             if raison:
                 ecartes.append({"sujet": p["sujet"], "raison": "contrôle : " + raison})
+                gratuits += raison.startswith("gratuit")
             else:
                 ok.append(p)
+        if gratuits:
+            self.compter("ecarte_gratuit")
+            if not ok:
+                self.compter("relecture_evitee")
         ok, tard, rej = self.relire(auj, ok[:5], faits)
         ecartes += rej
         # une proposition gardée mais datée plus tard par celui qui l'a écrite attend aussi son heure
@@ -2229,6 +2310,13 @@ class Cerveau:
             faits["en_attente"] = [{"sujet": a["p"].get("sujet"), "titre": a["p"].get("titre"),
                                     "a_partir_de": a.get("a_partir_de")} for a in lire_json("attente.json", [])]
             contenu = json.dumps(faits, ensure_ascii=False)
+            # 0.14.0 : les mails à traiter arrivés depuis le dernier passage réussi (pour le portier et le cerveau)
+            uids_mails = [m.get("uid") for m in faits.get("mails_a_traiter") or [] if m.get("uid")]
+            vus = self.fait.get("mails_vus")
+            neufs = [m for m in faits.get("mails_a_traiter") or [] if m.get("uid") not in vus] if vus is not None else []
+            nouveau = "" if vus is None else "Nouveau depuis le dernier passage : " + (" ; ".join(
+                "mail « %s » de %s" % ((m.get("fiche") or {}).get("objet") or "?", (m.get("fiche") or {}).get("de") or "?")
+                for m in neufs[:8]) if neufs else "aucun mail à traiter.") + "\n\n"
             if tache in ("fond", "evenement"):
                 if tache == "fond":
                     modele = self.opts.get("modele_fond", "claude-sonnet-5-5")
@@ -2256,7 +2344,8 @@ class Cerveau:
                     try:
                         mp = self.opts.get("modele_portier") or "claude-haiku-5-5"
                         rp, _ = appeler_claude(self.opts, self.dep, auj, "portier", mp, "",
-                                               self.consignes(), CONSIGNE_PORTIER + "\n\n" + consigne, SCHEMA_PORTIER, 2000)
+                                               self.consignes(), CONSIGNE_PORTIER + "\n\n" + nouveau + consigne,
+                                               SCHEMA_PORTIER, 2000)
                         if rp.get("reflechir") is False:
                             sauter = True
                             self.compter("portier_non")
@@ -2274,6 +2363,7 @@ class Cerveau:
                 if sauter:
                     r, usd = {"propositions": [], "ecartes": []}, 0.0
                 else:
+                    consigne = nouveau + consigne
                     if motif:
                         consigne += "\n\nLe portier a repéré : " + motif
                     r, usd = appeler_claude(self.opts, self.dep, auj, tache, modele, effort,
@@ -2345,6 +2435,8 @@ class Cerveau:
             datees = [dict(e, le=n.isoformat(timespec="minutes"), tache=tache) for e in ecartes]
             self.etat["ecartes"] = (self.etat.get("ecartes", []) + datees)[-30:]
             tracer_ecartes(datees, n)
+            self.fait["mails_vus"] = (uids_mails + [u for u in (vus or []) if u not in uids_mails])[:300]
+            ecrire_json("fait.json", self.fait)
             self.etat["erreur"] = None
             log(f"{tache} : {len(props)} proposition(s), {len(ecartes)} écartée(s)")
         except PlafondAtteint as e:
@@ -3089,7 +3181,9 @@ class Cerveau:
             cle_h = n.strftime("%Y-%m-%dT%H")
             pret = time.time() - depart > 60
             a_cle = bool((self.opts.get("cle_api") or "").strip())
+            hf = heures_fond(self.opts)
             if (pret and a_cle and self.opts.get("fond_actif", True) and debut <= n.hour < fin
+                    and (hf is None or n.hour in hf)
                     and self.fait.get("fond") != cle_h and (n.minute >= 5 or not self.fait.get("fond"))):
                 self.fait["fond"] = cle_h
                 ecrire_json("fait.json", self.fait)

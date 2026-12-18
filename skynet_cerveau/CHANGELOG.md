@@ -1,3 +1,11 @@
+# 0.14.0
+- Point des coûts du 18/12 (≈ 3,1 € par jour au lieu de 1 € visé : un passage Sonnet presque chaque heure, une relecture à chaque fois, aucune proposition affichée ; le portier disait oui 9 fois sur 10) :
+  - Passage de fond à heures fixes : réglage `fond_heures` (« 7,12,17,21 » par défaut ; vide = toutes les heures comme avant). Les événements (mail à traiter, retour, rappel coché, appareil fini) et les briefs ne changent pas.
+  - Portier strict : il ne dit oui que s'il peut nommer un fait précis et nouveau (mail à traiter arrivé avec une date ou une confirmation, livraison pendant une absence, rappel coché avec une suite écrite, échéance de demain sans rappel, rappel mal calé). Dans le doute, non. Il reçoit, comme le cerveau, la ligne « Nouveau depuis le dernier passage » (mails à traiter arrivés depuis le dernier passage réussi).
+  - Contrôle en code avant la relecture (gratuit) : une proposition porte le mail sur lequel elle repose (`mail`, uid vérifié). Un même mail ne redonne pas la même proposition pendant 30 jours ; un sujet sans mail ni cible (imprimante, météo…) n'est proposé qu'une fois par semaine par les passages de fond et les événements (les briefs gardent la main) ; un sujet « Ne plus proposer : X » du carnet est écarté s'il ne repose sur aucun mail ; même fait déjà en attente : écarté. La relecture n'est plus appelée quand tout est écarté ici.
+  - Attribut `economies` : `ecarte_gratuit`, `relecture_evitee`.
+- Brief du lever coupé le 18/12 (« réponse coupée ») : non traité ici, le brief sera revu à part.
+
 # 0.13.0
 - Audit du 13/12 :
   - Réponses coupées : le portier et les rappels dictés à la voix demandaient 300 jetons au plus, et Haiku était coupé avant la fin (« réponse coupée (max_tokens) » : 7 passages du portier sur 11 depuis la 0.11.0, 2 rappels dictés perdus les 12 et 13/12). Plafond porté à 2000 ; seul ce qui est écrit est facturé.

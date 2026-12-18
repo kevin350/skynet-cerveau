@@ -3,7 +3,7 @@
 Une app Home Assistant qui lit la maison, réfléchit avec Claude et dépose des propositions. **Elle ne commande jamais rien.**
 
 ## Ce qu'elle fait
-- **Toutes les heures** (dans la plage réglée) : cherche une chose à proposer, ou se tait.
+- **Aux heures réglées** (`fond_heures`, par défaut 7 h, 12 h, 17 h et 21 h) et **sur événement** (mail à traiter, retour, rappel coché) : cherche une chose à proposer, ou se tait. Un portier (Haiku) décide d'abord s'il y a un fait nouveau ; dans le doute, non.
 - **Brief du lever et brief du soir** aux heures réglées.
 - **Se relit** avant de publier : contrôles en code (action dans la liste fermée, rappel ou mail qui existe, jour cité exact, pas de doublon, pas déjà proposé cette semaine), puis une relecture par un second appel.
 - **Compte sa dépense** par tâche, avec le modèle et l'effort, et **s'arrête au plafond du jour**.
@@ -22,6 +22,7 @@ Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa par
 - `prenom` : le prénom de l'utilisateur.
 - `plafond_jour` : dépense maximale par jour ; `eur_par_usd` : taux de conversion (1 = on compte les dollars comme des euros).
 - `heure_brief_lever`, `heure_brief_soir`, `fond_actif`, `fond_debut`, `fond_fin`.
+- `fond_heures` (0.14.0) : heures du passage de fond, séparées par des virgules (« 7,12,17,21 ») ; vide = toutes les heures entre `fond_debut` et `fond_fin`.
 - `evenements_actif`, `modele_evenement`, `effort_evenement`, `evenements_max_jour` : coups d'œil sur événement (mail à traiter qui arrive, retour, appareil qui a fini), aux mêmes heures que le passage de fond.
 - `rangement_actif`, `heure_rangement`, `modele_rangement`, `effort_rangement` : rangement de nuit du carnet (il signale, il ne retire rien).
 - `bilan_actif`, `bilan_jour` (0 = lundi … 6 = dimanche), `modele_bilan`, `effort_bilan` : bilan de la semaine, juste après le brief du soir.
