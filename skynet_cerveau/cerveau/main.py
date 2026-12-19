@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.15.1"
+VERSION = "0.15.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -2392,6 +2392,7 @@ class Pret:
             return []
         for nom, maj, sous, data in pieces[:6]:
             if not nom.lower().endswith(RANGEABLES) or len(data) > 25 * 1024 * 1024:
+                log(f"pièce non rangée (type ou taille) : {nom!r}, {maj}/{sous}, {len(data)} octets")
                 continue
             fichier = nom_fichier(f"{n.strftime('%d')} {qui} - {nom}", 120)
             chemin = os.path.join(base, fichier)

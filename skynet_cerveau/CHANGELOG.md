@@ -1,3 +1,6 @@
+# 0.15.2
+- Pièces jointes : le nom recollé n'est pris que s'il est lisible et que l'autre ne l'est pas, ou qu'il est coupé de son extension ; un PDF ou une image sans extension la retrouve par son type. Une pièce non rangée est notée dans le journal (en 0.15.1, la pièce du mail de Morgan n'avait pas été rangée).
+
 # 0.15.1
 - Recos de la maison : un appareil qui dort entre deux usages (absent puis revenu au moins 3 fois en 10 jours, comme le bouton de l'entrée) n'est dit « ne répond plus » qu'après 48 h, au lieu de 3 h. Fausse alerte du 19/12 à 04h59 sur le bouton de l'entrée.
 - Une reco de règle dont la cause a disparu (appareil revenu, pile au-dessus de 20 %, buzzer rallumé, invité fini) quitte l'accueil seule.

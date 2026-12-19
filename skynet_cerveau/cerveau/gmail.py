@@ -79,8 +79,35 @@ def noms_pieces(brut):
     morceaux (RFC 2231) avant de le décoder ; le décodeur par défaut décode chaque morceau à part et abîme les accents
     (« attestation de témoin » lu « teěmoin » le 19/12)."""
     m = email.message_from_bytes(brut, policy=email.policy.compat32)
-    return [unicodedata.normalize("NFC", str(p.get_filename())) for p in m.walk()
-            if not p.is_multipart() and p.get_filename()]
+    out = []
+    for p in m.walk():
+        if p.is_multipart() or not p.get_filename():
+            continue
+        n = str(p.get_filename())
+        if "=?" in n:  # mot codé (RFC 2047), que l'ancien décodeur laisse tel quel
+            try:
+                n = str(email.header.make_header(email.header.decode_header(n)))
+            except Exception:
+                pass
+        out.append(unicodedata.normalize("NFC", re.sub(r"\s+", " ", n).strip()))
+    return out
+
+
+EXT_TYPE = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png"}
+
+
+def _ext(n):
+    e = n.rsplit(".", 1)[-1] if "." in n else ""
+    return e if 1 <= len(e) <= 5 and e.isalnum() else ""
+
+
+def _propre(n):
+    """Un nom de fichier lisible en français : pas de mot codé, rien hors de l'alphabet d'Europe de l'Ouest."""
+    try:
+        n.encode("cp1252")
+    except UnicodeEncodeError:
+        return False
+    return "=?" not in n and "\ufffd" not in n
 
 
 def pieces_jointes(msg):
@@ -92,8 +119,12 @@ def pieces_jointes(msg):
         nom = part.get_filename()
         if nom:
             nom = unicodedata.normalize("NFC", str(nom))
-            if len(bons) == len(parts) and part in parts:  # 0.15.1 : le nom recollé, pièce par pièce
-                nom = bons[parts.index(part)] or nom
+            if len(bons) == len(parts) and part in parts:  # 0.15.1 : nom abîmé ou coupé → le nom recollé, s'il est propre
+                b = bons[parts.index(part)]
+                if b and _propre(b) and (not _propre(nom) or (_ext(b) and not _ext(nom))):
+                    nom = b
+            if not _ext(nom) and part.get_content_type() in EXT_TYPE:  # une pièce sans extension garde son type
+                nom += EXT_TYPE[part.get_content_type()]
         if not nom:
             continue
         try:
