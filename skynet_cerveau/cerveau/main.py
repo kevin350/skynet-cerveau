@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.15.2"
+VERSION = "0.15.3"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -2790,6 +2790,9 @@ class Cerveau:
         self.dep = Depense(self.opts)
         self.etat = lire_json("etat.json", {"propositions": [], "ecartes": [], "briefs": {},
                                             "derniere_passe": None, "erreur": None})
+        # 0.15.3 : briefs en pause ; une erreur laissée par un brief ne reste pas affichée
+        if not self.briefs_actifs() and str(self.etat.get("erreur") or "").startswith("brief_"):
+            self.etat["erreur"] = None
         self.tz = ZoneInfo("Europe/Paris")
         try:
             self.tz = ZoneInfo(self.ha.config().get("time_zone") or "Europe/Paris")
@@ -2827,6 +2830,10 @@ class Cerveau:
         for k in sorted(e)[:-14]:
             del e[k]
 
+    def briefs_actifs(self):
+        """0.15.3 : briefs du lever et du soir en pause sauf si « briefs_actif » est coché (à revoir avec Kevin)."""
+        return bool(self.opts.get("briefs_actif", False))
+
     def taches_prevues(self):
         o = self.opts
         m = lambda cle, d: o.get(cle) or d
@@ -2836,7 +2843,7 @@ class Cerveau:
             {"tache": "tour_maison", "libelle": "Tour de la maison du soir (" + m("heure_tour_maison", "20:30") + ")", "modele": m("modele_tour_maison", "claude-sonnet-5-5"), "effort": m("effort_tour_maison", "low"), "actif": self.pret.actif() and bool(o.get("tour_maison_actif", True))},
             {"tache": "fond", "libelle": ("Passage de fond (" + ", ".join(f"{x} h" for x in heures_fond(o)) + ")") if heures_fond(o) else "Passage de chaque heure", "modele": m("modele_fond", "claude-sonnet-5-5"), "effort": m("effort_fond", "low"), "actif": pa and bool(o.get("fond_actif", True))},
             {"tache": "evenement", "libelle": "Réagir à un événement", "modele": m("modele_evenement", "claude-sonnet-5-5"), "effort": m("effort_evenement", "low"), "actif": pa and bool(o.get("evenements_actif", True))},
-            {"tache": "brief", "libelle": "Briefs du lever et du soir, dossiers", "modele": m("modele_brief", "claude-sonnet-5-5"), "effort": m("effort_brief", "high"), "actif": True},
+            {"tache": "brief", "libelle": "Briefs du lever et du soir, dossiers", "modele": m("modele_brief", "claude-sonnet-5-5"), "effort": m("effort_brief", "high"), "actif": self.briefs_actifs()},
             {"tache": "portier", "libelle": "Portier : y a-t-il de quoi réfléchir ? (avant l'heure et les événements)", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": pa and bool(o.get("portier_actif", True))},
             {"tache": "relecture", "libelle": "Relecture avant affichage", "modele": m("modele_relecture", "claude-sonnet-5-5"), "effort": m("effort_relecture", "low"), "actif": True},
             {"tache": "mails", "libelle": "Lire les mails (fiches)", "modele": "tri actuel de HA", "effort": "", "actif": False},
@@ -4008,8 +4015,8 @@ class Cerveau:
                     self.fait["evenements"] = compte
                     ecrire_json("fait.json", self.fait)
                     self.passe("evenement", att)
-            for tache, cle, defaut in (("brief_lever", "heure_brief_lever", "06:30"),
-                                       ("brief_soir", "heure_brief_soir", "18:00")):
+            for tache, cle, defaut in ((("brief_lever", "heure_brief_lever", "06:30"),
+                                        ("brief_soir", "heure_brief_soir", "18:00")) if self.briefs_actifs() else ()):
                 h, m = self._heure(cle, defaut)
                 cible = n.replace(hour=h, minute=m, second=0, microsecond=0)
                 if (cible <= n < cible + dt.timedelta(hours=2) and self.fait.get(tache) != auj
@@ -4018,11 +4025,12 @@ class Cerveau:
                     ecrire_json("fait.json", self.fait)
                     self.passe(tache)
             a_cle0 = bool((self.opts.get("cle_api") or "").strip())
-            # bilan : le jour choisi, juste après le brief du soir
+            # bilan : le jour choisi, juste après le brief du soir (à l'heure du brief du soir quand les briefs sont en pause)
             if (a_cle0 and self.opts.get("bilan_actif", True) and n.weekday() == int(self.opts.get("bilan_jour", 6))
-                    and self.fait.get("brief_soir") == auj and self.fait.get("bilan") != auj):
+                    and (self.fait.get("brief_soir") == auj or not self.briefs_actifs()) and self.fait.get("bilan") != auj):
                 h, m = self._heure("heure_brief_soir", "18:00")
-                if n < n.replace(hour=h, minute=m, second=0, microsecond=0) + dt.timedelta(hours=3):
+                cible_b = n.replace(hour=h, minute=m, second=0, microsecond=0)
+                if cible_b <= n < cible_b + dt.timedelta(hours=3):
                     self.fait["bilan"] = auj
                     ecrire_json("fait.json", self.fait)
                     self.bilan()

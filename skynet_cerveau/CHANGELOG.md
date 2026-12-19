@@ -1,3 +1,8 @@
+# 0.15.3
+- Briefs du lever et du soir en pause (demande de Kevin, 19/12) : ils ne tournent plus tant que le réglage `briefs_actif` n'est pas coché (absent = en pause). Le brief du lever était coupé deux matins de suite (18 et 19/12, plafond de sortie de 16 000 jetons atteint en effort élevé), les briefs seront repensés.
+- Le bilan du dimanche ne dépend plus du brief du soir : briefs en pause, il part à l'heure du brief du soir.
+- Au démarrage, une erreur laissée par un brief n'est plus affichée sur le capteur.
+
 # 0.15.2
 - Pièces jointes : le nom recollé n'est pris que s'il est lisible et que l'autre ne l'est pas, ou qu'il est coupé de son extension ; un PDF ou une image sans extension la retrouve par son type. Une pièce non rangée est notée dans le journal (en 0.15.1, la pièce du mail de Morgan n'avait pas été rangée).
 
