@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.15.0"
+VERSION = "0.15.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -2528,7 +2528,7 @@ class Pret:
         if not S:
             return
         n = maintenant(self.c.tz)
-        ajout = False
+        ajout = self.nettoyer(S, n)
         for p in self.piles(S):
             if p["valeur"] is not None and p["valeur"] < 20:
                 ajout |= self._ajouter_reco(f"pile {p['nom']}", f"{p['nom']} : pile à {p['valeur']:g} %",
@@ -2541,7 +2541,8 @@ class Pret:
                     depuis = dt.datetime.strptime(p["depuis"], "%Y-%m-%d %H:%M").replace(tzinfo=self.c.tz)
                 except ValueError:
                     continue
-                if (n - depuis).total_seconds() > 3 * 3600:
+                attente = 48 if self.dormeur(p["entite"], n) else 3  # 0.15.1 : bouton qui dort entre deux appuis
+                if (n - depuis).total_seconds() > attente * 3600:
                     ajout |= self._ajouter_reco(f"muet {p['nom']}", f"{p['nom']} : ne répond plus",
                                                 "à vérifier sur place",
                                                 f"{p['nom']} n'envoie plus rien depuis le {depuis.strftime('%d/%m à %H:%M')}.",
@@ -2575,6 +2576,66 @@ class Pret:
         if ajout:
             self.sauver()
             self.publier()
+
+    def dormeur(self, eid, n):
+        """0.15.1 : vrai si l'appareil a été absent puis est revenu au moins 3 fois en 10 jours (il dort entre deux usages,
+        comme le bouton de l'entrée) ; gardé 12 h en mémoire."""
+        cache = getattr(self, "_dormeurs", {})
+        self._dormeurs = cache
+        v = cache.get(eid)
+        if v and time.time() - v[1] < 12 * 3600:
+            return v[0]
+        retours = 0
+        try:
+            debut = (n - dt.timedelta(days=10)).astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+            h = self.c.ha.historique([eid], debut)
+            prec = None
+            for serie in h or []:
+                for e in serie:
+                    st = e.get("state")
+                    if prec in ("unavailable", "unknown") and st not in (None, "unavailable", "unknown"):
+                        retours += 1
+                    prec = st
+        except Exception as ex:
+            log("recos : historique illisible pour", eid, ex)
+            return False
+        cache[eid] = (retours >= 3, time.time())
+        return retours >= 3
+
+    def nettoyer(self, S, n):
+        """0.15.1 : une reco de règle dont la cause a disparu (appareil revenu, pile changée, buzzer rallumé, invité fini)
+        quitte l'accueil seule."""
+        change = False
+        for v in self.d["recos"].values():
+            if v.get("source") != "regle" or v.get("statut") != "montre":
+                continue
+            suj, ent = v.get("sujet") or "", (v.get("entites") or [""])[0]
+            s = S.get(ent) or {}
+            st = s.get("state")
+            fini = False
+            if suj.startswith("muet "):
+                if st not in (None, "unavailable", "unknown"):
+                    fini = True
+                else:
+                    try:
+                        d0 = dt.datetime.strptime(local(s.get("last_changed"), self.c.tz), "%Y-%m-%d %H:%M").replace(tzinfo=self.c.tz)
+                        fini = self.dormeur(ent, n) and (n - d0).total_seconds() < 48 * 3600
+                    except (TypeError, ValueError):
+                        fini = False
+            elif suj.startswith("pile "):
+                try:
+                    fini = float(st) >= 20
+                except (TypeError, ValueError):
+                    fini = False
+            elif suj.startswith("buzzer "):
+                fini = st == "off"
+            elif suj.startswith("invité "):
+                fini = st != "on" or (v.get("le") or "")[:10] < n.date().isoformat()
+            if fini:
+                v["statut"], v["vu_le"] = "resolu", n.isoformat(timespec="seconds")
+                log("reco maison retirée (cause disparue) :", v.get("titre"))
+                change = True
+        return change
 
     def tour_soir(self):
         """Une fois par jour, à l'heure réglée : Claude regarde piles, appareils muets et modes laissés en route."""

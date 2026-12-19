@@ -12,6 +12,7 @@ Les destinataires d'une réponse viennent toujours des en-têtes du mail d'origi
 import email
 import email.header
 import email.policy
+import unicodedata
 import email.utils
 import html
 import imaplib
@@ -73,11 +74,26 @@ def texte_de(msg, n=TEXTE_MAX):
     return t[:n]
 
 
+def noms_pieces(brut):
+    """0.15.1 : les noms des pièces jointes lus par l'ancien décodeur de Python, qui recolle un nom coupé en plusieurs
+    morceaux (RFC 2231) avant de le décoder ; le décodeur par défaut décode chaque morceau à part et abîme les accents
+    (« attestation de témoin » lu « teěmoin » le 19/12)."""
+    m = email.message_from_bytes(brut, policy=email.policy.compat32)
+    return [unicodedata.normalize("NFC", str(p.get_filename())) for p in m.walk()
+            if not p.is_multipart() and p.get_filename()]
+
+
 def pieces_jointes(msg):
     """Les pièces jointes d'un mail (nom, type, contenu), pour un transfert."""
     out = []
+    bons = list(getattr(msg, "_noms", None) or [])
+    parts = [p for p in msg.iter_attachments() if p.get_filename()]
     for part in msg.iter_attachments():
         nom = part.get_filename()
+        if nom:
+            nom = unicodedata.normalize("NFC", str(nom))
+            if len(bons) == len(parts) and part in parts:  # 0.15.1 : le nom recollé, pièce par pièce
+                nom = bons[parts.index(part)] or nom
         if not nom:
             continue
         try:
@@ -241,7 +257,12 @@ class Gmail:
             return None
         for d in data:
             if isinstance(d, tuple) and len(d) > 1 and d[1]:
-                return email.message_from_bytes(d[1], policy=email.policy.default)
+                msg = email.message_from_bytes(d[1], policy=email.policy.default)
+                try:
+                    msg._noms = noms_pieces(d[1])  # 0.15.1
+                except Exception:
+                    pass
+                return msg
         return None
 
     @staticmethod

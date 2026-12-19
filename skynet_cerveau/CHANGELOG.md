@@ -1,3 +1,8 @@
+# 0.15.1
+- Recos de la maison : un appareil qui dort entre deux usages (absent puis revenu au moins 3 fois en 10 jours, comme le bouton de l'entrée) n'est dit « ne répond plus » qu'après 48 h, au lieu de 3 h. Fausse alerte du 19/12 à 04h59 sur le bouton de l'entrée.
+- Une reco de règle dont la cause a disparu (appareil revenu, pile au-dessus de 20 %, buzzer rallumé, invité fini) quitte l'accueil seule.
+- Pièces jointes : nom lu par l'ancien décodeur de Python, qui recolle un nom coupé en plusieurs morceaux avant de le décoder (« attestation de témoin » était lu « teěmoin »), puis normalisé (NFC).
+
 # 0.15.0
 - Refonte « il prépare, tu valides » (schéma du 18/12/2026, maquettes DC4, DC5, DC6 et DC9 retenues par Kevin) :
   - Dossier préparé à l'arrivée d'un mail à traiter (arrivé depuis moins de 3 jours) : le mail entier, ses pièces jointes (PDF et images lus par Claude, 3 au plus), les derniers échanges avec la même personne (Gmail, lecture seule), les rappels ouverts et le carnet. Le dossier : titre, contexte, étapes (6 au plus), conseils (3 au plus), « ce qui est prêt » (pièce à ouvrir, réponse prête à envoyer, rappel à créer, lien), sources, date limite. Rien de solide : rien de montré. Un nouveau mail du même expéditeur sur le même sujet met le dossier à jour. Réglages `dossiers_actif`, `dossiers_max_jour` (8), `modele_dossier`, `effort_dossier` (Sonnet, moyen).
