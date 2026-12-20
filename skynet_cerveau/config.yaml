@@ -1,7 +1,7 @@
 name: "Skynet cerveau"
-version: "0.16.0"
+version: "0.17.0"
 slug: "skynet_cerveau"
-description: "Prépare tes dossiers à l'arrivée d'un mail à traiter et conseille sur la maison. Ne commande, n'envoie et ne paie jamais rien de lui-même."
+description: "Prépare tes dossiers à l'arrivée d'un mail à traiter, tes missions et les idées de dîners du jeudi et conseille sur la maison. Ne commande, n'envoie et ne paie jamais rien de lui-même."
 url: "https://github.com/kevin350/skynet-cerveau"
 arch:
   - aarch64
@@ -103,6 +103,8 @@ options:
   modele_mission: "claude-sonnet-5-5"
   effort_mission: "medium"
   mission_recherches: 3
+  recettes_actif: true
+  recettes_recherches: 2
 schema:
   cle_api: "password?"
   prenom: "str?"
@@ -197,3 +199,7 @@ schema:
   modele_mission: "str?"
   effort_mission: "list(low|medium|high|xhigh|max)?"
   mission_recherches: "int(0,5)?"
+  recettes_actif: "bool?"
+  modele_recettes: "str?"
+  effort_recettes: "list(low|medium|high|xhigh|max)?"
+  recettes_recherches: "int(0,5)?"

@@ -1,3 +1,12 @@
+# 0.17.0
+- Mode recettes (schéma « comme Jow » du 20/12/2026, maquettes DN1, DN2, DN5, DN7 ; choix de Kevin : 3ᵉ onglet « Recettes » dans Courses, fruits et légumes avec Biocoop) :
+  - Chaque semaine, juste après les propositions de courses (jour et heure `jour_courses` / `heure_courses`, le jeudi à 16h30), Skynet prépare 3 à 4 idées de dîners : même moteur que les missions (fil à part, recherche web ouverte, ingrédients rangés Drive / Biocoop, déjà dans la liste repéré), avec les consignes du foyer et ce qu'il a gardé ou refusé les semaines d'avant.
+  - Consignes du foyer réglées une fois dans l'onglet Recettes (`input_text.skynet_consignes_foyer`, « clé:valeur|… ») : dîners par semaine, pour qui, viande, temps en semaine, saison, nouveautés, à éviter, équipement. Valeurs de départ tant qu'elles ne sont pas réglées. Elles servent aussi aux missions (données « consignes_du_foyer »).
+  - Nouveau capteur `sensor.skynet_cerveau_recettes` (état = idées pas encore décidées ; attributs `semaine`, `consignes`).
+  - Appuis de Kevin par le guichet `question`, identifiant « j… », texte « verbe index » : `garder`, `non`, `retirer` (sans appel à Claude) et `une` (une autre idée à la place de celle-là, un appel). Les ingrédients d'une idée gardée partent dans Bring par le guichet `mission_courses`, pas par le cerveau.
+  - Ce qui est gardé, refusé, remplacé ou laissé sans suite est retenu 120 jours (`recettes.json`) : pas de reproposition d'une idée refusée, ni d'une idée gardée ces 3 dernières semaines.
+  - Réglages `recettes_actif`, `modele_recettes`, `effort_recettes` (ceux des missions par défaut), `recettes_recherches` (2).
+
 # 0.16.0
 - Missions (schéma du 20/12/2026, maquettes DO retenues par Kevin : DO3, fruits et légumes avec Biocoop, « Tes missions » depuis Demander) :
   - Dans Demander ou à la voix, une demande de travail (« dimanche on est 12, prévois un plat d'hiver ») est reconnue comme une mission : la réponse dit « Mission reçue » et ses hypothèses, rien d'autre ne part.
