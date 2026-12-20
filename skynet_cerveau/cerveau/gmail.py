@@ -380,6 +380,62 @@ class Gmail:
             except Exception:
                 pass
 
+    def chercher(self, requete, n=8, jours=730):
+        """0.18.0 : les mails d'une recherche Gmail (reçus et envoyés), pour une mission. Lecture seule (BODY.PEEK) :
+        rien n'est marqué lu. [{uid, gm, date, de, a, cc, objet, texte, pieces}], du plus récent au plus ancien ;
+        pieces = [(nom, type, sous-type, contenu)]."""
+        q = re.sub(r"\bnewer_than:\S+|\bolder_than:\S+", " ", str(requete or "")).strip()[:200]
+        if not q:
+            return []
+        m = self._imap()
+        try:
+            m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
+            m.literal = f"({q}) newer_than:{int(jours)}d -in:spam -in:trash".encode("utf-8")
+            typ, data = m.uid("SEARCH", "CHARSET", "UTF-8", "X-GM-RAW")
+            uids = (data[0].split() if typ == "OK" and data and data[0] else [])[-int(n):]
+            out = []
+            for u in reversed(uids):
+                us = u.decode()
+                c = self._lire_uid(m, us)
+                if c is None:
+                    continue
+                gm = ""
+                try:
+                    typ, rep = m.uid("FETCH", us, "(X-GM-MSGID)")
+                    brut = b" ".join(x[0] if isinstance(x, tuple) else x for x in (rep or []) if isinstance(x, (bytes, tuple)))
+                    mt = re.search(rb"X-GM-MSGID (\d+)", brut)
+                    gm = format(int(mt.group(1)), "x") if mt else ""
+                except Exception:
+                    gm = ""
+                out.append({"uid": us, "gm": gm, "date": str(c.get("Date", ""))[:40], "de": str(c.get("From", ""))[:160],
+                            "a": str(c.get("To", ""))[:300], "cc": str(c.get("Cc", ""))[:300],
+                            "objet": str(c.get("Subject", ""))[:160], "texte": texte_de(c, 1500),
+                            "pieces": pieces_jointes(c)[:6]})
+            return out
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+
+    def piece(self, uid, nom):
+        """0.18.0 : une pièce jointe d'un mail de « Tous les messages », par son numéro et son nom. Lecture seule."""
+        m = self._imap()
+        try:
+            m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
+            c = self._lire_uid(m, str(uid))
+            if c is None:
+                return None
+            for p in pieces_jointes(c):
+                if p[0] == nom:
+                    return p
+            return None
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+
     # -- construire et envoyer
     def _de(self):
         return email.utils.formataddr((self.nom, self.adresse)) if self.nom else self.adresse
@@ -458,8 +514,9 @@ class Gmail:
             raise ErreurGmail("5 destinataires au plus.")
         return a
 
-    def nouveau(self, destinataires, sujet, texte):
-        """Un nouveau mail (sans mail d'origine), aux adresses choisies par l'utilisateur."""
+    def nouveau(self, destinataires, sujet, texte, pieces=None):
+        """Un nouveau mail (sans mail d'origine), aux adresses choisies par l'utilisateur.
+        0.18.0 : pieces = [(nom, type, sous-type, contenu)] jointes (mail préparé par une mission)."""
         a = self._adresses(destinataires)
         texte = (texte or "").strip()
         if not texte:
@@ -471,6 +528,8 @@ class Gmail:
         msg["Date"] = email.utils.formatdate(localtime=True)
         msg["Message-ID"] = email.utils.make_msgid(domain=self.adresse.split("@")[-1])
         msg.set_content(texte + "\n")
+        for nom, maj, sous, data in pieces or []:
+            msg.add_attachment(data, maintype=maj, subtype=sous, filename=nom)
         self._envoyer(msg)
         return a
 

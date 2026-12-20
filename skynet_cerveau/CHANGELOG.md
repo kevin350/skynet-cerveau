@@ -1,3 +1,10 @@
+# 0.18.0
+- Missions, trois ajouts demandés par Kevin le 20/12 (maquettes DO8, DO9, DO10 ; choix au questionnaire de 20h40) :
+  - DO8 · La mission lit tes mails quand elle en a besoin (une personne, une entreprise, un projet, une commande, un papier) : un petit appel (Haiku, tâche « mission_mails ») décide et donne 1 ou 2 recherches Gmail ; 8 mails au plus sur 2 ans, pièces jointes PDF ou images lues (4 au plus), en lecture seule, rien n'est marqué lu. La mission publie les mails lus (`mails` : de, objet, date, ce qui en a été retenu, lien Gmail).
+  - DO9 · Le dernier geste peut être un mail prêt (`mail` : a, sujet, texte, pièces jointes), dans une proposition ou dans un dossier. Adresses gardées seulement si elles viennent des mails lus ou des contacts habituels ; pièces jointes seulement si elles sont dans un mail lu. L'envoi passe par le guichet `mail_envoyer` (type « nouveau », champs `pieces` « uid|nom » et `mission`) après l'appui de Kevin ; le cerveau vérifie les pièces, les joint et note `mail_envoye` dans la mission.
+  - DO10 · Plusieurs rappels : `rappels` (5 au plus, à venir sur 120 jours, triés) remplace `rappel` dans une proposition, et existe aussi pour un dossier. Commande « ajoute <id> <i|d> <n> r<k> » (k rappels posés ; « d » = dossier).
+  - Réglages `missions_mails` (vrai) et `mission_mails_max` (8). Le capteur des missions garde sa taille (15 000 octets) : le texte des mails prêts des missions finies part en premier.
+
 # 0.17.2
 - Recettes : tutoiement aussi dans les étapes, et le titre d'une idée est le nom du plat seul (premier essai réel du 20/12 : étapes au « vous », « Nouveau : dahl de lentilles corail »).
 
