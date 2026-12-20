@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.17.0"
+VERSION = "0.17.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -3311,6 +3311,13 @@ class Recettes:
     # -- les appuis (guichet « question », identifiant « j… », texte « verbe index »)
     def commande(self, texte, n):
         verbe, _, reste = (texte or "").strip().partition(" ")
+        if verbe == "lancer":  # 0.17.1 : idées de la semaine préparées tout de suite (première fois, essai), sans attendre le jeudi
+            with self.verrou:
+                s = self.d.get("semaine") or {}
+                if s.get("statut") == "en_cours":
+                    return
+            self.jeudi(n)
+            return
         with self.verrou:
             s = self.d.get("semaine")
             if not s:

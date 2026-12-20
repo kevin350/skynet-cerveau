@@ -1,3 +1,6 @@
+# 0.17.1
+- Recettes : appui « lancer » (guichet `question`, identifiant « j… ») pour préparer les idées de la semaine tout de suite, sans attendre le jeudi (première fois, essai). Rien ne part si une préparation est déjà en cours.
+
 # 0.17.0
 - Mode recettes (schéma « comme Jow » du 20/12/2026, maquettes DN1, DN2, DN5, DN7 ; choix de Kevin : 3ᵉ onglet « Recettes » dans Courses, fruits et légumes avec Biocoop) :
   - Chaque semaine, juste après les propositions de courses (jour et heure `jour_courses` / `heure_courses`, le jeudi à 16h30), Skynet prépare 3 à 4 idées de dîners : même moteur que les missions (fil à part, recherche web ouverte, ingrédients rangés Drive / Biocoop, déjà dans la liste repéré), avec les consignes du foyer et ce qu'il a gardé ou refusé les semaines d'avant.
