@@ -1,3 +1,15 @@
+# 0.16.0
+- Missions (schéma du 20/12/2026, maquettes DO retenues par Kevin : DO3, fruits et légumes avec Biocoop, « Tes missions » depuis Demander) :
+  - Dans Demander ou à la voix, une demande de travail (« dimanche on est 12, prévois un plat d'hiver ») est reconnue comme une mission : la réponse dit « Mission reçue » et ses hypothèses, rien d'autre ne part.
+  - La mission est préparée à part (un fil de travail à elle) : Demander et les rappels dictés ne l'attendent pas. Recherche sur tout le web, 3 recherches au plus, pages citées ; un lien n'est gardé que si la page a été lue.
+  - Forme « choix » : 3 propositions (temps, budget, quand la préparer, pourquoi, ingrédients pour le nombre de personnes rangés Drive / Biocoop, rappel utile, étapes). Forme « dossier » : contexte, étapes, conseils.
+  - Contrôles en code : article vide retiré, magasin Biocoop forcé quand l'habitude le dit, article déjà dans la liste repéré, rappel seulement à venir (60 jours au plus), 4 hypothèses au plus, au moins 2 propositions sinon « rien de solide ».
+  - Nouveau capteur `sensor.skynet_cerveau_missions` (missions, en cours, dernière prête pour la notification ; 15 000 octets au plus).
+  - Les appuis de Kevin (choisir, autres idées, retouche en une phrase, ajouté aux courses, fin) arrivent par le guichet (identifiant « k… » dans le champ des questions), sans appel à Claude. Le cerveau n'ajoute rien lui-même aux courses ni aux rappels : le guichet le fait après l'appui de Kevin.
+  - Une mission choisie passe en « terminée » le lendemain de son jour J (3 jours après le choix sans jour) ; une mission prête sans suite au bout de 14 jours.
+  - Réglages `missions_actif`, `missions_max_jour` (10), `modele_mission`, `effort_mission` (Sonnet, moyen), `mission_recherches` (3). Dépense comptée à part (tâche « mission »), dans le plafond du jour.
+  - Écriture des fichiers et compte de la dépense sûrs quand le fil des missions et la boucle écrivent en même temps.
+
 # 0.15.3
 - Briefs du lever et du soir en pause (demande de Kevin, 19/12) : ils ne tournent plus tant que le réglage `briefs_actif` n'est pas coché (absent = en pause). Le brief du lever était coupé deux matins de suite (18 et 19/12, plafond de sortie de 16 000 jetons atteint en effort élevé), les briefs seront repensés.
 - Le bilan du dimanche ne dépend plus du brief du soir : briefs en pause, il part à l'heure du brief du soir.
