@@ -1,3 +1,6 @@
+# 0.17.2
+- Recettes : tutoiement aussi dans les étapes, et le titre d'une idée est le nom du plat seul (premier essai réel du 20/12 : étapes au « vous », « Nouveau : dahl de lentilles corail »).
+
 # 0.17.1
 - Recettes : appui « lancer » (guichet `question`, identifiant « j… ») pour préparer les idées de la semaine tout de suite, sans attendre le jeudi (première fois, essai). Rien ne part si une préparation est déjà en cours.
 

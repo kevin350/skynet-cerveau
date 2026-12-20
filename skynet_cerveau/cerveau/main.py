@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.17.1"
+VERSION = "0.17.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -3214,7 +3214,8 @@ Mission qui revient chaque jeudi : les dîners de la semaine pour le foyer (mode
 - Ne repropose pas une idée refusée (« idees_refusees »), ni une idée gardée ces 3 dernières semaines (« idees_gardees »).
 - Produits habituels d'abord : le mot de sa liste et son magasin. Fruits, légumes et herbes fraîches : Biocoop.
 - Pas de rappel (rappel vide), sauf un plat qui se prépare la veille.
-- hypotheses : vide ; titre : « Dîners de la semaine »."""
+- hypotheses : vide ; titre : « Dîners de la semaine ». Le titre d'une proposition est le nom du plat seul (pas « Nouveau : … »).
+- Tutoiement partout, y compris dans les étapes (« Coupe les poireaux », « tes ravioles habituelles ») : il lit sur son iPhone."""
 
 CONSIGNE_RECETTE_UNE = """
 
