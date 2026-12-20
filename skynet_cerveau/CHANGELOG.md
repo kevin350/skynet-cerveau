@@ -1,3 +1,6 @@
+# 0.18.1
+- Missions : une retouche qui demande de laisser tomber la mission (« c'était un test, laisse tomber ») la retire au lieu de rendre un dossier « Mission abandonnée » marqué prêt (vu le 20/12 à 20h30). Pas de notification.
+
 # 0.18.0
 - Missions, trois ajouts demandés par Kevin le 20/12 (maquettes DO8, DO9, DO10 ; choix au questionnaire de 20h40) :
   - DO8 · La mission lit tes mails quand elle en a besoin (une personne, une entreprise, un projet, une commande, un papier) : un petit appel (Haiku, tâche « mission_mails ») décide et donne 1 ou 2 recherches Gmail ; 8 mails au plus sur 2 ans, pièces jointes PDF ou images lues (4 au plus), en lecture seule, rien n'est marqué lu. La mission publie les mails lus (`mails` : de, objet, date, ce qui en a été retenu, lien Gmail).
