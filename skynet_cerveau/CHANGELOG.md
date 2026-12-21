@@ -1,3 +1,9 @@
+# 0.19.1
+- Courses à la demande : le magasin dit est compris (vu le 21/12 : « Ajoute gressins à la liste de courses dans la partie biocoop » et « Met sac poubelle dans la liste de courses côté drive » finissaient en question). L'article va dans la liste Maison et dans le bon onglet, Drive ou Biocoop, sans appel à Claude ; un article déjà dans la liste change d'onglet ; deux magasins dans une phrase sont acceptés. `reponse.courses.magasins` = {article: « Drive » ou « Biocoop »}.
+- Quantité dite (« 2 laits », « deux packs d'eau », « lait x3 ») : l'article garde son nom et le nombre va dans la précision Bring (`quantites`) ; « 500 g de farine » et « 6 œufs » n'en sont pas. Le nom pris est le mot habituel de la liste des besoins (« sac poubelle » → « Sacs poubelle »).
+- « Retire … de la liste de courses » (aussi enlève, supprime ; « de Biocoop », « du Drive », Hors Courses, Hors Budget) : `retires` et `absents` ; la maison retire et propose « Annuler ».
+- Autre tournure : l'action `courses_ajouter` peut avoir « Drive » ou « Biocoop » pour cible.
+
 # 0.19.0
 - « Plus tard », vrai rappel et « pas urgent » sur « Prêt pour toi » (demande du 21/12/2026, maquettes DP4 à DP6) :
   - Commandes « tard <id> [AAAA-MM-JJTHH:MM] » et « rappel <id> <heure> » (identifiant « k… » pour une mission, « j… » pour les idées de dîners) : champ `pause` {quoi, jusqu, le}. « tard » : la mission revient seule à son heure (sans heure : 7 jours après) ; « rappel » : un vrai rappel, posé par le guichet, la porte.

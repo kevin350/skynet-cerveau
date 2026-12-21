@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.19.0"
+VERSION = "0.19.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -553,7 +553,7 @@ CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds
 - Court : 5 lignes au plus, des phrases simples, les jours et heures exacts. Pas de titre, pas de liste à puces sauf pour une suite de dates.
 - Si l'info n'est pas dans les données (banque, comptes, agenda d'autres personnes, mails d'avant le tri, ce que tu ne lis pas), dis-le franchement et dis ce que tu vois à la place : « sait » = false.
 - Action : une seule, et seulement si elle sert directement la question (liste fermée de la règle 4). Sinon type « aucune », titre, quand et cible vides, « bouton » vide. Rien n'est fait sans son appui.
-- Courses : « listes_courses » donne ce qui est déjà dans ses listes de courses (Bring). S'il veut ajouter, racheter ou ne pas oublier un article (« il faudrait racheter des épinards », « on n'a plus de lait »), propose l'action courses_ajouter, qui n'existe que dans une réponse : titre = l'article tel qu'il s'écrit dans une liste (« Épinards », « Lait », 40 caractères au plus, un seul article), cible = « Maison » (par défaut), « Hors Courses » ou « Hors Budget » s'il nomme cette liste, quand vide, bouton = « Ajouter Épinards aux courses ». Ne propose pas de rappel à la place. Si l'article est déjà dans la liste, dis-le, sans action. Tu ne retires et ne coches rien dans une liste de courses. Le Drive et le panier, ce n'est pas toi.
+- Courses : « listes_courses » donne ce qui est déjà dans ses listes de courses (Bring). S'il veut ajouter, racheter ou ne pas oublier un article (« il faudrait racheter des épinards », « on n'a plus de lait »), propose l'action courses_ajouter, qui n'existe que dans une réponse : titre = l'article tel qu'il s'écrit dans une liste (« Épinards », « Lait », 40 caractères au plus, un seul article), cible = « Maison » (par défaut), « Biocoop » ou « Drive » s'il dit le magasin (ce sont les deux onglets de sa liste Maison, pas des listes à part : « côté Drive », « dans la partie Biocoop »), « Hors Courses » ou « Hors Budget » s'il nomme cette liste, quand vide, bouton = « Ajouter Épinards aux courses ». Ne propose pas de rappel à la place. Si l'article est déjà dans la liste, dis-le, sans action. Tu ne retires et ne coches rien toi-même dans une liste de courses : s'il veut retirer un article, dis-lui d'écrire « retire … de la liste de courses », qui le fait tout de suite. Noter un article pour le Drive ou pour Biocoop, tu sais le faire ; remplir le panier sur le site du Drive ou commander, ce n'est pas toi.
 - S'il demande d'agir sur la maison (volets, chauffage, musique, lumières, robots…), dis-lui que Jarvis le fait, sans action.
 - S'il demande un rappel qui ressemble à un rappel existant, signale-le dans le texte, puis propose quand même rappel_creer s'il l'a demandé.
 - S'il demande de décaler, reporter ou avancer un rappel qui existe (« décale mon rappel pharmacie à demain 8 h ») : rappel_reporter, cible = l'uid de ce rappel ouvert, quand = la nouvelle heure locale (AAAA-MM-JJTHH:MM), titre = le titre du rappel, bouton = « Décaler à demain 8 h ». Sans heure dite : ce soir 19:00 s'il n'est pas 19 h, sinon demain 08:00. Si plusieurs rappels peuvent correspondre, ne choisis pas : cite-les et demande lequel, sans action. Tu ne supprimes et ne modifies rien d'autre dans un rappel.
@@ -966,7 +966,7 @@ _C_VERBE = (r"(?:(?:est-ce que )?tu peux |peux-tu |pourrais-tu |il faut |merci d
             r"(?:r?ajoute[rsz]?|mets?|mettre|note[rsz]?|inscri[st]|inscrire)(?:[- ]moi)?")
 _C_LISTE = (r"(?:(?:à|a|sur|dans) (?:la |ma |notre )?liste(?: (?:de|des) (?:courses?|commissions))?"
             r"(?: bring)?(?: (maison|hors courses?|hors budget))?"
-            r"|aux courses|aux commissions|(?:à|a|sur|dans) bring"
+            r"|aux courses|aux commissions|(?:dans|sur|à|a) (?:les |mes |nos |la |ma )?courses?|(?:à|a|sur|dans) bring"
             r"|(?:à|a|sur|dans) (?:la |ma |notre )?liste (?:de |des )?(?:courses? |bring )?(maison|hors courses?|hors budget))")
 _C_DIRECT = re.compile(r"^" + _C_VERBE + r" (.+?) " + _C_LISTE + r"$", re.I)
 _C_ARTICLE = re.compile(r"^(?:des |du |de la |de l'|d'|les |le |la |l'|un peu de |un peu d'|une? )", re.I)
@@ -975,10 +975,142 @@ _C_ARTICLE = re.compile(r"^(?:des |du |de la |de l'|d'|les |le |la |l'|un peu de
 def norme_article(t):
     """Pour comparer deux articles : sans accents, sans majuscules, sans « s » ou « x » final."""
     import unicodedata
-    t = unicodedata.normalize("NFD", str(t or "").lower())
+    t = unicodedata.normalize("NFD", str(t or "").lower().replace("œ", "oe"))
     t = "".join(c for c in t if unicodedata.category(c) != "Mn")
     t = re.sub(r"[^a-z0-9]+", " ", t).strip()
     return " ".join(re.sub(r"[sx]$", "", m) for m in t.split())
+
+
+# 0.19.1 : « … côté Drive », « … dans la partie Biocoop » : les deux onglets de la liste Maison.
+_C_BIO = r"bio[ -]?coo?ps?e?"
+_C_MAG = r"(?:" + _C_BIO + r"|(?:drive|inter[ -]?march[ée])(?: (?:drive|inter[ -]?march[ée]))?)"
+_C_LIEN = (r"(?:dans|sur|à|a|au|aux|chez|pour|en|c[ôo]t[ée]|partie|onglet|section|rubrique|liste|courses?|commissions|bring"
+           r"|de|du|des|le|la|les|ma|mon|mes|notre|nos)")
+_C_PLACE = r"(?:l'|" + _C_LIEN + r"[ ,]+)+" + _C_MAG
+_C_FIN_MAG = re.compile(r"^(.+?)[ ,]+(" + _C_PLACE + r")$", re.I)
+_C_DEBUT_MAG = re.compile(r"^(" + _C_PLACE + r")[ ,:]+(.+)$", re.I)
+_C_PREP = re.compile(r"\b(?:dans|sur|à|a|au|aux|chez|pour|c[ôo]t[ée]|partie|onglet|section|rubrique|liste)\b", re.I)
+_C_TETE = re.compile(r"^" + _C_VERBE + r"[ ,:]+(.+)$", re.I)
+_C_PAS_ARTICLE = re.compile(r"^(?:aller|passer|r[ée]cup[ée]rer|chercher|retirer|commander|payer|valider|appeler|v[ée]rifier)\b", re.I)
+_C_EXCLUS = re.compile(r"rappel|mail|minuteur|alarme|musique|playlist", re.I)
+
+
+_C_NOMBRES = {"deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "douze": 12}
+_C_QTE = re.compile(r"^(?:[x×]\s*)?(\d{1,2}|" + "|".join(_C_NOMBRES) + r")\s*(?:[x×]\s*|fois\s+)?(?=[^\W\d_])(.+)$", re.I)
+_C_QTE_FIN = re.compile(r"^(.+?)[\s,]*[x×]\s*(\d{1,2})$", re.I)
+_C_MESURE = re.compile(r"^(?:g|gr|kg|kilos?|grammes?|l|cl|ml|litres?|centilitres?|%|euros?|tranches?|parts?)\b", re.I)
+_C_PAQUET = re.compile(r"^(?:packs?|paquets?|bo[iî]tes?|bouteilles?|sachets?|briques?|pots?|lots?|barquettes?)\s+(?:de\s+|d')", re.I)
+
+
+def _quantite(b):
+    """0.19.1 : « 2 packs d'eau » → ("eau", 2) ; « lait x3 » → ("lait", 3) ; « 500 g de farine », « 6 œufs » : nom gardé, pas de nombre."""
+    m, f = _C_QTE.match(b), _C_QTE_FIN.match(b)
+    if f:
+        n, nom = int(f.group(2)), f.group(1)
+    elif m:
+        n, nom = _C_NOMBRES.get(m.group(1).lower()) or int(m.group(1)), m.group(2).strip()
+        if _C_MESURE.match(nom):
+            return b, 0
+        if re.match(r"(?:œ|oe)ufs?\b", nom, re.I):  # « 6 œufs » = une boîte, pas six boîtes
+            return nom, 0
+        nom = _C_PAQUET.sub("", nom)
+        if n > 1 and " " not in nom and re.search(r"[^aiuos]s$", nom, re.I):
+            nom = nom[:-1]  # « 2 laits » → « Lait »
+    else:
+        return b, 0
+    return (nom, n) if 1 <= n <= 20 else (b, 0)
+
+
+def _articles_dits(texte, quantites=None):
+    """« des lardons, du pain et 2 citrons » → ["Lardons", "Pain", "Citron"], nombres dits dans quantites. None si ce n'est pas une liste."""
+    mots = []
+    for bout in re.split(r"\s*,\s*|\s+et\s+|\s+puis\s+", texte):
+        b = _C_ARTICLE.sub("", bout.strip()).strip(" .;:")
+        if not b:
+            continue
+        if len(b) > 40 or _C_EXCLUS.search(b):
+            return None
+        b, nb = _quantite(b)
+        b = b[:1].upper() + b[1:]
+        if norme_article(b) and norme_article(b) not in [norme_article(x) for x in mots]:
+            mots.append(b)
+            if nb and quantites is not None:
+                quantites[b] = nb
+    return mots
+
+
+def courses_magasin(t):
+    """0.19.1 : la phrase (déjà nettoyée) nomme le Drive ou Biocoop → {"liste": "Maison", "mots": […], "magasins": {mot: magasin}}."""
+    m = _C_TETE.match(t)
+    if not m or re.search(r"\bhors\b", t, re.I):
+        return None
+    # une part par magasin nommé : « du lait au Drive et du pain à Biocoop »
+    parts, debut = [], 0
+    reste = m.group(1)
+    noms = list(re.finditer(r"\b" + _C_MAG + r"(?!\w)", reste, re.I))
+    if not noms:
+        return None
+    if len(noms) == 1:
+        parts = [reste]
+    else:
+        for x in noms:
+            parts.append(re.sub(r"^[\s,]*(?:(?:et|puis)\s+)?(?:" + _C_VERBE + r"\s+)?", "", reste[debut:x.end()], flags=re.I))
+            debut = x.end()
+        if reste[debut:].strip(" ,"):
+            return None
+    mots, magasins, quantites = [], {}, {}
+    for part in parts:
+        f = _C_FIN_MAG.match(part)
+        if f:
+            quoi, place = f.group(1), f.group(2)
+        else:
+            d = _C_DEBUT_MAG.match(part)
+            if not d:
+                return None
+            place, quoi = d.group(1), d.group(2)
+        if not _C_PREP.search(place):
+            return None
+        dits = _articles_dits(quoi, quantites)
+        if not dits or any(_C_PAS_ARTICLE.match(x) for x in dits):
+            return None
+        for x in dits:
+            if norme_article(x) in [norme_article(y) for y in mots]:
+                return None
+            mots.append(x)
+            magasins[x] = "Biocoop" if re.search(_C_BIO, place, re.I) else "Drive"
+    return {"liste": "Maison", "mots": mots, "magasins": magasins, "quantites": quantites} if len(mots) <= 8 else None
+
+
+# 0.19.1 : « retire les gressins de la liste de courses », « enlève le lait et le pain de Biocoop »
+_C_RETRAIT = re.compile(
+    r"^(?:(?:est-ce que )?tu peux |peux-tu |pourrais-tu |merci d')?"
+    r"(?:retire[rsz]?|enl[eè]ve[rsz]?|enlever|supprime[rsz]?|[oô]te[rsz]?)(?:[- ]moi)? (.+?) "
+    r"(?:(?:de|des|du|dans|sur|à|au) )(?:(?:l'|" + _C_LIEN + r"[ ,]+)*)"
+    r"(?:" + _C_MAG + r"|courses?|commissions|liste|bring|(?:liste )?(hors courses?|hors budget))$", re.I)
+
+
+def courses_retrait(t):
+    """La phrase (déjà nettoyée) demande de retirer des articles → {"retirer": True, "liste", "mots"}. Sinon None."""
+    m = _C_RETRAIT.match(t)
+    if not m:
+        return None
+    mots = _articles_dits(m.group(1))
+    if not mots or len(mots) > 8 or any(re.match(r"(?:tou(?:te?)?s?|tout|liste|courses?|articles?)\b", x, re.I)
+                                        or re.search(r"rappel|robot|volet|agenda|calendrier", x, re.I) for x in mots):
+        return None
+    nom = (m.group(1 + 1) or "").lower()
+    return {"retirer": True, "mots": mots,
+            "liste": "Hors Budget" if "budget" in nom else "Hors Courses" if "hors" in nom else "Maison"}
+
+
+def trouver_article(mot, liste):
+    """Le nom exact d'un article de la liste : même nom, sinon le seul article qui contient ces mots. "" si rien de sûr."""
+    k = norme_article(mot)
+    for x in liste:
+        if norme_article(x) == k:
+            return x
+    l = [x for x in liste if k and f" {k} " in f" {norme_article(x)} "]
+    return l[0] if len(l) == 1 else ""
 
 
 def courses_direct(texte):
@@ -989,24 +1121,22 @@ def courses_direct(texte):
     t = re.sub(r"\s+", " ", t)
     t = re.sub(r"^(?:(?:dis|hey|ok)\s+)?(?:skynet|jarvis)?[\s,:]*", "", t, flags=re.I).strip()
     t = re.sub(r"[\s,]*(?:s'il te pla[iî]t|stp|merci)$", "", t, flags=re.I).strip()
+    retrait = courses_retrait(t)
+    if retrait:
+        return retrait
+    avec_magasin = courses_magasin(t)
+    if avec_magasin:
+        return avec_magasin
     m = _C_DIRECT.match(t)
-    if not m:
+    if not m or re.search(r"\b" + _C_MAG + r"(?!\w)", m.group(1), re.I):
         return None
     nom = (m.group(2) or m.group(3) or "maison").lower()
     liste = "Hors Budget" if "budget" in nom else "Hors Courses" if "hors" in nom else "Maison"
-    mots = []
-    for bout in re.split(r"\s*,\s*|\s+et\s+|\s+puis\s+", m.group(1)):
-        b = _C_ARTICLE.sub("", bout.strip()).strip(" .;:")
-        if not b:
-            continue
-        if len(b) > 40 or re.search(r"rappel|mail|minuteur|alarme|musique|playlist", b, re.I):
-            return None
-        b = b[:1].upper() + b[1:]
-        if norme_article(b) and norme_article(b) not in [norme_article(x) for x in mots]:
-            mots.append(b)
+    quantites = {}
+    mots = _articles_dits(m.group(1), quantites)
     if not mots or len(mots) > 8:
         return None
-    return {"liste": liste, "mots": mots}
+    return {"liste": liste, "mots": mots, "magasins": {}, "quantites": quantites}
 
 
 def lire_listes_courses(ha):
@@ -4392,15 +4522,16 @@ class Cerveau:
         elif t == "courses_ajouter":
             titre = re.sub(r"\s+", " ", (act.get("titre") or "").strip())[:40]
             liste = next((k for k in LISTES_COURSES if norme_article(k) == norme_article(act.get("cible"))), "Maison")
+            magasin = next((k for k in ("Biocoop", "Drive") if norme_article(k) == norme_article(act.get("cible"))), "")
             deja = [norme_article(x) for x in (faits.get("listes_courses") or {}).get(liste, [])]
             if not norme_article(titre):
                 motif = "article vide"
             elif liste not in (faits.get("listes_courses") or {}):
                 motif = "liste de courses illisible"
-            elif norme_article(titre) in deja:
+            elif norme_article(titre) in deja and not magasin:  # un magasin dit : l'appui le range dans le bon onglet
                 motif = "article déjà dans la liste"
             else:
-                act.update({"titre": titre[:1].upper() + titre[1:], "cible": liste, "quand": ""})
+                act.update({"titre": titre[:1].upper() + titre[1:], "cible": magasin or liste, "quand": ""})
                 if not (r.get("bouton") or "").strip():
                     r["bouton"] = f"Ajouter {act['titre']} aux courses"
         elif t == "mission":
@@ -4522,23 +4653,58 @@ class Cerveau:
                 faits["echange_precedent"] = {"question": prec[0]["question"], "reponse": prec[0]["texte"]}
             faits["listes_courses"] = lire_listes_courses(self.ha)
             direct = courses_direct(texte) if self.opts.get("courses_direct", True) else None
+            if direct and direct.get("retirer") and direct["liste"] in faits["listes_courses"]:
+                la = faits["listes_courses"][direct["liste"]]
+                trouves = [(m, trouver_article(m, la)) for m in direct["mots"]]
+                retires = list(dict.fromkeys(x for _, x in trouves if x))
+                absents = [m for m, x in trouves if not x]
+                nom = "ta liste de courses" + ("" if direct["liste"] == "Maison" else f" « {direct['liste']} »")
+                txt = " ".join(([f"Je retire de {nom} : " + ", ".join(retires) + "."] if retires else [])
+                               + ([f"Pas trouvé dans {nom} : " + ", ".join(absents) + "."] if absents else []))
+                rep.update({"texte": txt, "texte_court": txt, "sait": True,
+                            "sources": [{"quoi": "Liste de courses " + direct["liste"], "detail": f"{len(la)} article(s) avant ta demande"}],
+                            "courses": {"liste": direct["liste"], "entite": LISTES_COURSES[direct["liste"]], "mots": [], "deja": [],
+                                        "magasins": {}, "quantites": {}, "retires": retires, "absents": absents},
+                            "ecrit_par": "réponse toute faite · gratuit"})
+                self.compter("courses_direct")
+                log(f"question {qid} : retrait des courses ({len(retires)} article(s))")
+                raise _Simple()
             if direct and direct["liste"] in faits["listes_courses"]:
                 # 0.12.0 : la phrase dit quoi ajouter ; une automatisation de la maison l'ajoute, pas le cerveau
-                deja_n = [norme_article(x) for x in faits["listes_courses"][direct["liste"]]]
-                mots = [m for m in direct["mots"] if norme_article(m) not in deja_n]
-                deja = [m for m in direct["mots"] if norme_article(m) in deja_n]
+                dans = {norme_article(x): x for x in faits["listes_courses"][direct["liste"]]}
+                deja_n = list(dans)
+                if direct["liste"] == "Maison":  # le mot habituel de ses besoins (« sac poubelle » → « Sacs poubelle »)
+                    try:
+                        connus = {norme_article(i.get("summary")): i.get("summary")
+                                  for i in self.courses._liste(self.courses.o("liste_courses_ub", "todo.courses_ub"), ["needs_action"])}
+                    except Exception as e:  # sans les besoins, l'article garde le nom dit
+                        log("besoins habituels illisibles :", e)
+                        connus = {}
+                    noms = {m: connus.get(norme_article(m)) or m for m in direct["mots"]}
+                    direct["mots"] = [noms[m] for m in direct["mots"]]
+                    direct["magasins"] = {noms[m]: g for m, g in direct["magasins"].items()}
+                    direct["quantites"] = {noms[m]: q for m, q in direct["quantites"].items()}
+                mots = [m for m in direct["mots"] if norme_article(m) not in dans]
+                deja = [dans[norme_article(m)] for m in direct["mots"] if norme_article(m) in dans]
+                # 0.19.1 : le magasin dit (Drive ou Biocoop), sous le nom exact de l'article dans la liste
+                magasins = {dans.get(norme_article(m), m): g for m, g in direct["magasins"].items()}
+                quantites = {dans.get(norme_article(m), m): q for m, q in direct["quantites"].items()}
+                dit = lambda l: ", ".join(m + (f" ×{quantites[m]}" if m in quantites else "") for m in l)
                 nom = "ta liste de courses" + ("" if direct["liste"] == "Maison" else f" « {direct['liste']} »")
                 bouts = []
-                if mots:
-                    bouts.append(f"Je mets dans {nom} : " + ", ".join(mots) + ".")
-                if deja:
-                    bouts.append(("Déjà dans la liste : " if mots else f"Déjà dans {nom} : ") + ", ".join(deja) + ".")
+                for g, ou in (("", f"dans {nom}"), ("Drive", "au Drive"), ("Biocoop", "à Biocoop")):
+                    l = [m for m in mots if magasins.get(m, "") == g]
+                    if l:
+                        bouts.append(f"Je mets {ou} : " + dit(l) + ".")
+                    l = [m for m in deja if magasins.get(m, "") == g]
+                    if l:
+                        bouts.append(f"Déjà dans {nom}" + (f", je range {ou}" if g else "") + " : " + dit(l) + ".")
                 txt = " ".join(bouts)
                 rep.update({"texte": txt, "texte_court": txt, "sait": True,
                             "sources": [{"quoi": "Liste de courses " + direct["liste"],
                                          "detail": f"{len(deja_n)} article(s) avant ta demande"}],
                             "courses": {"liste": direct["liste"], "entite": LISTES_COURSES[direct["liste"]],
-                                        "mots": mots, "deja": deja},
+                                        "mots": mots, "deja": deja, "magasins": magasins, "quantites": quantites},
                             "ecrit_par": "réponse toute faite · gratuit"})
                 self.compter("courses_direct")
                 log(f"question {qid} : ajout direct aux courses ({len(mots)} article(s))")
@@ -4603,8 +4769,12 @@ class Cerveau:
             if r.get("id") == fid and not r.get("fait"):
                 if r.get("courses"):
                     nb = len(r["courses"].get("mots") or [])
-                    r["fait"] = "Ajouté à ta liste. « Annuler » est dans la notification." if nb else "Rien à ajouter."
-                    log(f"question {fid} : ajouté aux courses")
+                    co = r["courses"]
+                    r["fait"] = ("Ajouté à ta liste. « Annuler » est dans la notification." if nb
+                                 else "Retiré de ta liste. « Annuler » est dans la notification." if co.get("retires")
+                                 else "Rien à retirer." if co.get("absents")
+                                 else "Mis à jour dans ta liste." if co.get("magasins") or co.get("quantites") else "Rien à ajouter.")
+                    log(f"question {fid} : courses mises à jour")
                 else:
                     r["fait"] = "Rappel créé à la voix."
                     log(f"question {fid} : rappel créé à la voix")
