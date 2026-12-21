@@ -1,3 +1,9 @@
+# 0.20.0
+- Consignes des recettes plus simples et personnelles (demande du 21/12/2026, maquettes DQ1, DQ2, DQ3, DQ5, DQ6) :
+  - Réglages lus dans la liste `todo.skynet_recettes`, écrite par l'onglet Recettes, jamais par le cerveau : « Foyer » (boutons), « Goûts <prénom> » (aime / n'aime pas), « Envie » (pour la semaine en cours seulement), « Retenu : … » (appris des refus). Sans « Foyer », `input_text.skynet_consignes_foyer` sert encore. Les missions reçoivent aussi les goûts et les refus.
+  - Commandes « j… » : `refaire` (idées refaites selon l'envie, les idées gardées restent ; en cas d'échec, celles d'avant reviennent), `deja <i>` (déjà mangé : revient dans 3 semaines), `remettre <i>` (refus annulé).
+  - « À éviter » et les ingrédients refusés sont contrôlés en code après la réponse : une idée qui en contient est écartée.
+
 # 0.19.1
 - Courses à la demande : le magasin dit est compris (vu le 21/12 : « Ajoute gressins à la liste de courses dans la partie biocoop » et « Met sac poubelle dans la liste de courses côté drive » finissaient en question). L'article va dans la liste Maison et dans le bon onglet, Drive ou Biocoop, sans appel à Claude ; un article déjà dans la liste change d'onglet ; deux magasins dans une phrase sont acceptés. `reponse.courses.magasins` = {article: « Drive » ou « Biocoop »}.
 - Quantité dite (« 2 laits », « deux packs d'eau », « lait x3 ») : l'article garde son nom et le nombre va dans la précision Bring (`quantites`) ; « 500 g de farine » et « 6 œufs » n'en sont pas. Le nom pris est le mot habituel de la liste des besoins (« sac poubelle » → « Sacs poubelle »).
