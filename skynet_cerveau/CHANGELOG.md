@@ -1,3 +1,6 @@
+# 0.21.1
+- Après le premier essai réel : un mot trop large de la liste (« Légumes surgelés ») devient ses vrais mots (« Choux-fleurs », « Épinards »…), deux idées au plus autour des achats récents et deux plats gratinés au plus par semaine ; mention « , achat du JJ/MM » dans la quantité.
+
 # 0.21.0
 - Recettes et missions : les vrais achats guident les idées de plats (demande du 21/12/2026) :
   - « habitudes_courses » porte en plus le produit exact, le rythme et le dernier achat (listes `todo.courses_ub`, `todo.courses_prix_biocoop`, et l'élément « Produits habituels » de `todo.skynet_recettes`). « Saumon » en tranches n'est plus pris pour des pavés.

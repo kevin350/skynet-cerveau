@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.21.0"
+VERSION = "0.21.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1816,6 +1816,17 @@ class Courses:
                     h["rythme"] = "de temps en temps"
                 if x.get("dernier"):
                     h["dernier"] = x["dernier"]
+                # un mot trop large (« Légumes surgelés ») devient ses vrais mots (« Choux-fleurs », « Épinards »…), un par produit
+                precis, pris = [], set()
+                for m in x.get("mots") or []:
+                    k = next((k for k, z in enumerate(cat.get(cle) or []) if k not in pris and
+                              f" {norme_article(m)} " in f" {norme_article(z[0])} "), None)
+                    if k is not None:
+                        pris.add(k)
+                        precis.append(dict(h, mot=m, produit=_court(" – ".join(str(z) for z in cat[cle][k][:2] if z), 90)))
+                if len(precis) >= 2 and h["magasin"] != "Biocoop":
+                    habs += precis
+                    continue
             habs.append(h)
         connus = {norme_article(h["mot"]) for h in habs}
         for cle, (mot, prod) in bio.items():
@@ -3865,7 +3876,7 @@ def contient_exclu(p, exclus):
 
 
 def marquer_recents(p, recents, annee=None):
-    """0.21.0 : « 450 g (acheté le 19/12) » sur un ingrédient pris il y a peu ; une date d'achat fausse quitte le « pourquoi »."""
+    """0.21.0 : « 450 g, achat du 19/12 » sur un ingrédient pris il y a peu ; une date d'achat fausse quitte le « pourquoi »."""
     for a in p.get("courses") or []:
         na = norme_article(a.get("article"))
         x = next((r for r in recents if r.get("mot") and norme_article(r["mot"]) == na), None)
@@ -3873,7 +3884,7 @@ def marquer_recents(p, recents, annee=None):
             x = next((r for r in recents if not r.get("mot") and len(na) >= 5 and f" {na} " in f" {norme_article(r.get('produit'))} "), None)
         if x:
             q = str(a.get("quantite") or "")
-            a["quantite"] = (_court(q, 22) + " " if q else "") + f"(acheté le {x['le']})"
+            a["quantite"] = (_court(q, 22) + ", " if q else "") + f"achat du {x['le']}"
     dates = {r.get("le") for r in recents}
     p["pourquoi"] = re.sub(r"\s*\(?(?:achetée?s? le|du|de) (\d{2}/\d{2})\)?", lambda m: m.group(0) if m.group(1) in dates else "",
                            str(p.get("pourquoi") or "")).strip()
@@ -3910,7 +3921,7 @@ Mission qui revient chaque jeudi : les dîners de la semaine pour le foyer (mode
 - « appris_de_ses_refus » : à respecter toujours.
 - « envie_de_la_semaine », quand elle existe : elle donne le ton de toutes les idées, sans passer avant « à éviter », les goûts ni les refus. « Finir le frigo » : peu d'ingrédients à acheter, autour de ce qu'il écrit dans « en_plus » (tu ne vois pas son frigo). « On reçoit » : une seule des idées est pensée pour recevoir (6 personnes si aucun nombre n'est dit), les autres restent pour le foyer.
 - Ses achats guident les idées. « rythme » : ce qu'il prend souvent (tous les 7 à 15 jours) plaît, pars de là ; « de temps en temps » : à glisser parfois. Ne prends ni une promo ni une envie (« raison ») pour une habitude.
-- « achats_recents » = achetés il y a peu, sans doute encore là. Bâtis une ou deux idées de la semaine autour (surtout fromages, légumes surgelés, produits frais encore bons), pour acheter peu. Tu ne vois pas ses placards : dis « acheté le 19/12 », jamais « tu en as ». Garde ces ingrédients dans « courses », avec leur mot : le code y note la date.
+- « achats_recents » = achetés il y a peu, sans doute encore là. Bâtis une ou deux idées de la semaine autour (surtout fromages, légumes surgelés, produits frais encore bons), pour acheter peu, deux au plus : les autres apportent autre chose. Au plus deux plats au fromage fondu ou gratinés dans la semaine, idées gardées comprises. Tu ne vois pas ses placards : dis « acheté le 19/12 », jamais « tu en as ». Garde ces ingrédients dans « courses », avec leur mot : le code y note la date.
 - Ses plats tout prêts (lasagnes, parmentier, quenelles, gyozas, pizza, nuggets, raclette, galettes de légumes, panés) disent ses goûts : inspire-t'en (gratins, plats fromagers, saveurs), sans les reproposer tels quels ni en faire l'ingrédient d'un plat.
 - « pourquoi » : un fait vrai et précis tiré de ces données (« Ton reblochon du 19/12 et des légumes d'hiver »), pas « tes produits habituels ». Ne dis « habituel » que du produit exact qu'il prend.
 - Produits habituels d'abord : le mot de sa liste et son magasin. Fruits, légumes et herbes fraîches : Biocoop.
