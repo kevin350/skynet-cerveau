@@ -1,3 +1,6 @@
+# 0.22.1
+- Après le premier essai réel (0,50 €) : 5 recherches au lieu de 8 ; un plat court rangé au week-end revient en semaine s'il y en a trop.
+
 # 0.22.0
 - Recettes (demande du 21/12/2026, maquettes DS1, DS3, DS4, DS5) :
   - 8 idées par semaine (6 en semaine, 2 pour le week-end), de vraies recettes du web avec leur lien ; dix sont demandées, le code garde les huit premières qui passent : 2 par site au plus, 2 bâties sur un achat récent au plus.

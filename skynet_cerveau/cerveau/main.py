@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.22.0"
+VERSION = "0.22.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -3924,11 +3924,11 @@ CONSIGNE_RECETTES = """
 
 Mission qui revient chaque jeudi : les dîners de la semaine pour le foyer (mode recettes). Le but : qu'en lisant le nom du plat, il ait envie de le manger.
 - Forme « choix », exactement {nb} propositions (et non 3), de la meilleure à la moins bonne : {partage}. Imagine d'abord une vingtaine de plats très différents, puis ne garde que les plus appétissants et les plus variés.
-- De VRAIES recettes trouvées sur le web, sur des sites français de cuisine, web ouvert : 750g, Jow et Demotivateur d'abord, puis d'autres sites et blogs de cuisine. Deux recettes au plus par site. Cherche plat par plat (« recette gnocchis poêlés champignons »), pas des listes. « lien » = l'adresse exacte de la page de cette recette lue par ta recherche (jamais une page de liste ou de catégorie). Si rien de bon ne sort pour un plat, tu peux écrire la recette toi-même : « lien » vide, deux au plus.
+- De VRAIES recettes trouvées sur le web, sur des sites français de cuisine, web ouvert : 750g, Jow et Demotivateur d'abord, puis d'autres sites et blogs de cuisine. Deux recettes au plus par site. Tes recherches sont comptées : chacune doit pouvoir servir à deux plats. « lien » = l'adresse exacte de la page de cette recette lue par ta recherche (jamais une page de liste ou de catégorie). Si rien de bon ne sort pour un plat, tu peux écrire la recette toi-même : « lien » vide, deux au plus.
 - Ce qui rend une idée bonne : une sauce, un assaisonnement, un contraste (croquant, fondant, acidité) ou une petite technique. Pas deux produits posés côte à côte, pas un classique auquel tout le monde pense seul (tartiflette, carbonara, quiche lorraine, gratin dauphinois, croque-monsieur, saumon purée).
 - Variété : pas deux fois la même base, 3 origines de cuisine au moins, deux plats au fromage fondu ou gratinés au plus.
 - « moment » : « semaine » ou « week-end ». « occupe_min » = les minutes où il est vraiment occupé (éplucher, couper, surveiller) ; « total_min » = du début au service, cuisson et four compris. {temps} Le week-end peut être plus long.
-- « decouverte » = vrai pour un plat sans doute jamais fait à la maison : {nouv} parmi les propositions, réparties dans la liste. Les autres sont des valeurs sûres, un peu relevées.
+- « decouverte » = vrai pour un plat sans doute jamais fait à la maison, d'une cuisine ou d'une technique qu'il ne connaît pas : {nouv} au moins parmi les premières propositions. Les autres sont des valeurs sûres, un peu relevées.
 - « consignes_du_foyer » passent avant tout : pour qui (quantités pour ce foyer), viande, saison, à éviter, équipement. Pour de jeunes enfants, rien de piquant ni d'alcool : adapte la recette et dis-le dans une étape. « Peu de viande » = la moitié des idées au plus avec viande ou charcuterie. Poisson « 1 fois par semaine » = une seule idée de poisson en semaine, une autre au plus le week-end.
 - Ne repropose pas une idée refusée (« idees_refusees »), ni une idée gardée ces 3 dernières semaines (« idees_gardees »).
 - « gouts_de_chacun » : aucun plat bâti sur un ingrédient que deux personnes ou plus n'aiment pas. Si une seule n'aime pas un ingrédient, le plat reste possible quand il s'adapte facilement (servi à part, retiré de son assiette) : dis-le dans « pourquoi » (« sans brocoli pour Victoria »). C'est un indice de goût, pas une liste d'ingrédients à placer.
@@ -4063,6 +4063,7 @@ def verifier_recette(p, limite, lire=lire_page_recette):
     p["site"] = site_de(p.get("lien"))
     if limite and not p["we"] and (not p["total"] or p["occupe"] > limite or p["total"] > limite + 15):
         p["we"] = True
+    p["court"] = bool(p["total"]) and (not limite or (p["occupe"] <= limite and p["total"] <= limite + 15))
     if p["total"]:
         p["temps"] = duree_texte(p["total"])
     return p
@@ -4091,6 +4092,11 @@ def choisir_recettes(cands, garde, nb, week_end, recents=()):
             vus.add(t)
     passe(True)
     passe(False)
+    for p in pris:  # trop d'idées de week-end : les plus courtes passent en semaine
+        if p.get("we") and p.get("court") and sum(1 for x in pris if x.get("we")) > week_end:
+            p["we"] = False
+    for p in pris:
+        p.pop("court", None)
     return sorted(pris, key=lambda p: bool(p.get("we")))
 
 
@@ -4374,7 +4380,7 @@ class Recettes:
                 lues[url] = lire_page_recette(url)
                 donnees["page_donnee"] = lues[url] or "page non lue"
         prenom = (c.opts.get("prenom") or "l'utilisateur").strip()
-        nr = int(self.o("recettes_recherches_web", 3 if seule else 8))
+        nr = int(self.o("recettes_recherches_web", 3 if seule else 5))
         base = CONSIGNE_MISSION.replace("{prenom}", prenom).replace("exactement 3 propositions", f"exactement {dem} propositions").replace(
             "3 recherches au plus", f"{nr} recherches au plus")
         nouv = min(nb, nb_nouveautes(cons))
