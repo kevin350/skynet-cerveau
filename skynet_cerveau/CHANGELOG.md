@@ -1,3 +1,9 @@
+# 0.19.0
+- « Plus tard », vrai rappel et « pas urgent » sur « Prêt pour toi » (demande du 21/12/2026, maquettes DP4 à DP6) :
+  - Commandes « tard <id> [AAAA-MM-JJTHH:MM] » et « rappel <id> <heure> » (identifiant « k… » pour une mission, « j… » pour les idées de dîners) : champ `pause` {quoi, jusqu, le}. « tard » : la mission revient seule à son heure (sans heure : 7 jours après) ; « rappel » : un vrai rappel, posé par le guichet, la porte.
+  - « ligne <id> <texte> » : la ligne écrite dans la mission est comprise par un petit appel (Haiku, tâche « mission_ligne ») : attendre sans relance, une date (« après les fêtes »), laisser tomber, ou une retouche (la mission est refaite). La réponse courte est dans `mot`. Sans Claude, les tournures simples suffisent.
+  - Une mission mise de côté ne s'efface plus au bout de 14 ou 30 jours, ne compte plus dans l'état du capteur ni dans `prete` (pas de nouvelle notification quand elle revient).
+
 # 0.18.1
 - Missions : une retouche qui demande de laisser tomber la mission (« c'était un test, laisse tomber ») la retire au lieu de rendre un dossier « Mission abandonnée » marqué prêt (vu le 20/12 à 20h30). Pas de notification.
 
