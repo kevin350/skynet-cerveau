@@ -1,3 +1,10 @@
+# 0.22.0
+- Recettes (demande du 21/12/2026, maquettes DS1, DS3, DS4, DS5) :
+  - 8 idées par semaine (6 en semaine, 2 pour le week-end), de vraies recettes du web avec leur lien ; dix sont demandées, le code garde les huit premières qui passent : 2 par site au plus, 2 bâties sur un achat récent au plus.
+  - Temps en semaine : minutes occupées (réglage) et 15 de plus en tout ; une idée trop longue passe au week-end. Temps, note et nombre d'avis relus dans la fiche publiée par la page (schema.org), sans Claude.
+  - Commande « j… » `exemple <texte>` : une recette de plus dans l'esprit de ses exemples (plat, ingrédient, lien) ; `essaiex <texte>` : la même à blanc, dans le journal.
+  - Modèle `claude-sonnet-5-6` par défaut pour les recettes ; réglage `recettes_recherches_web` (8, ou 3 pour une seule recette). `recettes_recherches` n'est plus lu.
+
 # 0.21.1
 - Après le premier essai réel : un mot trop large de la liste (« Légumes surgelés ») devient ses vrais mots (« Choux-fleurs », « Épinards »…), deux idées au plus autour des achats récents et deux plats gratinés au plus par semaine ; mention « , achat du JJ/MM » dans la quantité.
 
