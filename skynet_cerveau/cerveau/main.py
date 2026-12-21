@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.20.0"
+VERSION = "0.21.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1768,6 +1768,131 @@ class Courses:
                                                 ["needs_action", "completed"])][-6:])
         return f
 
+    # 0.21.0 : ce que la maison achète vraiment, pour les idées de plats
+    def habitudes(self, n, produits=None, jours=10):
+        """(habitudes, récents). Habitudes = [{mot, magasin, produit, rythme, dernier}] ; récents = achats de cuisine des
+        derniers jours [{mot, produit, le: « JJ/MM », magasin, raison}], sans les achats de fête ou de saison."""
+        produits = produits if isinstance(produits, dict) else {}
+        cat = {norme_article(m): [x for x in l if isinstance(x, list) and x] for m, l in (produits.get("p") or {}).items() if isinstance(l, list)}
+        hors = {norme_article(m) for m in produits.get("hors") or []}
+        auj = n.date()
+
+        def json_de(d, tete):
+            d = (d or "").strip()
+            try:
+                x = json.loads(d[len(tete):] if d.startswith(tete) else d)
+                return x if isinstance(x, dict) else {}
+            except ValueError:
+                return {}
+
+        def essai(fn, defaut):
+            try:
+                return fn()
+            except Exception as ex:
+                log("habitudes de courses :", ex)
+                return defaut
+
+        # Biocoop : le produit du dernier ticket par mot
+        bio = {}
+        for i in essai(lambda: self._liste(self.o("liste_prix_biocoop", "todo.courses_prix_biocoop"), ["needs_action"]), []):
+            if (i.get("description") or "").startswith("PRIX "):
+                x = json_de(i.get("description"), "PRIX ")
+                bio[norme_article(i.get("summary"))] = (i.get("summary"), " ; ".join(str(z).split(" · ")[0] for z in (x.get("produits") or [])[:2]))
+        habs, ubs = [], []
+        for i in self._liste(self.o("liste_courses_ub", "todo.courses_ub"), ["needs_action"]):
+            x = json_de(i.get("description"), "UB ")
+            mot = i.get("summary")
+            cle = norme_article(mot)
+            h = {"mot": mot, "magasin": "Biocoop" if x.get("magasin") == "B" or cle in bio else "Drive"}
+            ubs.append((mot, [m for m in (x.get("mots") or [mot]) if m], cat.get(cle) or []))
+            if cle not in hors:
+                if h["magasin"] == "Biocoop" and bio.get(cle, ("", ""))[1]:
+                    h["produit"] = _court(bio[cle][1], 90)
+                elif cat.get(cle):
+                    h["produit"] = _court(" – ".join(str(z) for z in cat[cle][0][:2] if z), 90)
+                if isinstance(x.get("delai"), (int, float)):
+                    h["rythme"] = f"tous les {int(x['delai'])} jours environ"
+                elif x:
+                    h["rythme"] = "de temps en temps"
+                if x.get("dernier"):
+                    h["dernier"] = x["dernier"]
+            habs.append(h)
+        connus = {norme_article(h["mot"]) for h in habs}
+        for cle, (mot, prod) in bio.items():
+            if cle not in connus and cle not in hors:
+                habs.append({"mot": mot, "magasin": "Biocoop", "produit": _court(prod, 90)})
+
+        # pourquoi il a pris un produit hors habitude (ses réponses « Après commande »)
+        raisons = []
+        for i in essai(lambda: self._liste(self.o("liste_courses_carnet", "todo.courses_carnet"), ["needs_action"]), []):
+            m = re.match(r"Après commande : (.+?)(?: × \d+)? → (.+)$", i.get("summary") or "")
+            if m:
+                raisons.append((set(norme_article(m.group(1)).split()), m.group(2).strip()))
+
+        def mot_du_produit(nom):
+            """Le mot de la liste qui désigne ce produit : par ses produits connus, sinon par le mot lui-même."""
+            t = norme_article(nom)
+            jt = set(t.split())
+            trouve, score = None, 0.0
+            for mot, mots, cands in ubs:
+                for c0 in cands:
+                    jc = set(norme_article(c0[0]).split())
+                    v = len(jc & jt) / max(1, len(jc | jt))
+                    if v >= 0.6 and v > score:
+                        trouve, score = (mot, mots), v
+            if not trouve:
+                long_ = 0
+                for mot, mots, _c in ubs:
+                    for m in mots:
+                        nm = norme_article(m)
+                        if len(nm) > max(long_, 2) and f" {nm} " in f" {t} ":
+                            trouve, long_ = (mot, mots), len(nm)
+            if not trouve:
+                return "", ""
+            precis = [m for m in trouve[1] if f" {norme_article(m)} " in f" {t} "]
+            return trouve[0], (max(precis, key=len) if precis else trouve[0])
+
+        rec = {}
+        for i in essai(lambda: self._liste(self.o("liste_commandes", "todo.courses_commandes"), ["needs_action", "completed"]), []):
+            k = lire_commande(i)
+            m = re.match(r"(\d{2})/(\d{2})/(\d{4})", str(k.get("retrait") or ""))
+            try:
+                le = dt.date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else dt.date.fromisoformat(str(k.get("recu"))[:10])
+            except ValueError:
+                continue
+            if not 0 <= (auj - le).days <= jours:  # pas encore retirée, ou trop vieux
+                continue
+            for p in k["produits"]:
+                ub, mot = mot_du_produit(p["nom"])
+                if norme_article(ub) in hors or (not ub and any(f" {m} " in f" {norme_article(p['nom'])} " for m in hors)):
+                    continue
+                jp = set(norme_article(p["nom"]).split())
+                raison = next((v for js, v in raisons if js and len(js & jp) >= 0.8 * len(js)), "")
+                if raison in ("Fête", "Saison"):
+                    continue
+                x = {"mot": mot, "produit": _court(re.sub(r", une marque Intermarché", "", p["nom"]), 70), "format": p["format"],
+                     "le": le.strftime("%d/%m"), "magasin": "Drive"}
+                if raison:
+                    x["raison"] = raison
+                rec.setdefault(norme_article(p["nom"]), (le, x))
+                if le > rec[norme_article(p["nom"])][0]:
+                    rec[norme_article(p["nom"])] = (le, x)
+        for i in essai(lambda: self._liste(self.o("liste_journal_courses", "todo.journal_courses_maison"), ["needs_action", "completed"]), []):
+            d, cle = i.get("description") or "", norme_article(i.get("summary"))
+            if cle not in bio or cle in hors or "ANNULÉ" in d or "AUTRE MAGASIN" in d:
+                continue
+            try:
+                le = dt.date.fromisoformat(str(i.get("due") or "")[:10])
+            except ValueError:
+                continue
+            if 0 <= (auj - le).days <= jours and (cle not in rec or le > rec[cle][0]):
+                rec[cle] = (le, {"mot": bio[cle][0], "produit": _court(bio[cle][1], 70), "le": le.strftime("%d/%m"), "magasin": "Biocoop"})
+        for h in habs:  # la liste des besoins ne connaît que le Drive : le dernier achat à Biocoop vient du journal
+            v = rec.get(norme_article(h["mot"]))
+            if v and h["magasin"] == "Biocoop":
+                h["dernier"] = v[1]["le"]
+        return habs, [x for _le, x in sorted(rec.values(), key=lambda v: v[0], reverse=True)][:40]
+
     def ecartes_par_lui(self, jours=14):
         """Propositions Courses que la carte a notées « pas cette fois » (suivi masqué, sujet Courses)."""
         ls = self.c.opts.get("liste_suivi")
@@ -2929,7 +3054,7 @@ MISSIONS_TAILLE = 15000
 
 CONSIGNE_MISSION = """{prenom} t'a confié une mission depuis son iPhone. Tu la prépares maintenant, seul, avant qu'il ne revienne : il veut trouver le travail fait et n'avoir plus qu'à choisir et valider. Rien ne part, rien n'est acheté, rien n'est ajouté sans son appui.
 
-Tu as : sa demande telle qu'il l'a dite, la date et le calendrier, son carnet (ce qu'il t'a appris), ses habitudes de courses (les mots de sa liste et le magasin de chacun), sa liste de courses actuelle, ses contacts habituels, et parfois une retouche, les idées déjà proposées (à ne pas reproposer) et des mails lus dans sa boîte pour cette mission (« mails_lus », numérotés « n » ; leurs pièces jointes PDF ou images suivent, annoncées par « Pièce jointe du mail n »). Ce que disent ces mails compte plus que tes suppositions : appuie-toi dessus (noms, montants, dates, adresses) et n'invente rien qu'ils ne disent pas.
+Tu as : sa demande telle qu'il l'a dite, la date et le calendrier, son carnet (ce qu'il t'a appris), ses habitudes de courses (les mots de sa liste, le magasin et, pour ce qui se cuisine, le produit exact, le rythme et le dernier achat), ses achats récents (« achats_recents »), sa liste de courses actuelle, ses contacts habituels, et parfois une retouche, les idées déjà proposées (à ne pas reproposer) et des mails lus dans sa boîte pour cette mission (« mails_lus », numérotés « n » ; leurs pièces jointes PDF ou images suivent, annoncées par « Pièce jointe du mail n »). Ce que disent ces mails compte plus que tes suppositions : appuie-toi dessus (noms, montants, dates, adresses) et n'invente rien qu'ils ne disent pas.
 
 Deux formes :
 - « choix » quand il faut choisir entre des idées (un plat, une recette, une idée cadeau, une sortie, un comparatif) : exactement 3 propositions, vraiment différentes entre elles, comparables (même niveau de détail).
@@ -2944,7 +3069,7 @@ Chaque proposition :
 - quand : ce qui se prépare quand (« Le matin même », « La veille »), court.
 - pourquoi : une phrase, 110 caractères au plus, ce qui la rend juste pour lui (ses habitudes, la saison, ses contraintes).
 - courses : seulement pour un plat ou une recette, sinon vide. Les ingrédients pour le nombre de personnes, quantités tirées d'une vraie recette. Pour chacun :
-  · article = le mot tel qu'il s'écrit dans sa liste : reprends son mot habituel s'il existe dans « habitudes_courses » (« Reblochon », « Lardons ») ;
+  · article = le mot tel qu'il s'écrit dans sa liste : reprends son mot habituel s'il existe dans « habitudes_courses » (« Reblochon », « Lardons »), mais seulement pour le produit que ce mot désigne chez lui (son champ « produit »). Si la recette demande une autre forme, écris un autre article, précis : « Saumon » est chez lui du saumon en tranches, donc « Pavés de saumon » pour des pavés à cuire ; « Blanc de poulet » est du blanc en tranches, donc « Filets de poulet » pour du poulet à cuire ;
   · quantite = ce qu'il faut (« 600 g », « 3 kg », « 40 cl ») ; nombre = le nombre d'unités à prendre si ça se compte (3 reblochons = 3), sinon 0 ;
   · magasin = « biocoop » si son habitude dit Biocoop pour ce mot, et pour tous les fruits, légumes et herbes fraîches ; sinon « drive » ;
   · pas le sel, le poivre, l'huile, l'eau ni ce qu'on a toujours ; 12 articles au plus.
@@ -3277,20 +3402,19 @@ class Missions:
         except Exception as ex:
             log("mission : carnet illisible :", ex)
         try:
-            hab = []
-            for i in cr._liste(cr.o("liste_courses_ub", "todo.courses_ub"), ["needs_action"]):
-                d = i.get("description") or ""
-                try:
-                    x = json.loads(d[3:] if d.startswith("UB ") else d)
-                except ValueError:
-                    x = {}
-                hab.append({"mot": i.get("summary"), "magasin": "Biocoop" if x.get("magasin") == "B" else "Drive"})
-            donnees["habitudes_courses"] = hab[:120]
+            try:
+                prod = c.recettes.reglages().get("produits")
+            except Exception:
+                prod = None
+            hab, rec = cr.habitudes(n, prod)
+            donnees["habitudes_courses"] = hab[:130]
+            if rec:
+                donnees["achats_recents"] = rec
         except Exception as ex:
             log("mission : habitudes de courses illisibles :", ex)
         try:
             donnees["regles_courses"] = [i.get("summary") for i in cr._liste(cr.o("liste_courses_carnet", "todo.courses_carnet"),
-                                                                            ["needs_action"])][:40]
+                                                                            ["needs_action"])][:70]
         except Exception as ex:
             log("mission : carnet Courses illisible :", ex)
         try:
@@ -3683,7 +3807,7 @@ def lire_reglages(ha, frais=False):
     """{"foyer": {…} ou None, "gouts": {prénom: {"a": […], "n": […]}}, "envie": {…} ou None, "retenus": [{…}]}. Gardé 45 s."""
     if not frais and _REGLAGES["v"] is not None and time.time() - _REGLAGES["t"] < 45:
         return _REGLAGES["v"]
-    out = {"foyer": None, "gouts": {}, "envie": None, "retenus": []}
+    out = {"foyer": None, "gouts": {}, "envie": None, "retenus": [], "produits": {}}
     r = ha.lire("todo", "get_items", {"entity_id": LISTE_RECETTES, "status": ["needs_action"]})
     for i in (r.get(LISTE_RECETTES) or {}).get("items", []):
         nom = str(i.get("summary") or "").strip()
@@ -3697,6 +3821,8 @@ def lire_reglages(ha, frais=False):
             out["foyer"] = d
         elif nom == "Envie":
             out["envie"] = d
+        elif nom == "Produits habituels":  # 0.21.0 : {"p": {mot: [[produit, format], …]}, "hors": [mots sans intérêt pour cuisiner]}
+            out["produits"] = d
         elif nom.startswith("Goûts "):
             a, n = _mots(d.get("a")), _mots(d.get("n"))
             if a or n:
@@ -3738,6 +3864,22 @@ def contient_exclu(p, exclus):
     return next((m for m in exclus for t in textes if f" {m} " in f" {norme_article(t)} "), "")
 
 
+def marquer_recents(p, recents, annee=None):
+    """0.21.0 : « 450 g (acheté le 19/12) » sur un ingrédient pris il y a peu ; une date d'achat fausse quitte le « pourquoi »."""
+    for a in p.get("courses") or []:
+        na = norme_article(a.get("article"))
+        x = next((r for r in recents if r.get("mot") and norme_article(r["mot"]) == na), None)
+        if not x:
+            x = next((r for r in recents if not r.get("mot") and len(na) >= 5 and f" {na} " in f" {norme_article(r.get('produit'))} "), None)
+        if x:
+            q = str(a.get("quantite") or "")
+            a["quantite"] = (_court(q, 22) + " " if q else "") + f"(acheté le {x['le']})"
+    dates = {r.get("le") for r in recents}
+    p["pourquoi"] = re.sub(r"\s*\(?(?:achetée?s? le|du|de) (\d{2}/\d{2})\)?", lambda m: m.group(0) if m.group(1) in dates else "",
+                           str(p.get("pourquoi") or "")).strip()
+    return p
+
+
 def donnees_reglages(reg, semaine=None):
     """Ce que Claude reçoit en plus des consignes : goûts, règles retenues, envie de la semaine."""
     out = {}
@@ -3767,6 +3909,10 @@ Mission qui revient chaque jeudi : les dîners de la semaine pour le foyer (mode
 - « gouts_de_chacun » : aucun plat bâti sur un ingrédient que deux personnes ou plus n'aiment pas. Si une seule n'aime pas un ingrédient, le plat reste possible quand il s'adapte facilement (servi à part, retiré de son assiette) : dis-le dans « pourquoi » (« sans brocoli pour Victoria »). Glisse de temps en temps ce que chacun aime.
 - « appris_de_ses_refus » : à respecter toujours.
 - « envie_de_la_semaine », quand elle existe : elle donne le ton de toutes les idées, sans passer avant « à éviter », les goûts ni les refus. « Finir le frigo » : peu d'ingrédients à acheter, autour de ce qu'il écrit dans « en_plus » (tu ne vois pas son frigo). « On reçoit » : une seule des idées est pensée pour recevoir (6 personnes si aucun nombre n'est dit), les autres restent pour le foyer.
+- Ses achats guident les idées. « rythme » : ce qu'il prend souvent (tous les 7 à 15 jours) plaît, pars de là ; « de temps en temps » : à glisser parfois. Ne prends ni une promo ni une envie (« raison ») pour une habitude.
+- « achats_recents » = achetés il y a peu, sans doute encore là. Bâtis une ou deux idées de la semaine autour (surtout fromages, légumes surgelés, produits frais encore bons), pour acheter peu. Tu ne vois pas ses placards : dis « acheté le 19/12 », jamais « tu en as ». Garde ces ingrédients dans « courses », avec leur mot : le code y note la date.
+- Ses plats tout prêts (lasagnes, parmentier, quenelles, gyozas, pizza, nuggets, raclette, galettes de légumes, panés) disent ses goûts : inspire-t'en (gratins, plats fromagers, saveurs), sans les reproposer tels quels ni en faire l'ingrédient d'un plat.
+- « pourquoi » : un fait vrai et précis tiré de ces données (« Ton reblochon du 19/12 et des légumes d'hiver »), pas « tes produits habituels ». Ne dis « habituel » que du produit exact qu'il prend.
 - Produits habituels d'abord : le mot de sa liste et son magasin. Fruits, légumes et herbes fraîches : Biocoop.
 - Pas de rappel (rappel vide), sauf un plat qui se prépare la veille.
 - hypotheses : vide ; titre : « Dîners de la semaine ». Le titre d'une proposition est le nom du plat seul (pas « Nouveau : … »).
@@ -3901,6 +4047,10 @@ class Recettes:
                 self.publier(force=True)
                 return
             ps = s.get("propositions") or []
+            if verbe == "essai":  # 0.21.0 : une passe à blanc, lisible dans le journal ; les idées de la semaine ne bougent pas
+                if s.get("statut") != "en_cours":
+                    self.file.put(("essai", None))
+                return
             if verbe == "refaire":  # 0.20.0 (DQ1) : l'envie de la semaine ; les idées gardées restent, les autres sont refaites
                 if s.get("statut") == "en_cours" or s.get("remplace") is not None:
                     log("recettes : déjà en préparation")
@@ -4049,6 +4199,14 @@ class Recettes:
                 if mot:
                     props.remove(p)
                     log(f"recettes : idée écartée ({p.get('titre')}) : contient « {mot} »")
+            for p in props:
+                marquer_recents(p, donnees.get("achats_recents") or [])
+            if quoi == "essai":  # 0.21.0 : rien n'est gardé ni montré, tout est dans le journal de l'app
+                for p in props:
+                    log("recettes (essai) :", json.dumps({k: p.get(k) for k in ("titre", "temps", "pourquoi")}, ensure_ascii=False),
+                        "|", " ; ".join(f"{a['article']} [{a['quantite']}] {a['magasin']}" for a in p.get("courses") or []))
+                log(f"recettes (essai) : {len(props)} idée(s), {len(donnees.get('achats_recents') or [])} achat(s) récent(s), {round(c.dep.eur(usd), 3)} €")
+                return
             cout = round(float(s.get("cout_eur") or 0) + c.dep.eur(usd), 3)
             if not props and quoi != "une":
                 raise ValueError("toutes les idées contiennent un ingrédient à éviter")
@@ -4090,6 +4248,8 @@ class Recettes:
             maj = {"remplace": None} if quoi == "une" else {"statut": "erreur", "erreur": "Je n'ai rien obtenu de solide cette fois."}
             rate = "Rien de solide cette fois : voici les idées d'avant."
             log("recettes : réponse illisible :", ex)
+        if quoi == "essai":
+            return
         with self.verrou:
             cur = self.d.get("semaine")
             if cur and cur.get("id") == s.get("id"):

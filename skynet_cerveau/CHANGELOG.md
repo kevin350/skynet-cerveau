@@ -1,3 +1,10 @@
+# 0.21.0
+- Recettes et missions : les vrais achats guident les idées de plats (demande du 21/12/2026) :
+  - « habitudes_courses » porte en plus le produit exact, le rythme et le dernier achat (listes `todo.courses_ub`, `todo.courses_prix_biocoop`, et l'élément « Produits habituels » de `todo.skynet_recettes`). « Saumon » en tranches n'est plus pris pour des pavés.
+  - « achats_recents » : produits de cuisine achetés depuis 10 jours au plus (commandes du Drive retirées, journal des articles cochés pour Biocoop), sans les achats notés « Fête » ou « Saison » dans le carnet.
+  - En code : un ingrédient acheté il y a peu porte « (acheté le JJ/MM) » dans sa quantité ; une date d'achat fausse est retirée du « pourquoi ».
+  - Appui « essai » (identifiant « j… ») : une passe à blanc, écrite dans le journal de l'app ; les idées de la semaine ne bougent pas.
+
 # 0.20.0
 - Consignes des recettes plus simples et personnelles (demande du 21/12/2026, maquettes DQ1, DQ2, DQ3, DQ5, DQ6) :
   - Réglages lus dans la liste `todo.skynet_recettes`, écrite par l'onglet Recettes, jamais par le cerveau : « Foyer » (boutons), « Goûts <prénom> » (aime / n'aime pas), « Envie » (pour la semaine en cours seulement), « Retenu : … » (appris des refus). Sans « Foyer », `input_text.skynet_consignes_foyer` sert encore. Les missions reçoivent aussi les goûts et les refus.
