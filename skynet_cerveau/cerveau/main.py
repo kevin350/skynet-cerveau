@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.27.0"
+VERSION = "0.27.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -4434,7 +4434,7 @@ Règles, toutes obligatoires :
 5. « etat » : « toi » si le prochain geste est à {prenom} ; « attente » si on attend quelqu'un d'autre et qu'il n'a rien à faire ; « pause » s'il a choisi de laisser de côté ; « clore » si tout semble réglé et qu'il ne reste qu'à confirmer.
 6. « prochaine » : le prochain geste de {prenom}, un verbe et son objet, 70 caractères au plus. « element » : le code (R1, M2…) du rappel ou de la mission qui le porte, vide sinon. S'il n'y a rien à faire, « texte » dit ce qu'on attend.
 7. « parties » : vide, sauf si l'affaire réunit vraiment deux ou trois chantiers séparés avec des personnes différentes. Alors chaque partie a un nom court, une phrase d'état (130 caractères au plus) et ses « elements » (codes R, M, D).
-8. « question » : seulement si « etat » vaut « clore », la question qui décide, qui se répond par oui (« L'assurance t'a remboursé ? »). « rappel » : le titre du rappel à poser si la réponse est « pas encore ». Vides sinon.
+8. « question » : seulement si « etat » vaut « clore », la question qui décide, qui se répond par oui (« L'assurance t'a remboursé ? »). S'il attend de l'argent ou une réponse, c'est ça la question. Un paiement qu'il a fait compte comme fait : ne demande pas s'il est bien arrivé. « rappel » : le titre du rappel à poser si la réponse est « pas encore » (qui relancer, pour quoi). Vides sinon.
 9. « a_verifier » : 3 au plus, les doutes précis que les données laissent (« Montant du chèque reçu : je ne le vois pas dans tes mails »). Vide si aucun.
 10. « reperes » : numéros de dossier, de contrat, de devis, de facture, téléphones, adresses utiles, montants clés. « quoi » : 28 caractères au plus. 8 au plus.
 11. « histoire » : 4 à 10 étapes qui comptent, « jour » AAAA-MM-JJ, « quoi » 90 caractères au plus. Garde les étapes d'avant si elles restent vraies.
@@ -4471,14 +4471,14 @@ def sans_chiffre_invente(t, connus):
     gardees = []
     for ph in re.split(r"(?<=[.!?])\s+", str(t or "").strip()):
         net = re.sub(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b(?:19|20)\d{2}\b", " ", ph)
-        mauvais = False
+        mauvais = ""
         for x in re.findall(r"\d[\d \u00a0\u202f.,]*\d", net):
             y = re.sub(r"[ \u00a0\u202f]", "", x).rstrip(".,")
             d, e = re.sub(r"\D", "", y), re.sub(r"\D", "", re.sub(r"[.,]\d{1,2}$", "", y))
             if len(d) >= 4 and d not in connus and e not in connus:
-                mauvais = True
+                mauvais = x
         if mauvais:
-            log("affaire : phrase retirée (nombre absent des données)")
+            log(f"affaire : phrase retirée (nombre absent des données : {mauvais})")
         else:
             gardees.append(ph)
     return " ".join(gardees)
@@ -5071,7 +5071,7 @@ class Affaires:
                     t["dernier"] = {"le": ms[0]["le"], "de": "toi" if ms[0]["moi"] else ms[0]["de"]}
                 tetes.append({k: v for k, v in t.items() if v not in (None, "", [], {}, False)})
                 detail[a["id"]] = {
-                    "m": [{"g": m["gm"], "l": m["le"], "d": ("toi → " + m["a"]) if m["moi"] else m["de"], "o": _court(m["objet"], 70), "b": m["bref"]} for m in ms],
+                    "m": [{"g": m["gm"], "l": m["le"], "d": ("toi" + (" → " + m["a"] if m["a"] else "")) if m["moi"] else m["de"], "o": _court(m["objet"], 70), "b": m["bref"]} for m in ms],
                     "d": [{"i": d["id"], "n": d.get("dit") or d["nom"], "f": d["nom"] if d.get("dit") else "", "l": d["le"], "q": d["de"], "g": d["gm"], "s": d["media"][len("media-source://media_source/local/"):] if d["media"] else ""}
                           for d in sorted(a["docs"], key=lambda d: d["le"], reverse=True)],
                     "h": list(reversed(a["histoire"])), "r": a["reperes"]}

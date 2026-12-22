@@ -1,3 +1,6 @@
+# 0.27.1
+- Après le premier essai réel : une affaire à clore demande d'abord si l'argent attendu est arrivé, pas si un paiement déjà fait est bien parti.
+
 # 0.27.0
 - Une page par affaire (demande du 22/12/2026) : ses mails reçus et envoyés, ses rappels, ses missions, ses documents, où on en est et la prochaine étape. Capteurs `sensor.skynet_cerveau_affaires` et `sensor.skynet_cerveau_affaires_detail`.
 - Relue seulement quand quelque chose bouge (mail reçu ou envoyé, rappel coché, mission prête, délai passé, mot de l'utilisateur) : le guet de Gmail toutes les 30 min est gratuit, une relecture par heure et par affaire au plus, 12 par jour.
