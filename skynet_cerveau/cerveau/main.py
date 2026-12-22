@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.25.0"
+VERSION = "0.25.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -4159,7 +4159,7 @@ Mission qui revient chaque jeudi : les dîners de la semaine pour le foyer (mode
 - Le niveau attendu : ravioles à la poêle et épinards à la crème ; coquillettes, jambon et comté ; omelette au chèvre et rissolées ; pâtes au saumon fumé, crème et citron ; quenelles en sauce et riz ; galettes de légumes, œuf au plat et avocat ; tartiflette ; pizza maison. Il a validé ces exemples (« vachement plus canon ») : la moitié des idées au plus peut en venir, le reste est du même genre. Les classiques sont bienvenus.
 - SIMPLE, contrôlé après coup, une idée qui dépasse est jetée : {ingr} ingrédients au plus dans « courses » (hors sel, poivre, huile et beurre, à ne pas écrire), {etapes} étapes au plus, une poêle ou un plat au four, plus une casserole pour les pâtes ou le riz. Pas de panure, pas de pâte à faire, pas de sauce à monter, rien à mixer.
 - Aucun ingrédient à acheter juste pour cette recette (panko, feuilles de brick, dashi, beurre de cacahuète…) : ses produits habituels, des légumes de saison et l'épicerie de base.
-- Appuie-toi sur de vraies recettes du web, sur des sites français de cuisine : 750g, Jow et Marmiton d'abord, puis d'autres. Cherche des recettes « faciles » ou « express ». Deux recettes au plus par site. Tes recherches sont comptées : chacune doit pouvoir servir à deux plats. « lien » = l'adresse exacte de la page de cette recette lue par ta recherche (jamais une page de liste ou de catégorie). Tu peux simplifier la recette de la page. Si rien d'assez simple ne sort pour un plat, écris-le toi-même : « lien » vide, trois au plus.
+- Appuie-toi sur de vraies recettes du web, sur des sites français de cuisine : 750g, Jow et Marmiton d'abord, puis d'autres. Cherche des recettes « faciles » ou « express ». Deux recettes au plus par site. Tes recherches sont comptées : chacune doit pouvoir servir à deux plats. « lien » = l'adresse exacte de la page de cette recette lue par ta recherche (jamais une page de liste ou de catégorie). Il tient aux liens : même pour un plat très simple, trouve une page qui fait ce plat ou presque et mets son lien, quitte à simplifier la recette (moins d'ingrédients, ses produits). Fais des recherches qui ramènent plusieurs plats à la fois (« recettes faciles chèvre œufs », « idées dîner rapide surimi pâtes »). « lien » vide seulement si rien ne correspond, trois au plus.
 - Un plat reste un vrai dîner, complet et bon : un petit plus suffit (citron, herbes, ail, fromage doré).
 - Variété : deux plats au fromage fondu ou gratinés au plus.
 - « moment » : « semaine » ou « week-end ». « occupe_min » = les minutes où il est vraiment occupé (éplucher, couper, surveiller) ; « total_min » = du début au service, cuisson et four compris. {temps}
@@ -4346,12 +4346,14 @@ def choisir_recettes(cands, garde, nb, week_end, bases=(), prises=(), nouv=IDEES
     pris, vus = [], {_norm_titre(x.get("titre")) for x in garde}
     occupees = {norme_article(x.get("base")) for x in list(garde) + list(prises)} - {""}
 
-    def passe(quota):
+    def passe(quota, liens=False):
         for p in cands:
             if len(pris) >= nb:
                 return
             t = _norm_titre(p.get("titre"))
             tous = garde + pris
+            if liens and not p.get("lien") and sum(1 for x in pris if not x.get("lien")) >= 3:  # 0.25.1 : 3 sans lien au plus, si possible
+                continue
             b = norme_article(p.get("base"))
             if t in vus or (p.get("site") and sum(1 for x in tous if x.get("site") == p["site"]) >= 2):
                 continue
@@ -4366,6 +4368,8 @@ def choisir_recettes(cands, garde, nb, week_end, bases=(), prises=(), nouv=IDEES
             pris.append(p)
             vus.add(t)
             occupees.update({b} - {""})
+    passe(True, True)
+    passe(False, True)
     passe(True)
     passe(False)
     for p in pris:  # trop d'idées de week-end : les plus courtes passent en semaine
