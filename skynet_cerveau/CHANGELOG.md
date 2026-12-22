@@ -1,3 +1,6 @@
+# 0.25.2
+- Un temps de page sans rapport avec la recette simplifiée (« 2 h » pour des wraps) est ignoré.
+
 # 0.25.1
 - Après le premier essai réel : les idées avec le lien d'une vraie recette passent d'abord, 3 sans lien au plus quand c'est possible.
 
