@@ -1,3 +1,6 @@
+# 0.27.2
+- Affaires : deux sujets avec la même personne ne se mélangent plus, et plus de mails visibles par page.
+
 # 0.27.1
 - Après le premier essai réel : une affaire à clore demande d'abord si l'argent attendu est arrivé, pas si un paiement déjà fait est bien parti.
 
