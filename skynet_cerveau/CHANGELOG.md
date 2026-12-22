@@ -1,3 +1,6 @@
+# 0.27.5
+- Affaires : une partie d'une affaire existante n'est plus proposée comme une nouvelle.
+
 # 0.27.4
 - Rappel dicté : le lieu dit dans la phrase (« à La Tour-du-Pin ») est rendu à part (`rappel_voix.lieu`), seulement avec une vraie heure. La maison s'en sert pour dire quand partir.
 
