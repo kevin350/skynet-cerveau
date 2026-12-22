@@ -1,3 +1,6 @@
+# 0.24.2
+- Rappel dicté : le titre n'est plus coupé à 120 caractères au milieu d'un mot ; il est gardé en entier (240 au plus, au dernier mot entier).
+
 # 0.24.1
 - Après le premier essai réel : une date passée juste (« vendredi 11 ») n'est plus signalée comme fausse dans une réponse ; la réponse « Ma semaine » publiée est plus légère.
 

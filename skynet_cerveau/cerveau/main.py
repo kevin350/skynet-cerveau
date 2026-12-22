@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.24.1"
+VERSION = "0.24.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -983,11 +983,19 @@ _Q_SEMAINE = re.compile(
     r"(?: (?:a|à) faire| de pr[eé]vu)?) (?:pour |de )?(?:cette|la|ma) semaine|ma semaine)$")
 
 
+def couper_titre(t, maxi=240):
+    """Titre dicté, gardé en entier ; au-delà de maxi, coupé au dernier mot entier (0.24.2, avant : 120 net)."""
+    t = re.sub(r"\s+", " ", str(t or "")).strip()
+    if len(t) <= maxi:
+        return t
+    return t[:maxi - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
 def _titre_rappel(r):
     """Le titre du rappel, sans marque de priorité ni adresse d'expéditeur devant l'objet."""
     t = re.sub(r"^!\s*", "", str(r.get("titre") or "").strip())
     t = re.sub(r"^\S+@\S+ · (?=\S)", "", t).rstrip(" :")
-    if len(t) == 120:  # titre dicté, coupé à la création : au dernier mot entier
+    if len(t) == 120:  # titre dicté avant la 0.24.2, coupé à la création : au dernier mot entier
         t = t.rsplit(" ", 1)[0] + "…"
     return t[:1].upper() + t[1:]
 
@@ -5380,7 +5388,7 @@ class Cerveau:
             r, usd = appeler_claude(self.opts, self.dep, auj, "rappels_voix", modele, "",
                                     CONSIGNE_RAPPEL_VOIX, contenu, SCHEMA_RAPPEL_VOIX, 3000)
             rv["cout_eur"] = round(self.dep.eur(usd), 4)
-            titre = (r.get("titre") or "").strip()[:120]
+            titre = couper_titre(r.get("titre"))
             if r.get("ok"):
                 try:
                     q = dt.datetime.fromisoformat((r.get("quand") or "").strip()[:16])
