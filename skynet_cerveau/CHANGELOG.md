@@ -1,3 +1,6 @@
+# 0.24.1
+- Après le premier essai réel : une date passée juste (« vendredi 11 ») n'est plus signalée comme fausse dans une réponse ; la réponse « Ma semaine » publiée est plus légère.
+
 # 0.24.0
 - Réponses de Demander lisibles (demande du 21/12/2026, maquettes DT1 et DT3) :
   - `reponse.essentiel` (la réponse en une phrase), `lignes` (une par chose, la date est écrite par le code), `alertes`, `suite` ; `texte` reste la réponse entière en clair.

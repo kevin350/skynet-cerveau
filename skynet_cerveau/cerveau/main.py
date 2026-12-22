@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.24.0"
+VERSION = "0.24.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1439,15 +1439,15 @@ def semaine_par_jour(jours, tz, horizon=14):
     return out[:8]
 
 
-def jours_faux(texte, tz):
-    """« vendredi 11 » doit être un vendredi, dans les 60 prochains jours."""
+def jours_faux(texte, tz, avant=7):
+    """« vendredi 11 » doit être un vendredi, dans les 60 prochains jours ou les « avant » derniers."""
     erreurs = []
     auj = maintenant(tz).date()
     for m in re.finditer(r"\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+(\d{1,2})\b",
                          (texte or "").lower()):
         nom, num = m.group(1), int(m.group(2))
         ok = False
-        for i in range(-7, 61):
+        for i in range(-avant, 61):
             d = auj + dt.timedelta(days=i)
             if d.day == num and JOURS[d.weekday()] == nom:
                 ok = True
@@ -1620,6 +1620,9 @@ def alleger(a, auj=None):
         for k in ("reponse", "rappel_voix", "brouillon"):
             if a.get(k) and (a[k].get("le") or "")[:10] < hier:
                 a[k] = None
+    if (a.get("reponse") or {}).get("jours"):  # 0.24.1 : l'affichage lit les cartes, pas le texte complet
+        a["reponse"]["texte"] = a["reponse"].get("essentiel") or a["reponse"].get("texte")
+        a["reponse"]["jours"] = [{k: v for k, v in j.items() if k != "date" and v} for j in a["reponse"]["jours"]]
     for b in (a.get("briefs") or {}).values():
         if b.get("semaine_jours"):
             b.pop("semaine", None)  # le paragraphe ne sert qu'aux briefs sans cartes par jour
@@ -5352,7 +5355,7 @@ class Cerveau:
                 log("question : action retirée,", motif)
             r["action"] = {"type": "aucune", "titre": "", "quand": "", "cible": ""}
             r["bouton"] = ""
-        faux = jours_faux(" ".join([r.get("essentiel") or "", r.get("texte") or ""] + [str(l.get("quoi")) for l in r.get("lignes") or []]), self.tz)
+        faux = jours_faux(" ".join([r.get("essentiel") or "", r.get("texte") or ""] + [str(l.get("quoi")) for l in r.get("lignes") or []]), self.tz, 45)  # une réponse parle aussi du passé
         if faux:
             r["texte"] = r.get("texte", "") + "\n(Attention : « " + ", ".join(faux) + " » ne correspond pas au calendrier, vérifie la date.)"
         return r
