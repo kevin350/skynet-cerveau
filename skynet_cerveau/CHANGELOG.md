@@ -1,3 +1,6 @@
+# 0.27.3
+- Affaires : chaque rappel relié est dans sa partie ; une facture qui revient n'est plus proposée comme affaire.
+
 # 0.27.2
 - Affaires : deux sujets avec la même personne ne se mélangent plus, et plus de mails visibles par page.
 
