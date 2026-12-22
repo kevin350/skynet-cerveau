@@ -18,7 +18,7 @@ Une app Home Assistant qui prépare tes dossiers et conseille sur la maison (« 
 États des entités, le script d'état réglé, la météo, les listes de rappels, de mails triés et le carnet.
 
 ## Ce qu'elle écrit
-Uniquement son capteur `sensor.skynet_cerveau` (propositions, briefs, ce qu'elle a écarté, dépense). Tout autre appel à Home Assistant est refusé par le code.
+Uniquement ses capteurs `sensor.skynet_cerveau` (propositions, briefs, réponses, courses) et `sensor.skynet_cerveau_…` (depuis la 0.28.0, `sensor.skynet_cerveau_carnet` porte la dépense, le bilan, le rangement, le suivi et ce qu'elle a écarté). Tout autre appel à Home Assistant est refusé par le code.
 
 ## Ce qu'elle envoie (0.9.0)
 Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa part a déposé la demande dans la liste des envois (guichet). Jamais de sa propre initiative. Une réponse va aux adresses du mail d'origine ; un transfert, aux adresses choisies (5 au plus).

@@ -1,3 +1,6 @@
+# 0.28.0
+- Deux capteurs au lieu d'un : ce que montre la feuille Carnet (dépense, tâches, bilan, rangement, derniers appuis, dossiers des briefs, écartés) passe dans `sensor.skynet_cerveau_carnet`. Le capteur principal dépassait la taille que Home Assistant garde dans son historique.
+
 # 0.27.5
 - Affaires : une partie d'une affaire existante n'est plus proposée comme une nouvelle.
 

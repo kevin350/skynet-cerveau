@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.27.5"
+VERSION = "0.28.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -52,6 +52,7 @@ HA_TOKEN = _jeton()
 API_URL = os.environ.get("SKYNET_API_URL", "https://api.anthropic.com/v1/messages")
 
 CAPTEUR = "sensor.skynet_cerveau"
+CARNET = "sensor.skynet_cerveau_carnet"  # 0.28.0 : ce que montre la feuille Carnet, sorti du capteur principal (trop gros pour l'historique de HA)
 
 # Prix en dollars par million de jetons (entrée, sortie). Modèle inconnu : prix d'Opus.
 PRIX = {
@@ -1620,12 +1621,19 @@ def taille(a):
     return len(json.dumps(a, ensure_ascii=False).encode())
 
 
+def _reduire(a, etapes):
+    """Applique les étapes une à une, seulement tant que le capteur dépasse la taille que HA enregistre."""
+    for etape in etapes:
+        if taille(a) <= TAILLE_MAX:
+            break
+        etape()
+    return a
+
+
 def alleger(a, auj=None):
-    """Garde si possible les attributs du capteur sous la taille que HA enregistre, pour que
+    """Garde si possible les attributs du capteur principal sous la taille que HA enregistre, pour que
     l'historique reste lisible. On retire d'abord ce que l'affichage ne montre plus (brief d'un
-    autre jour, réponse de plus de 24 h), puis l'ancien. La trace complète des écartés est dans un
-    fichier par jour ; le capteur lui-même marche à toute taille."""
-    a["ecartes"] = [dict(x, raison=(x.get("raison") or "")[:160]) for x in a.get("ecartes", [])][-10:]
+    autre jour, réponse de plus de 24 h), puis l'ancien. Le capteur lui-même marche à toute taille."""
     if auj:
         # l'affichage ne montre que les briefs écrits aujourd'hui
         a["briefs"] = {k: b for k, b in (a.get("briefs") or {}).items() if (b.get("le") or "")[:10] == auj}
@@ -1639,17 +1647,27 @@ def alleger(a, auj=None):
     for b in (a.get("briefs") or {}).values():
         if b.get("semaine_jours"):
             b.pop("semaine", None)  # le paragraphe ne sert qu'aux briefs sans cartes par jour
-    etapes = [
+    return _reduire(a, [
+        lambda: a.__setitem__("en_attente", []),
+        lambda: a.__setitem__("envois", (a.get("envois") or [])[-3:]),
+    ])
+
+
+def alleger_carnet(a):
+    """0.28.0 : même règle pour le capteur du Carnet. La trace complète des écartés est dans un fichier par jour."""
+    a["ecartes"] = [dict(x, raison=(x.get("raison") or "")[:160]) for x in a.get("ecartes") or []][-10:]
+
+    def recents(n):
+        if a.get("suivi"):
+            a["suivi"]["recents"] = (a["suivi"].get("recents") or [])[:n]
+    return _reduire(a, [
         lambda: a.__setitem__("ecartes", a["ecartes"][-5:]),
-        lambda: (a.get("suivi") or {}).__setitem__("recents", (a.get("suivi") or {}).get("recents", [])[:8]),
-        lambda: a.__setitem__("dossiers", [dict(d, lignes=d.get("lignes", [])[:3]) for d in a.get("dossiers", [])]),
+        lambda: recents(8),
+        lambda: a.__setitem__("dossiers", [dict(d, lignes=d.get("lignes", [])[:3]) for d in a.get("dossiers") or []]),
         lambda: a.__setitem__("ecartes", []),
-    ]
-    for etape in etapes:
-        if taille(a) <= TAILLE_MAX:
-            break
-        etape()
-    return a
+        lambda: recents(3),
+        lambda: a.__setitem__("dossiers", []),
+    ])
 
 
 def tracer_ecartes(ecartes, n, jours=14):
@@ -6071,18 +6089,9 @@ class Cerveau:
             "icon": "mdi:brain",
             "version": VERSION,
             "propositions": e["propositions"],
-            "ecartes": e.get("ecartes", [])[-15:],
             "briefs": e.get("briefs", {}),
             "derniere_passe": e.get("derniere_passe"),
             "erreur": e.get("erreur"),
-            "depense": self.dep.resume(auj),
-            "credit_eur": float(self.opts.get("credit_eur", 0) or 0),
-            "taches_prevues": self.taches_prevues(),
-            "dossiers": e.get("dossiers", []),
-            "dossiers_le": e.get("dossiers_le"),
-            "suivi": self.suivi_publie(),
-            "rangement": e.get("rangement"),
-            "bilan": e.get("bilan"),
             "question": e.get("question"),
             "reponse": e.get("reponse"),
             "rappel_voix": e.get("rappel_voix"),
@@ -6095,13 +6104,31 @@ class Cerveau:
             "brouillon": e.get("brouillon"),
             "relances": [{k: r.get(k) for k in ("id", "sujet", "a", "envoye_le", "relance_le", "repondu", "repondu_le", "repondu_par")}
                          for r in lire_json("relances.json", [])[-10:]],
+        }
+        depense = self.dep.resume(auj)
+        carnet = {  # 0.28.0 : lu par la feuille Carnet et le bloc « TA SEMAINE » du brief du soir (bilan)
+            "friendly_name": "Skynet · carnet",
+            "icon": "mdi:notebook-outline",
+            "version": VERSION,
+            "depense": depense,
+            "credit_eur": float(self.opts.get("credit_eur", 0) or 0),
+            "taches_prevues": self.taches_prevues(),
+            "dossiers": e.get("dossiers", []),
+            "dossiers_le": e.get("dossiers_le"),
+            "suivi": self.suivi_publie(),
+            "rangement": e.get("rangement"),
+            "bilan": e.get("bilan"),
+            "ecartes": e.get("ecartes", [])[-15:],
             "economies": e.get("economies", {}),
         }
         attributs = alleger(json.loads(json.dumps(attributs, ensure_ascii=False)), auj)  # copie : l'état gardé reste entier
-        try:
-            self.ha.publier(CAPTEUR, statut, attributs)
-        except Exception as ex:
-            log("publication impossible :", ex)
+        carnet = alleger_carnet(json.loads(json.dumps(carnet, ensure_ascii=False)))
+        # le carnet d'abord : un écran qui se redessine sur le capteur principal trouve les deux à jour
+        for entite, etat, x in ((CARNET, str(depense["aujourdhui_eur"]), carnet), (CAPTEUR, statut, attributs)):
+            try:
+                self.ha.publier(entite, etat, x)
+            except Exception as ex:
+                log("publication impossible :", entite, ex)
         ecrire_json("etat.json", self.etat)
 
     # -- relecture par Claude
