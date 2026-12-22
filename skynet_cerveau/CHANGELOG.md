@@ -1,3 +1,6 @@
+# 0.26.1
+- Après le premier essai réel : un rappel qui porte un mail n'est signalé que si l'on sait dire ce que le mail apporte.
+
 # 0.26.0
 - Rappels préparés (demande du 22/12/2026) : la veille à 18:00, lecture des rappels du lendemain (ni routines, ni anniversaires). Ce qui existe déjà est relié (mission, mail attaché), ce qui peut l'être est préparé (5 par jour au plus), le reste ne change pas. Capteur `sensor.skynet_cerveau_rappels`.
 - « Prépare-le » et « Le découper » à la demande sur un rappel.

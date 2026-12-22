@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.26.0"
+VERSION = "0.26.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -4059,7 +4059,7 @@ PREPARES_TAILLE = 15000
 CONSIGNE_TRI_RAPPELS = """Voici les rappels que {prenom} s'est posés pour demain, et ses missions déjà préparées. Pour chacun, dis ce que son assistant peut faire d'avance. L'assistant sait chercher dans ses mails et sur le web, écrire un texte ou un mail, comparer des produits. Il ne sait ni téléphoner, ni se connecter à un compte, ni agir dans un logiciel de travail, ni bricoler, ni voir les placards.
 « quoi » :
 - « mission » : une des missions données traite déjà exactement ce sujet ; « mission » = son identifiant ;
-- « mail » : le rappel porte un mail et tout est dedans, il suffit de l'ouvrir ;
+- « mail » : le rappel porte un mail et son « en_bref » dit une chose précise qui sert à ce moment-là (un code, un document joint, une adresse) : « dit » = cette chose, jamais « mail joint » ni « ouvrir le mail ». Si tu ne sais pas ce que le mail contient : « rien » ;
 - « preparer » : il y a un vrai travail à faire d'avance qui le fait gagner du temps : retrouver une réponse ou un papier dans ses mails, écrire un mail ou un courrier, comparer trois achats, trouver une adresse ou un numéro à appeler ;
 - « rien » : tout le reste, et dans le doute. Un geste physique, une tâche dans un logiciel, un appel dont tout est déjà écrit, un rappel trop flou : « rien ».
 « dit » (45 caractères au plus, vide si « rien ») : ce qui est prêt, concret, sans verbe d'attente : « Les PDF sont joints », « Mail prêt à relire ».
