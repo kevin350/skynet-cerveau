@@ -1,3 +1,6 @@
+# 0.27.4
+- Rappel dicté : le lieu dit dans la phrase (« à La Tour-du-Pin ») est rendu à part (`rappel_voix.lieu`), seulement avec une vraie heure. La maison s'en sert pour dire quand partir.
+
 # 0.27.3
 - Affaires : chaque rappel relié est dans sa partie ; une facture qui revient n'est plus proposée comme affaire.
 
