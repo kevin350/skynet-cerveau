@@ -1,3 +1,9 @@
+# 0.26.0
+- Rappels préparés (demande du 22/12/2026) : la veille à 18:00, lecture des rappels du lendemain (ni routines, ni anniversaires). Ce qui existe déjà est relié (mission, mail attaché), ce qui peut l'être est préparé (5 par jour au plus), le reste ne change pas. Capteur `sensor.skynet_cerveau_rappels`.
+- « Prépare-le » et « Le découper » à la demande sur un rappel.
+- Reports : un report compte quand le rappel change de jour ; le compte est publié pour la question du 3e report.
+- Réglages facultatifs : `rappels_prets_actif`, `heure_rappels_prets`, `rappels_prets_max`.
+
 # 0.25.3
 - Le temps affiché n'est jamais plus court que celui de la recette écrite (« 10 min » pour des légumes qui cuisent 20 min).
 
