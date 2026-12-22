@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.23.0"
+VERSION = "0.23.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -4218,8 +4218,10 @@ class Recettes:
         s = self.d.get("semaine")
         if s and s.get("statut") == "en_cours":
             self.file.put(("refaire" if s.get("avant") else "tout", None))
-        elif s and s.get("remplace") is not None:
-            self.file.put(("une", s["remplace"]))
+        elif s:
+            s["attentes"] = s.get("attentes") or ([s["remplace"]] if s.get("remplace") is not None else [])
+            for k in s["attentes"]:
+                self.file.put(("une", k))
         if s and s.get("cherche"):
             self.file.put(("exemple", s["cherche"]))
         threading.Thread(target=self._fil, name="recettes", daemon=True).start()
@@ -4377,12 +4379,11 @@ class Recettes:
                 s["gardees"] = [x for x in s["gardees"] if x != i]
                 self._histo(ps[i]["titre"], "retiree", n)
             elif verbe == "une":
-                if s.get("statut") == "en_cours" or s.get("remplace") is not None:
-                    return
-                if i in s["gardees"]:
+                if s.get("statut") == "en_cours" or i in s["gardees"] or i in (s.get("attentes") or []):
                     return
                 self._histo(ps[i]["titre"], "autre", n)
-                s["remplace"] = i
+                s["attentes"] = (s.get("attentes") or []) + [i]  # 0.23.1 : plusieurs à la suite, une à la fois
+                s["remplace"] = s["attentes"][0]
                 relancer = True
             else:
                 log(f"recettes : verbe inconnu ({verbe})")
@@ -4414,9 +4415,14 @@ class Recettes:
                         if quoi == "exemple":
                             s["cherche"] = None
                         elif quoi == "une":
-                            s["remplace"] = None
+                            self._fin_une(s, i)
                         self.sauver()
             self.publier(force=True)
+
+    @staticmethod
+    def _fin_une(s, i):
+        s["attentes"] = [k for k in s.get("attentes") or [] if k != i]
+        s["remplace"] = s["attentes"][0] if s["attentes"] else None
 
     @staticmethod
     def _remettre_avant(s, message):
@@ -4542,7 +4548,7 @@ class Recettes:
                 with self.verrou:
                     self._histo(p["titre"], "proposee", n)
             elif quoi == "une":
-                maj = {"remplace": None, "cout_eur": cout}
+                maj = {"cout_eur": cout}
                 if props and i is not None and 0 <= i < len(ps0):
                     nv = props[0]
                     nv["id"] = f"p{i}{n.strftime('%H%M%S')}"
@@ -4562,12 +4568,12 @@ class Recettes:
                         self._histo(p["titre"], "proposee", n)
             log(f"recettes ({quoi}) : {len(props)} idée(s), {round(c.dep.eur(usd), 3)} €")
         except PlafondAtteint:
-            maj = {"remplace": None} if quoi == "une" else {"cherche": None, "erreur": "Plafond de dépense du jour atteint."} \
+            maj = {} if quoi == "une" else {"cherche": None, "erreur": "Plafond de dépense du jour atteint."} \
                 if quoi == "exemple" else {"statut": "erreur", "erreur": "Plafond de dépense du jour atteint."}
             rate = "Plafond de dépense du jour atteint : voici les idées d'avant."
             log("recettes : plafond atteint")
         except ValueError as ex:
-            maj = {"remplace": None} if quoi == "une" else {"cherche": None, "erreur": "Je n'ai pas trouvé de recette dans cet esprit. Essaie d'autres exemples."} \
+            maj = {} if quoi == "une" else {"cherche": None, "erreur": "Je n'ai pas trouvé de recette dans cet esprit. Essaie d'autres exemples."} \
                 if quoi == "exemple" else {"statut": "erreur", "erreur": "Je n'ai rien obtenu de solide cette fois."}
             rate = "Rien de solide cette fois : voici les idées d'avant."
             log("recettes : réponse illisible :", ex)
@@ -4580,6 +4586,8 @@ class Recettes:
                     self._remettre_avant(cur, rate)
                 else:
                     cur.update(maj)
+                    if quoi == "une":
+                        self._fin_une(cur, i)
                 self.sauver()
 
     def publier(self, force=False):

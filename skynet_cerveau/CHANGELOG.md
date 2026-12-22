@@ -1,3 +1,6 @@
+# 0.23.1
+- Recettes : plusieurs « Une autre » demandées à la suite sont toutes faites, l'une après l'autre (`semaine.attentes`) ; avant, la deuxième était ignorée et l'écran restait sur « Je cherche une autre idée… ».
+
 # 0.23.0
 - Modèles 5.6 partout où 5.5 servait (Sonnet et Opus, même prix) ; Haiku reste en 5.5. Un réglage enregistré en 5.5 suit tout seul ; `modeles_5_6` à faux prend les réglages tels quels.
 - Plafonds de sortie relevés : la réflexion, toujours active, y compte. Les deux petites tâches Haiku des missions passent de 400 et 600 à 3000.
