@@ -1,3 +1,8 @@
+# 0.24.0
+- Réponses de Demander lisibles (demande du 21/12/2026, maquettes DT1 et DT3) :
+  - `reponse.essentiel` (la réponse en une phrase), `lignes` (une par chose, la date est écrite par le code), `alertes`, `suite` ; `texte` reste la réponse entière en clair.
+  - « Ma semaine » (« qu'est-ce qui m'attend cette semaine ») est calculé sans Claude : aujourd'hui et six jours, une carte par jour (`jours`), routines à part, Sobriété, pluie, gel, imprimante sans papier. « Aujourd'hui », « ce soir » et « demain » ont le même affichage.
+
 # 0.23.1
 - Recettes : plusieurs « Une autre » demandées à la suite sont toutes faites, l'une après l'autre (`semaine.attentes`) ; avant, la deuxième était ignorée et l'écran restait sur « Je cherche une autre idée… ».
 
