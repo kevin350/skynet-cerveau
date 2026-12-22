@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.24.2"
+VERSION = "0.25.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -4153,25 +4153,30 @@ def donnees_reglages(reg, semaine=None):
 CONSIGNE_RECETTES = """
 
 Mission qui revient chaque jeudi : les dîners de la semaine pour le foyer (mode recettes). Le but : qu'en lisant le nom du plat, il ait envie de le manger.
-- Forme « choix », exactement {nb} propositions (et non 3), de la meilleure à la moins bonne : {partage}. Imagine d'abord une vingtaine de plats très différents, puis ne garde que les plus appétissants et les plus variés.
-- De VRAIES recettes trouvées sur le web, sur des sites français de cuisine, web ouvert : 750g, Jow et Demotivateur d'abord, puis d'autres sites et blogs de cuisine. Deux recettes au plus par site. Tes recherches sont comptées : chacune doit pouvoir servir à deux plats. « lien » = l'adresse exacte de la page de cette recette lue par ta recherche (jamais une page de liste ou de catégorie). Si rien de bon ne sort pour un plat, tu peux écrire la recette toi-même : « lien » vide, deux au plus.
-- Ce qui rend une idée bonne : une sauce, un assaisonnement, un contraste (croquant, fondant, acidité) ou une petite technique. Pas deux produits posés côte à côte, pas un classique auquel tout le monde pense seul (tartiflette, carbonara, quiche lorraine, gratin dauphinois, croque-monsieur, saumon purée).
-- Variété : pas deux fois la même base, 3 origines de cuisine au moins, deux plats au fromage fondu ou gratinés au plus.
-- « moment » : « semaine » ou « week-end ». « occupe_min » = les minutes où il est vraiment occupé (éplucher, couper, surveiller) ; « total_min » = du début au service, cuisson et four compris. {temps} Le week-end peut être plus long.
-- « decouverte » = vrai pour un plat sans doute jamais fait à la maison, d'une cuisine ou d'une technique qu'il ne connaît pas : {nouv} au moins parmi les premières propositions. Les autres sont des valeurs sûres, un peu relevées.
+- Il l'a dit : « je veux pas devenir chef cuisto, je veux un truc simple ». Un dîner de tous les jours, familier, qu'on fait sans réfléchir en rentrant du travail.
+- Forme « choix », exactement {nb} propositions (et non 3), de la meilleure à la moins bonne : {partage}.
+- Pars de « bases_du_foyer » : ce que la maison achète vraiment, du plus souvent au moins souvent (« achats_4_mois »). Chaque plat est bâti sur une base différente, écrite dans « base » avec son mot exact ; une base ne sert qu'une fois. Prends d'abord les bases les plus achetées, en variant (pâtes, œufs, poisson, fromage, légumes…). Deux plats au plus sans base de cette liste (« base » vide).
+- Le niveau attendu : ravioles à la poêle et épinards à la crème ; coquillettes, jambon et comté ; omelette au chèvre et rissolées ; pâtes au saumon fumé, crème et citron ; quenelles en sauce et riz ; galettes de légumes, œuf au plat et avocat ; tartiflette ; pizza maison. Il a validé ces exemples (« vachement plus canon ») : la moitié des idées au plus peut en venir, le reste est du même genre. Les classiques sont bienvenus.
+- SIMPLE, contrôlé après coup, une idée qui dépasse est jetée : {ingr} ingrédients au plus dans « courses » (hors sel, poivre, huile et beurre, à ne pas écrire), {etapes} étapes au plus, une poêle ou un plat au four, plus une casserole pour les pâtes ou le riz. Pas de panure, pas de pâte à faire, pas de sauce à monter, rien à mixer.
+- Aucun ingrédient à acheter juste pour cette recette (panko, feuilles de brick, dashi, beurre de cacahuète…) : ses produits habituels, des légumes de saison et l'épicerie de base.
+- Appuie-toi sur de vraies recettes du web, sur des sites français de cuisine : 750g, Jow et Marmiton d'abord, puis d'autres. Cherche des recettes « faciles » ou « express ». Deux recettes au plus par site. Tes recherches sont comptées : chacune doit pouvoir servir à deux plats. « lien » = l'adresse exacte de la page de cette recette lue par ta recherche (jamais une page de liste ou de catégorie). Tu peux simplifier la recette de la page. Si rien d'assez simple ne sort pour un plat, écris-le toi-même : « lien » vide, trois au plus.
+- Un plat reste un vrai dîner, complet et bon : un petit plus suffit (citron, herbes, ail, fromage doré).
+- Variété : deux plats au fromage fondu ou gratinés au plus.
+- « moment » : « semaine » ou « week-end ». « occupe_min » = les minutes où il est vraiment occupé (éplucher, couper, surveiller) ; « total_min » = du début au service, cuisson et four compris. {temps}
+- « decouverte » = vrai pour un plat sans doute jamais fait à la maison : {nouv}, et aussi simple que les autres.
 - « consignes_du_foyer » passent avant tout : pour qui (quantités pour ce foyer), viande, saison, à éviter, équipement. Pour de jeunes enfants, rien de piquant ni d'alcool : adapte la recette et dis-le dans une étape. « Peu de viande » = la moitié des idées au plus avec viande ou charcuterie. Poisson « 1 fois par semaine » = une seule idée de poisson en semaine, une autre au plus le week-end.
 - Ne repropose pas une idée refusée (« idees_refusees »), ni une idée gardée ces 3 dernières semaines (« idees_gardees »).
 - « gouts_de_chacun » : aucun plat bâti sur un ingrédient que deux personnes ou plus n'aiment pas. Si une seule n'aime pas un ingrédient, le plat reste possible quand il s'adapte facilement (servi à part, retiré de son assiette) : dis-le dans « pourquoi » (« sans brocoli pour Victoria »). C'est un indice de goût, pas une liste d'ingrédients à placer.
 - « appris_de_ses_refus » : à respecter toujours.
 - « envie_de_la_semaine », quand elle existe : elle donne le ton de toutes les idées (« en_plus » = ses mots ou ses exemples de plats : reste dans cet esprit sans les recopier), sans passer avant « à éviter », les goûts ni les refus. « Finir le frigo » : peu d'ingrédients à acheter, autour de ce qu'il écrit (tu ne vois pas son frigo). « On reçoit » : une seule des idées est pensée pour recevoir (6 personnes si aucun nombre n'est dit).
-- « achats_recents » et « habitudes_courses » ne choisissent jamais un plat : ils départagent deux idées aussi bonnes. Deux plats au plus bâtis sur un achat récent. Ne dis jamais « tu en as » : tu ne vois pas ses placards.
-- Ses plats tout prêts (lasagnes, parmentier, quenelles, gyozas, pizza, nuggets, raclette, galettes de légumes, panés) ne sont jamais l'ingrédient d'un plat.
+- « achats_recents » (les dernières courses) ne choisissent jamais un plat : ce sont les habitudes sur 4 mois qui comptent. Ne dis jamais « tu en as » : tu ne vois pas ses placards.
+- Quenelles, ravioles, gyozas, galettes de légumes, panés, frites et raclette peuvent être la base d'un plat, avec un vrai accompagnement. Jamais ses plats complets tout prêts (lasagnes, parmentier, pizza surgelée).
 - « titre » : le nom du plat seul, 32 caractères au plus. « accroche » : ce qui donne envie, 34 caractères au plus (« Croustillants, crème au parmesan »), sans répéter le titre. « pourquoi » : une phrase concrète, 110 caractères au plus.
-- « courses » : 9 articles au plus, avec le mot de sa liste quand il existe, et son magasin. Fruits, légumes et herbes fraîches : Biocoop.
-- « etapes » : 6 au plus, 110 caractères au plus chacune, écrites avec tes mots : ne recopie pas la page.
+- « courses » : {ingr} articles au plus, avec le mot de sa liste quand il existe, et son magasin. Fruits, légumes et herbes fraîches : Biocoop.
+- « etapes » : {etapes} au plus, 110 caractères au plus chacune, écrites avec tes mots : ne recopie pas la page.
 - « budget » et « quand » vides. Pas de rappel (rappel vide), sauf un plat qui se prépare la veille. hypotheses : vide ; titre de la mission : « Dîners de la semaine » ; sources : vide.
 - Tutoiement partout, y compris dans les étapes : il lit sur son iPhone.
-- Chaque proposition porte en plus : "accroche": "", "moment": "semaine", "occupe_min": 15, "total_min": 30, "decouverte": false."""
+- Chaque proposition porte en plus : "accroche": "", "moment": "semaine", "occupe_min": 15, "total_min": 30, "decouverte": false, "base": ""."""
 
 CONSIGNE_RECETTE_UNE = """
 
@@ -4179,7 +4184,7 @@ Il a demandé « une autre » idée pour remplacer « {titre} » : des propositi
 
 CONSIGNE_RECETTE_EXEMPLE = """
 
-Cette fois, il donne des exemples (« exemples ») pour obtenir UNE recette dans cet esprit : un plat qu'il aime, un ingrédient, une envie ou le lien d'une page. Comprends ce qui lui plaît là-dedans (la forme, la texture, la cuisine) et trouve des recettes qui y répondent vraiment. S'il nomme un plat précis (« des lasagnes végétariennes »), trouve ce plat, même si c'est un classique. S'il donne un lien, « page_donnee » est ce que dit cette page : adapte cette recette-là au foyer et mets ce lien dans « lien » ; si « page_donnee » dit qu'elle n'a pas pu être lue, pars des mots de l'adresse. « pourquoi » dit en quoi elle répond à ses exemples. Un temps qu'il donne passe avant la règle de la semaine. Une seule sera montrée : la première qui convient."""
+Cette fois, il donne des exemples (« exemples ») pour obtenir UNE recette dans cet esprit : un plat qu'il aime, un ingrédient, une envie ou le lien d'une page. Comprends ce qui lui plaît là-dedans (la forme, la texture, la cuisine) et trouve des recettes qui y répondent vraiment. S'il nomme un plat précis (« des lasagnes végétariennes »), trouve ce plat, dans sa version la plus simple. S'il donne un lien, « page_donnee » est ce que dit cette page : adapte cette recette-là au foyer et mets ce lien dans « lien » ; si « page_donnee » dit qu'elle n'a pas pu être lue, pars des mots de l'adresse. « pourquoi » dit en quoi elle répond à ses exemples. Un temps qu'il donne passe avant la règle de la semaine. Une seule sera montrée : la première qui convient."""
 
 
 # 0.22.0 : la page d'une recette est relue par la maison (temps, note, nombre d'avis publiés dans la page), sans Claude.
@@ -4271,12 +4276,46 @@ def site_de(url):
     return h[4:] if h.startswith("www.") else h
 
 
+# 0.25.0 (22/12/2026, « je veux un truc simple ») : la simplicité est contrôlée en code, et les idées partent des achats de 4 mois
+INGREDIENTS_MAX, ETAPES_MAX, OCCUPE_SIMPLE = 6, 4, 15
+PLACARD = {"sel", "poivre", "sel poivre", "huile", "huile olive", "huile d olive", "beurre", "eau"}
+PLATS_COMPLETS = {"lasagnes tino", "pizza surgelee", "pizzas surgelees"}
+
+
+def bases_du_foyer(habitudes):
+    """Ce que la maison achète le plus, d'après le rythme des 4 derniers mois : [{mot, produit, achats_4_mois}], du plus au moins."""
+    exclus = {norme_article(x) for x in PLATS_COMPLETS}
+    l = []
+    for h in habitudes or []:
+        if norme_article(h.get("mot")) in exclus or not h.get("rythme"):
+            continue
+        j = re.search(r"tous les (\d+) jours", h["rythme"])
+        b = {"mot": h["mot"], "achats_4_mois": round(120 / max(1, int(j.group(1)))) if j else "3 au plus"}
+        if h.get("produit"):
+            b["produit"] = h["produit"]
+        l.append((round(120 / max(1, int(j.group(1)))) if j else 0, b))
+    return [b for _n, b in sorted(l, key=lambda x: -x[0])]
+
+
+def trop_complique(p, occupe_max):
+    """Pourquoi une idée n'est pas assez simple, ou "" (occupe_max = minutes occupées, 0 = sans limite)."""
+    placard = {norme_article(x) for x in PLACARD}
+    nb = sum(1 for a in p.get("courses") or [] if norme_article(a.get("article")) not in placard)
+    if nb > INGREDIENTS_MAX:
+        return f"{nb} ingrédients"
+    if len(p.get("etapes") or []) > ETAPES_MAX:
+        return f"{len(p['etapes'])} étapes"
+    if occupe_max and p.get("occupe", 0) > occupe_max:
+        return f"{p['occupe']} min occupé"
+    return ""
+
+
 def champs_recette(p):
     """Les champs en plus d'une idée de dîner, bornés."""
     t, o = _nombre(p.get("total_min"), 0, 0, 1440), _nombre(p.get("occupe_min"), 0, 0, 1440)
     we = "week" in str(p.get("moment") or "").lower()
     return {"accroche": _court(p.get("accroche"), 44), "we": we, "total": max(t, o), "occupe": o or t,
-            "nouveau": p.get("decouverte") is True}
+            "nouveau": p.get("decouverte") is True, "base": _court(p.get("base"), 40)}
 
 
 def verifier_recette(p, limite, lire=lire_page_recette):
@@ -4299,12 +4338,13 @@ def verifier_recette(p, limite, lire=lire_page_recette):
     return p
 
 
-def choisir_recettes(cands, garde, nb, week_end, recents=()):
-    """Les nb idées montrées, dans l'ordre reçu : titres différents, 2 par site au plus, 2 bâties sur un achat récent au plus,
-    le partage semaine / week-end d'abord, puis ce qui reste si une des deux parts manque d'idées."""
-    mots = [norme_article(x.get("mot") or "") for x in recents]
-    recent = lambda p: any(m and f" {m} " in f" {norme_article(p.get('titre'))} " for m in mots)
+def choisir_recettes(cands, garde, nb, week_end, bases=(), prises=(), nouv=IDEES):
+    """Les nb idées montrées, dans l'ordre reçu : titres différents, 2 par site au plus, une seule par base (0.25.0), 2 au plus
+    hors des bases de la maison, « nouv » découvertes au plus, le partage semaine / week-end d'abord, puis ce qui reste.
+    prises = les idées déjà à l'écran, dont la base ne ressert pas."""
+    connues = {norme_article(b) for b in bases}
     pris, vus = [], {_norm_titre(x.get("titre")) for x in garde}
+    occupees = {norme_article(x.get("base")) for x in list(garde) + list(prises)} - {""}
 
     def passe(quota):
         for p in cands:
@@ -4312,14 +4352,20 @@ def choisir_recettes(cands, garde, nb, week_end, recents=()):
                 return
             t = _norm_titre(p.get("titre"))
             tous = garde + pris
+            b = norme_article(p.get("base"))
             if t in vus or (p.get("site") and sum(1 for x in tous if x.get("site") == p["site"]) >= 2):
                 continue
-            if recent(p) and sum(1 for x in tous if recent(x)) >= 2:
+            if b and b in occupees:
+                continue
+            if connues and b not in connues and sum(1 for x in pris if norme_article(x.get("base")) not in connues) >= 2:
+                continue
+            if p.get("nouveau") and sum(1 for x in tous if x.get("nouveau")) >= nouv:
                 continue
             if quota and sum(1 for x in pris if bool(x.get("we")) == bool(p.get("we"))) >= (week_end if p.get("we") else nb - week_end):
                 continue
             pris.append(p)
             vus.add(t)
+            occupees.update({b} - {""})
     passe(True)
     passe(False)
     for p in pris:  # trop d'idées de week-end : les plus courtes passent en semaine
@@ -4596,14 +4642,17 @@ class Recettes:
         if quoi == "refaire":
             nb = max(1, IDEES - len(garde))
         we = max(0, min(nb - 1, IDEES_WEEKEND - sum(1 for p in garde if p.get("we")))) if not seule else 0
-        dem = nb + 2  # deux idées de plus, pour remplacer celles que le contrôle écarte
+        dem = nb + (2 if seule else 4)  # des idées de plus, pour remplacer celles que le contrôle écarte
         limite = 0 if cons["s"].startswith("peu importe") else _nombre((re.findall(r"\d+", cons["s"]) or [30])[0], 30, 10, 90)
+        occupe_max = OCCUPE_SIMPLE if 0 < limite <= 20 else limite  # 0.25.0 : le réglage le plus court vise 15 min occupé, semaine et week-end
         m = {"demande": f"Trouve une recette dans l'esprit de ses exemples : {ex}" if ex else
              f"Propose {'un dîner' if seule else str(nb) + ' dîners'} pour la semaine du {s['semaine'][8:10]}/{s['semaine'][5:7]}.",
              "titre": "Dîners de la semaine"}
         donnees = c.missions._donnees(m, n)
         donnees["consignes_du_foyer"] = {lib: cons[k] for k, lib in CONSIGNES_CLES if k not in ("d", "n")}
         donnees.update(donnees_reglages(reg, None if ex else s.get("id")))
+        bases = bases_du_foyer(donnees.get("habitudes_courses"))
+        donnees["bases_du_foyer"] = bases
         lim = (n - dt.timedelta(days=21)).isoformat()
         h = self.d["historique"]
         donnees["idees_gardees"] = [x["titre"] for x in h if x["sort"] in ("gardee", "mangee") and x["le"] >= lim][-20:]
@@ -4623,9 +4672,10 @@ class Recettes:
         moment_un = "week-end" if quoi == "une" and not ex and i is not None and i < len(ps0) and ps0[i].get("we") else "semaine"
         partage = (f"toutes pour le même moment, « {moment_un} »" if not ex else "le moment qui convient au plat") if seule else \
             f"{nb - we + 1} pour la semaine et {we + 1} pour le week-end"
-        temps = f"En semaine : occupe_min {limite} au plus et total_min {limite + 15} au plus, contrôlés après coup." if limite else ""
+        temps = f"occupe_min {occupe_max} au plus, semaine et week-end ; en semaine, total_min {limite + 15} au plus ; contrôlés après coup. Le week-end, ça peut cuire plus longtemps, pas demander plus de travail." if limite else ""
         consigne = base + CONSIGNE_RECETTES.replace("{nb}", str(dem)).replace("{partage}", partage).replace("{temps}", temps).replace(
-            "{nouv}", "comme tu veux" if seule else str(nouv))
+            "{nouv}", "comme tu veux" if seule else f"{nouv} exactement parmi les premières propositions" if nouv else "aucun").replace(
+            "{ingr}", str(INGREDIENTS_MAX)).replace("{etapes}", str(ETAPES_MAX))
         if quoi == "une" and not ex and i is not None and 0 <= i < len(ps0):
             consigne += CONSIGNE_RECETTE_UNE.replace("{titre}", ps0[i].get("titre", "")).replace(
                 "{gardees}", ", ".join(p["titre"] for p in garde) or "aucune")
@@ -4663,12 +4713,20 @@ class Recettes:
                 if ex:
                     p["exemple"] = ex
             recues = len(props)
+            if not ex:  # d'après ses exemples, c'est lui qui choisit le plat : la consigne suffit
+                for p in list(props):
+                    motif = trop_complique(p, occupe_max)
+                    if motif:
+                        props.remove(p)
+                        log(f"recettes : idée écartée ({p.get('titre')}) : pas assez simple, {motif}")
             if quoi == "une" and not ex and moment_un == "semaine" and limite:
                 props = [p for p in props if not p["we"]] or props  # il remplace un plat de semaine : pas un plat trop long, si possible
-            props = choisir_recettes(props, garde, nb, nb if seule and all(p["we"] for p in props) else we, donnees.get("achats_recents") or [])
+            props = choisir_recettes(props, garde, nb, nb if seule and all(p["we"] for p in props) else we,
+                                     [b["mot"] for b in bases], [p for k, p in enumerate(ps0) if k != i and k not in (s.get("refusees") or [])] if quoi == "une" else (),
+                                     IDEES if seule else nouv)
             if essai:  # 0.21.0 : rien n'est gardé ni montré, tout est dans le journal de l'app
                 for p in props:
-                    log("recettes (essai) :", json.dumps({k: p.get(k) for k in ("titre", "accroche", "we", "occupe", "total", "nouveau", "note", "avis", "lien", "pourquoi")},
+                    log("recettes (essai) :", json.dumps({k: p.get(k) for k in ("titre", "base", "accroche", "we", "occupe", "total", "nouveau", "note", "avis", "lien", "pourquoi")},
                                                         ensure_ascii=False), "|", " ; ".join(f"{a['article']} [{a['quantite']}] {a['magasin']}" for a in p.get("courses") or []),
                         "|", " / ".join(p.get("etapes") or []))
                 log(f"recettes (essai) : {len(props)} idée(s) sur {recues}, {round(c.dep.eur(usd), 3)} €")

@@ -1,3 +1,9 @@
+# 0.25.0
+- Recettes simples (demande du 22/12/2026) :
+  - 6 ingrédients au plus (hors sel, poivre, huile, beurre), 4 étapes au plus, 15 min occupé au plus quand le réglage est sur « 20 min », semaine et week-end ; contrôlé en code, une idée qui dépasse est écartée.
+  - Les idées partent de « bases_du_foyer » : ce que la maison achète le plus sur 4 mois (rythme de `todo.courses_ub`, à jour chaque samedi). Une seule idée par base, 2 au plus hors de ces bases. Les achats récents ne limitent plus rien.
+  - Les classiques sont permis ; plus de « 3 origines de cuisine », de sauce ni de technique demandées ; au plus le nombre de découvertes réglé.
+
 # 0.24.2
 - Rappel dicté : le titre n'est plus coupé à 120 caractères au milieu d'un mot ; il est gardé en entier (240 au plus, au dernier mot entier).
 
