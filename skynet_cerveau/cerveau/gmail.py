@@ -135,6 +135,32 @@ def pieces_jointes(msg):
     return out
 
 
+def piece_utile(nom, taille=None):
+    """0.27.0 : une vraie pièce jointe, pas le logo d'une signature."""
+    n = (nom or "").lower().strip()
+    if n.endswith((".pdf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods")):
+        return True
+    if n.endswith((".jpg", ".jpeg", ".png", ".heic")):
+        return not re.match(r"(image|logo|outlook|img-)?[-_ ]?\d{0,3}\.|.*logo|.*signature|.*bandeau", n) and (taille is None or taille > 40_000)
+    return False
+
+
+def sans_citation(t):
+    """0.27.0 : le texte d'un mail sans le mail cité dessous."""
+    out = []
+    t = re.split(r"\n\s*(?:le|on) [^\n]{6,120}\n?[^\n]{0,120}(?:a écrit|wrote)\s*:", t or "", maxsplit=1, flags=re.I)[0]
+    for l in t.split("\n"):
+        s = l.strip()
+        if re.match(r"(le .{6,120} a écrit\s*:?$|on .{6,120} wrote:?$|-{3,} ?(message|forwarded|original))", s, re.I) and "forwarded" not in s.lower():
+            break
+        if out and re.match(r"de\s*:\s*.+", s, re.I) and len(" ".join(out)) > 20:
+            break
+        if s.startswith(">") or (re.match(r"le (lun|mar|mer|jeu|ven|sam|dim)", s, re.I) and "@" in s):
+            continue
+        out.append(l)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
 class Gmail:
     def __init__(self, adresse, mot_de_passe, nom=""):
         self.dernier_msgid = None
@@ -411,6 +437,115 @@ class Gmail:
                             "a": str(c.get("To", ""))[:300], "cc": str(c.get("Cc", ""))[:300],
                             "objet": str(c.get("Subject", ""))[:160], "texte": texte_de(c, 1500),
                             "pieces": pieces_jointes(c)[:6]})
+            return out
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+
+    def affaire(self, requetes, fils=(), connus=(), n=60, corps=14, taille_max=20_000_000):
+        """0.27.0 : tous les mails d'une affaire (reçus et envoyés), par ses recherches et ses conversations. Lecture seule
+        (BODY.PEEK). Le texte et les pièces jointes ne sont relus que pour les mails nouveaux (pas dans « connus »).
+        [{gm, fil, date (datetime ou None), de, adr, moi, a, objet, texte, noms, pieces}], du plus ancien au plus récent."""
+        m = self._imap()
+        try:
+            m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
+            uids, fils = set(), {str(x) for x in fils or [] if str(x).isdigit()}
+            for q in list(requetes or [])[:4]:
+                q = str(q or "").strip()[:200]
+                if not q:
+                    continue
+                m.literal = f"({q}) newer_than:730d -in:spam -in:trash".encode("utf-8")
+                typ, data = m.uid("SEARCH", "CHARSET", "UTF-8", "X-GM-RAW")
+                uids |= {int(x) for x in (data[0].split() if typ == "OK" and data and data[0] else [])[-int(n):]}
+            if uids:
+                typ, rep = m.uid("FETCH", ",".join(str(u) for u in sorted(uids)[-int(n):]), "(X-GM-THRID)")
+                for x in rep or []:
+                    mt = re.search(rb"X-GM-THRID (\d+)", x[0] if isinstance(x, tuple) else x if isinstance(x, bytes) else b"")
+                    if mt:
+                        fils.add(mt.group(1).decode())
+            for f in sorted(fils)[-25:]:  # la conversation entière : ses réponses à lui y sont
+                typ, data = m.uid("SEARCH", "X-GM-THRID", f)
+                uids |= {int(x) for x in (data[0].split() if typ == "OK" and data and data[0] else [])}
+            moi, out = self.adresse.lower(), []
+            for u in sorted(uids)[-int(n):]:
+                typ, rep = m.uid("FETCH", str(u), "(X-GM-MSGID X-GM-THRID X-GM-LABELS RFC822.SIZE BODYSTRUCTURE "
+                                                  "BODY.PEEK[HEADER.FIELDS (FROM TO DATE SUBJECT MESSAGE-ID)])")
+                meta, tete = b"", b""
+                for x in rep or []:
+                    if isinstance(x, tuple):
+                        meta += x[0] + b" "
+                        if b"HEADER.FIELDS" in x[0]:
+                            tete = x[1]
+                        else:
+                            meta += x[1] + b" "
+                    elif isinstance(x, bytes):
+                        meta += x + b" "
+                gm, fil = re.search(rb"X-GM-MSGID (\d+)", meta), re.search(rb"X-GM-THRID (\d+)", meta)
+                if not gm or b"\\\\Draft" in meta or b"\\Draft" in meta:
+                    continue
+                h = email.message_from_bytes(tete, policy=email.policy.default)
+                exp = email.utils.parseaddr(str(h.get("From", "")))
+                try:
+                    quand = email.utils.parsedate_to_datetime(str(h.get("Date", "")))
+                except Exception:
+                    quand = None
+                sz = re.search(rb"RFC822.SIZE (\d+)", meta)
+                noms = []
+                for b in re.findall(rb'"(?:FILE)?NAME" "((?:[^"\\]|\\.)*)"', meta, re.I):
+                    t = b.decode("utf-8", "replace")
+                    try:
+                        t = str(email.header.make_header(email.header.decode_header(t))) if "=?" in t else t
+                    except Exception:
+                        pass
+                    if t and t not in noms:
+                        noms.append(t)
+                out.append({"uid": u, "gm": format(int(gm.group(1)), "x"), "fil": fil.group(1).decode() if fil else "", "date": quand,
+                            "de": (exp[0] or exp[1] or "").strip().strip("'\""), "adr": (exp[1] or "").lower(), "moi": (exp[1] or "").lower() == moi,
+                            "a": str(h.get("To", ""))[:200], "objet": re.sub(r"\s+", " ", str(h.get("Subject", ""))).strip()[:200],
+                            "mid": str(h.get("Message-ID", "")).strip().strip("<>")[:200], "taille": int(sz.group(1)) if sz else 0, "noms": noms, "texte": None, "pieces": []})
+            connus = set(connus or ())
+            neufs = [x for x in out if x["gm"] not in connus]
+            lire = {x["gm"] for x in neufs[-int(corps):]} | {x["gm"] for x in neufs if any(piece_utile(z) for z in x["noms"])}
+            for x in neufs:
+                if x["gm"] not in lire or x["taille"] > taille_max:
+                    continue
+                c = self._lire_uid(m, x["uid"])
+                if c is None:
+                    continue
+                x["texte"] = sans_citation(texte_de(c, 6000))
+                x["pieces"] = [p for p in pieces_jointes(c) if piece_utile(p[0], len(p[3]))][:6]
+            return out
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+
+    def derniers(self, affaires):
+        """0.27.0 : pour chaque affaire {id: (requetes, fils)}, l'identifiant de ses mails les plus récents (7 jours). Une connexion."""
+        m, out = self._imap(), {}
+        try:
+            m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
+            for aid, (requetes, fils) in affaires.items():
+                uids = set()
+                for q in list(requetes or [])[:4]:
+                    m.literal = f"({str(q)[:200]}) newer_than:7d -in:spam -in:trash -in:drafts".encode("utf-8")
+                    typ, data = m.uid("SEARCH", "CHARSET", "UTF-8", "X-GM-RAW")
+                    uids |= {int(x) for x in (data[0].split() if typ == "OK" and data and data[0] else [])}
+                for f in list(fils or [])[-12:]:
+                    typ, data = m.uid("SEARCH", "X-GM-THRID", str(f))
+                    uids |= {int(x) for x in (data[0].split() if typ == "OK" and data and data[0] else [])[-3:]}
+                gms = set()
+                if uids:
+                    typ, rep = m.uid("FETCH", ",".join(str(u) for u in sorted(uids)[-20:]), "(X-GM-MSGID X-GM-LABELS)")
+                    for x in rep or []:
+                        t = x[0] if isinstance(x, tuple) else x if isinstance(x, bytes) else b""
+                        mt = re.search(rb"X-GM-MSGID (\d+)", t)
+                        if mt and b"Draft" not in t:
+                            gms.add(format(int(mt.group(1)), "x"))
+                out[aid] = gms
             return out
         finally:
             try:

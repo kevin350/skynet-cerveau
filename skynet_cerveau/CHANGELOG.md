@@ -1,3 +1,10 @@
+# 0.27.0
+- Une page par affaire (demande du 22/12/2026) : ses mails reçus et envoyés, ses rappels, ses missions, ses documents, où on en est et la prochaine étape. Capteurs `sensor.skynet_cerveau_affaires` et `sensor.skynet_cerveau_affaires_detail`.
+- Relue seulement quand quelque chose bouge (mail reçu ou envoyé, rappel coché, mission prête, délai passé, mot de l'utilisateur) : le guet de Gmail toutes les 30 min est gratuit, une relecture par heure et par affaire au plus, 12 par jour.
+- Un rappel du même sujet n'est relié qu'après un oui, sauf s'il porte le même mail, la même mission ou le même numéro de dossier.
+- « Où en est … ? » et « mes affaires » : réponse gratuite, à l'écrit et à la voix. Le dimanche, une affaire proposée au plus.
+- Réglages facultatifs : `affaires_actif`, `affaires_max_jour`, `modele_affaires`, `effort_affaires`.
+
 # 0.26.2
 - Un lien périmé (mail, mission) sur un rappel est retiré au tri suivant.
 

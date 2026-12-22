@@ -3,6 +3,7 @@
 Une app Home Assistant qui prépare tes dossiers et conseille sur la maison (« il prépare, tu valides », 0.15.0). **Elle ne commande, n'envoie et ne paie jamais rien d'elle-même.**
 
 ## Ce qu'elle prépare (0.15.0)
+- **Une page par affaire** (0.27.0) : pour un sujet qui dure, elle réunit les mails reçus et envoyés, les rappels, les missions et les documents (copiés dans Médias › skynet › affaires), dit où on en est et la prochaine étape. Elle ne relit que quand quelque chose bouge. Rien n'est envoyé ni coché.
 - **Un dossier à l'arrivée d'un mail à traiter** : elle lit le mail entier et ses pièces jointes, les derniers échanges avec la même personne, tes rappels et ton carnet, cherche si besoin sur quelques sites officiels, range une copie des pièces dans Médias › skynet, puis écrit le dossier (contexte, étapes, conseils, ce qui est prêt). S'il n'y a rien de solide, elle se tait.
 - **Des recos de la maison** : tout de suite pour une pile très basse, un capteur muet, un buzzer coupé ou un mode invité qui finit ; un tour le soir (20h30) pour le reste. Une à trois recos, ou rien.
 - Tout est publié dans `sensor.skynet_cerveau_pret`. Chaque geste (envoyer, créer un rappel, ajouter aux courses, Vu, Plus tard) part d'un appui et passe par le guichet de la maison.
