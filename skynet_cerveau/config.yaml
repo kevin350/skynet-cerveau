@@ -1,5 +1,5 @@
 name: "Skynet cerveau"
-version: "0.22.1"
+version: "0.23.0"
 slug: "skynet_cerveau"
 description: "Prépare tes dossiers à l'arrivée d'un mail à traiter, tes missions et les idées de dîners du jeudi et conseille sur la maison. Ne commande, n'envoie et ne paie jamais rien de lui-même."
 url: "https://github.com/kevin350/skynet-cerveau"
@@ -20,13 +20,13 @@ options:
   propositions_actif: false
   dossiers_actif: true
   dossiers_max_jour: 8
-  modele_dossier: "claude-sonnet-5-5"
+  modele_dossier: "claude-sonnet-5-6"
   effort_dossier: "medium"
   dossier_recherche: true
   ranger_pieces: true
   tour_maison_actif: true
   heure_tour_maison: "20:30"
-  modele_tour_maison: "claude-sonnet-5-5"
+  modele_tour_maison: "claude-sonnet-5-6"
   effort_tour_maison: "low"
   eur_par_usd: 1.0
   heure_brief_lever: "06:30"
@@ -35,14 +35,14 @@ options:
   fond_debut: 6
   fond_fin: 23
   fond_heures: "7,12,17,21"
-  modele_fond: "claude-sonnet-5-5"
+  modele_fond: "claude-sonnet-5-6"
   effort_fond: "low"
-  modele_brief: "claude-sonnet-5-5"
+  modele_brief: "claude-sonnet-5-6"
   effort_brief: "high"
-  modele_relecture: "claude-sonnet-5-5"
+  modele_relecture: "claude-sonnet-5-6"
   effort_relecture: "low"
   evenements_actif: true
-  modele_evenement: "claude-sonnet-5-5"
+  modele_evenement: "claude-sonnet-5-6"
   effort_evenement: "low"
   evenements_delai: 5
   portier_actif: true
@@ -53,14 +53,14 @@ options:
   evenements_max_jour: 12
   rangement_actif: true
   heure_rangement: "03:00"
-  modele_rangement: "claude-sonnet-5-5"
+  modele_rangement: "claude-sonnet-5-6"
   effort_rangement: "low"
   bilan_actif: true
   bilan_jour: 6
-  modele_bilan: "claude-opus-5-5"
+  modele_bilan: "claude-opus-5-6"
   effort_bilan: "high"
   questions_actif: true
-  modele_questions: "claude-sonnet-5-5"
+  modele_questions: "claude-sonnet-5-6"
   effort_questions: "low"
   champ_question: "input_text.skynet_question"
   rappels_voix_actif: true
@@ -78,9 +78,9 @@ options:
   courses_actif: true
   jour_courses: 3
   heure_courses: "16:30"
-  modele_courses: "claude-sonnet-5-5"
+  modele_courses: "claude-sonnet-5-6"
   effort_courses: "medium"
-  modele_pourquoi: "claude-sonnet-5-5"
+  modele_pourquoi: "claude-sonnet-5-6"
   effort_pourquoi: "low"
   liste_bring: "todo.maison"
   liste_journal_courses: "todo.journal_courses_maison"
@@ -96,11 +96,11 @@ options:
   envois_actif: true
   liste_envois: "todo.skynet_envois"
   envois_max_jour: 20
-  modele_brouillons: "claude-sonnet-5-5"
+  modele_brouillons: "claude-sonnet-5-6"
   effort_brouillons: "low"
   missions_actif: true
   missions_max_jour: 10
-  modele_mission: "claude-sonnet-5-5"
+  modele_mission: "claude-sonnet-5-6"
   effort_mission: "medium"
   mission_recherches: 3
   missions_mails: true
@@ -112,6 +112,7 @@ schema:
   plafond_jour: "float(0.5,100)?"
   plafond_euros: "float(0.2,100)?"
   propositions_actif: "bool?"
+  modeles_5_6: "bool?"
   briefs_actif: "bool?"
   dossiers_actif: "bool?"
   dossiers_max_jour: "int(0,50)?"

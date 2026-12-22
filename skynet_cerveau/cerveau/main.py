@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.22.1"
+VERSION = "0.23.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -62,6 +62,21 @@ PRIX = {
     "claude-sonnet-5-6": (2.0, 10.0),
 }
 PRIX_DEFAUT = (4.0, 20.0)
+# 0.23.0 : une lecture en cache coûte 5 % du prix d'entrée sur Sonnet et Opus 5.5 / 5.6, 10 % sinon.
+CACHE_LU = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-opus-5-6": 0.05, "claude-sonnet-5-6": 0.05}
+# 0.23.0 : au-delà de cette taille d'envoi (cache compris), tout l'appel est facturé plus cher.
+PRIX_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}
+
+# 0.23.0 : les réglages enregistrés dans l'app gardent le modèle choisi à l'installation ; ils suivent
+# ici le modèle qui le remplace, au même prix. « modeles_5_6 » décoché : les réglages sont pris tels quels.
+MODELES_REMPLACES = {"claude-sonnet-5-5": "claude-sonnet-5-6", "claude-opus-5-5": "claude-opus-5-6"}
+
+
+def prix(modele, jetons):
+    e, s = PRIX.get(modele, PRIX_DEFAUT)
+    if modele in PRIX_LONG and jetons > PRIX_LONG[modele][0]:
+        e, s = PRIX_LONG[modele][1:]
+    return e, s
 
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
@@ -106,6 +121,10 @@ def options():
     o = lire_json("options.json", {})
     o.setdefault("plafond_jour", 10)
     o.setdefault("eur_par_usd", 1.0)
+    if o.get("modeles_5_6", True):
+        for k, v in o.items():
+            if k.startswith("modele_") and v in MODELES_REMPLACES:
+                o[k] = MODELES_REMPLACES[v]
     return o
 
 
@@ -197,17 +216,17 @@ class Depense:
 
     @staticmethod
     def cout(modele, usage):
-        e, s = PRIX.get(modele, PRIX_DEFAUT)
         entree = usage.get("input_tokens", 0) or 0
         lu_cache = usage.get("cache_read_input_tokens", 0) or 0
         ecrit_cache = usage.get("cache_creation_input_tokens", 0) or 0
         sortie = usage.get("output_tokens", 0) or 0
+        e, s = prix(modele, entree + lu_cache + ecrit_cache)
         recherches = (usage.get("server_tool_use") or {}).get("web_search_requests", 0) or 0
-        return (entree * e + lu_cache * e * 0.1 + ecrit_cache * e * 1.25 + sortie * s) / 1e6 + recherches * 0.01
+        return (entree * e + lu_cache * e * CACHE_LU.get(modele, 0.1) + ecrit_cache * e * 1.25 + sortie * s) / 1e6 + recherches * 0.01
 
     @staticmethod
     def pire_cas(modele, caracteres, max_sortie):
-        e, s = PRIX.get(modele, PRIX_DEFAUT)
+        e, s = prix(modele, caracteres / 3)
         return ((caracteres / 3) * e * 1.25 + max_sortie * s) / 1e6
 
     _verrou = threading.RLock()
@@ -266,6 +285,37 @@ def _json_du_texte(texte):
     return json.loads(t[a:b + 1])
 
 
+ATTENTES = (4, 15)  # secondes avant le 2e puis le 3e essai
+
+
+def _envoyer(corps, cle):
+    """0.23.0 : un appel à l'API ; nouvel essai seulement quand l'appel n'a pas été traité (surcharge,
+    limite de débit, panne du serveur, connexion impossible). Jamais après un délai dépassé : il a pu être facturé."""
+    for essai in range(len(ATTENTES) + 1):
+        req = urllib.request.Request(API_URL, data=json.dumps(corps).encode(), method="POST")
+        req.add_header("x-api-key", cle)
+        req.add_header("anthropic-version", "2023-06-01")
+        req.add_header("content-type", "application/json")
+        attente = ATTENTES[essai] if essai < len(ATTENTES) else None
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")[:400]
+            if attente is None or e.code not in (429, 500, 502, 503, 529):
+                raise RuntimeError(f"API Claude {e.code} : {detail}") from None
+            try:
+                attente = max(attente, min(60, float(e.headers.get("retry-after") or 0)))
+            except ValueError:
+                pass
+            log(f"API Claude {e.code}, nouvel essai dans {attente:.0f} s")
+        except urllib.error.URLError as e:
+            if attente is None or not isinstance(e.reason, (socket.gaierror, ConnectionRefusedError)):
+                raise
+            log(f"API Claude injoignable ({e.reason}), nouvel essai dans {attente:.0f} s")
+        time.sleep(attente)
+
+
 def appeler_claude(opts, dep, auj, tache, modele, effort, systeme, contenu, schema, max_sortie,
                    outils=None, jetons_en_plus=0):
     """contenu : un texte, ou une liste de blocs (texte, document PDF, image) depuis la 0.15.0.
@@ -297,18 +347,9 @@ def appeler_claude(opts, dep, auj, tache, modele, effort, systeme, contenu, sche
         corps.setdefault("output_config", {})["effort"] = effort
     if outils:
         corps["tools"] = outils
-    textes, cites, usd = [], [], 0.0
+    textes, cites, usd, suite = [], [], 0.0, []
     for _tour in range(4):
-        req = urllib.request.Request(API_URL, data=json.dumps(corps).encode(), method="POST")
-        req.add_header("x-api-key", cle)
-        req.add_header("anthropic-version", "2023-06-01")
-        req.add_header("content-type", "application/json")
-        try:
-            with urllib.request.urlopen(req, timeout=600) as r:
-                rep = json.loads(r.read().decode())
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode()[:400]
-            raise RuntimeError(f"API Claude {e.code} : {detail}") from None
+        rep = _envoyer(corps, cle)
         u = dep.cout(modele, rep.get("usage", {}))
         usd += u
         dep.noter(auj, tache, modele, effort, u)
@@ -325,17 +366,23 @@ def appeler_claude(opts, dep, auj, tache, modele, effort, systeme, contenu, sche
                     if x.get("url"):
                         cites.append({"url": x["url"], "titre": x.get("title", ""), "vu": True})
         if rep.get("stop_reason") == "pause_turn":
-            corps["messages"] = corps["messages"][:1] + [{"role": "assistant", "content": rep.get("content", [])}]
+            suite = suite + rep.get("content", [])  # 0.23.0 : tout ce qui précède, pas seulement le dernier morceau
+            corps["messages"] = corps["messages"][:1] + [{"role": "assistant", "content": suite}]
             continue
         break
     if rep.get("stop_reason") == "max_tokens":
         raise RuntimeError(f"{tache} : réponse coupée (max_tokens)")
+    if rep.get("stop_reason") in ("refusal", "schema_enforcement_failed", "model_context_window_exceeded"):
+        raise RuntimeError(f"{tache} : pas de réponse utilisable ({rep['stop_reason']})")
     if outils or not schema:
         obj = _json_du_texte("".join(derniers) or "".join(textes))
         if isinstance(obj, dict):
             obj["_pages"] = cites
         return obj, usd
-    return json.loads("".join(textes)), usd
+    try:
+        return json.loads("".join(textes)), usd
+    except ValueError:  # un mot avant la réponse : l'objet est dans le dernier bloc de texte
+        return json.loads(next((t for t in reversed(textes) if t.strip()), "")), usd
 
 
 # ---------------------------------------------------------------- schémas de sortie
@@ -847,6 +894,46 @@ def rassembler(ha, opts, tz):
     faits["en_attente"] = [{"sujet": a["p"].get("sujet"), "titre": a["p"].get("titre"),
                             "a_partir_de": a.get("a_partir_de")} for a in lire_json("attente.json", [])]
     return faits
+
+
+def _ligne_mail(f):
+    """Un mail déjà traité, en une ligne."""
+    return " | ".join(x for x in (
+        f.get("recu"), f.get("de"), f.get("objet"), f.get("bref"),
+        f"limite {f['limite']}" if f.get("limite") else "",
+        f"rappel conseillé {f['rappel_conseille_le']}" if f.get("rappel_conseille_le") else "",
+        f"porté par le rappel {f['lie']}" if f.get("lie") else "",
+        f"fait : {f['ce_qu_il_en_a_fait']}" if f.get("ce_qu_il_en_a_fait") else "") if x)
+
+
+def faits_question(faits):
+    """0.23.0 : ce qu'il faut pour répondre à une question, sans l'historique des propositions ni les
+    identifiants qu'aucune action ne vise. Les actions visent un rappel ouvert ou un mail à traiter : ceux-là
+    gardent le leur. Le contrôle de la réponse se fait toujours sur les données entières."""
+    f = {k: v for k, v in faits.items()
+         if k not in ("suivi", "ignores", "deja_propose", "en_attente") and v not in (None, [], {}, "")}
+    for k in ("mails_traites_recents", "mails_plus_anciens"):
+        if k in f:
+            f[k] = [_ligne_mail(x) for x in f[k]]
+    if "rappels_ouverts" in f:
+        f["rappels_ouverts"] = [{k: v for k, v in r.items() if v not in (None, "")} for r in f["rappels_ouverts"]]
+    if "rappels_coches_recents" in f:
+        f["rappels_coches_recents"] = [f"{r.get('titre')} | pour {r.get('pour')} | coché {r.get('coche_le')}"
+                                       for r in f["rappels_coches_recents"]]
+    if "carnet" in f:
+        f["carnet"] = [(c.get("note") or "") + (f" ({c['detail']})" if c.get("detail") not in (None, "", "Ce que je sais") else "")
+                       for c in f["carnet"] if not (c.get("note") or "").startswith("Ne plus proposer")]
+    return f
+
+
+# Règles des consignes générales qui servent à répondre ; les autres ne parlent que des propositions.
+REGLES_QUESTION = (2, 3, 4, 5, 6, 7, 8, 13, 17, 18)
+
+
+def consignes_question(texte):
+    tete, _, reste = texte.partition("\n\n")
+    regles = [l for l in reste.split("\n") if (m := re.match(r"(\d+)\. ", l)) and int(m.group(1)) in REGLES_QUESTION]
+    return tete + "\n\nRègles, toutes obligatoires :\n" + "\n".join(regles)
 
 
 def empreinte_fond(faits, n):
@@ -1924,7 +2011,7 @@ class Courses:
         c = self.c
         n = maintenant(c.tz)
         auj = n.date().isoformat()
-        modele = self.o("modele_courses", "claude-sonnet-5-5")
+        modele = self.o("modele_courses", "claude-sonnet-5-6")
         effort = self.o("effort_courses", "medium")
         e = self.etat()
         try:
@@ -1941,7 +2028,7 @@ class Courses:
             prenom = (c.opts.get("prenom") or "l'utilisateur").strip()
             r, usd = appeler_claude(c.opts, c.dep, auj, "courses", modele, effort,
                                     CONSIGNES_COURSES.replace("{prenom}", prenom),
-                                    CONSIGNE_JEUDI + json.dumps(f, ensure_ascii=False), SCHEMA_COURSES, 3000)
+                                    CONSIGNE_JEUDI + json.dumps(f, ensure_ascii=False), SCHEMA_COURSES, 10000)
             props, ecartes = self.controler(r, f)
             self.noter_propositions(props, n)
             e["propositions"] = {"le": n.isoformat(timespec="minutes"), "drive": props["drive"],
@@ -2020,7 +2107,7 @@ class Courses:
         c = self.c
         n = maintenant(c.tz)
         auj = n.date().isoformat()
-        modele = self.o("modele_pourquoi", "claude-sonnet-5-5")
+        modele = self.o("modele_pourquoi", "claude-sonnet-5-6")
         effort = self.o("effort_pourquoi", "low")
         e = self.etat()
         # la commande est passée : les propositions Drive de la semaine se taisent
@@ -2041,7 +2128,7 @@ class Courses:
             prenom = (c.opts.get("prenom") or "l'utilisateur").strip()
             r, usd = appeler_claude(c.opts, c.dep, auj, "courses_pourquoi", modele, effort,
                                     CONSIGNES_COURSES.replace("{prenom}", prenom),
-                                    CONSIGNE_POURQUOI + json.dumps(donnees, ensure_ascii=False), SCHEMA_POURQUOI, 2000)
+                                    CONSIGNE_POURQUOI + json.dumps(donnees, ensure_ascii=False), SCHEMA_POURQUOI, 8000)
             # en code : chaque produit doit se retrouver dans la commande
             source = _mot_n(" ".join(p["nom"] for p in k["produits"]) or k["texte"])
             lignes = []
@@ -2549,7 +2636,7 @@ class Pret:
         n = maintenant(c.tz)
         auj = n.date().isoformat()
         ligne = it.get("uid")
-        modele = self.o("modele_dossier", "claude-sonnet-5-5")
+        modele = self.o("modele_dossier", "claude-sonnet-5-6")
         effort = self.o("effort_dossier", "medium")
         essais = (self.d["dossiers"].get(ligne) or {}).get("essais", 0) + 1
         rec = {"id": ligne, "essais": essais, "uid": str(f.get("uid") or ""), "de": f.get("de") or "", "objet": it.get("summary") or "",
@@ -2924,7 +3011,7 @@ class Pret:
         c = self.c
         n = maintenant(c.tz)
         auj = n.date().isoformat()
-        modele = self.o("modele_tour_maison", "claude-sonnet-5-5")
+        modele = self.o("modele_tour_maison", "claude-sonnet-5-6")
         effort = self.o("effort_tour_maison", "low")
         S = self._etats()
         if not S:
@@ -2976,7 +3063,7 @@ class Pret:
         try:
             r, usd = appeler_claude(c.opts, c.dep, auj, "tour_maison", modele, effort,
                                     CONSIGNE_RECOS.replace("{prenom}", prenom),
-                                    "Données :\n" + json.dumps(donnees, ensure_ascii=False), SCHEMA_RECOS, 4000)
+                                    "Données :\n" + json.dumps(donnees, ensure_ascii=False), SCHEMA_RECOS, 8000)
         except PlafondAtteint:
             log("tour maison : plafond atteint")
             return
@@ -3316,7 +3403,7 @@ class Missions:
             r, _ = appeler_claude(c.opts, c.dep, n.date().isoformat(), "mission_ligne", self.o("modele_portier", "claude-haiku-5-5"), "",
                                   CONSIGNE_MISSION_LIGNE.replace("{prenom}", prenom),
                                   json.dumps({"ligne": ligne, "mission": titre, "maintenant": n.strftime("%Y-%m-%d %H:%M") + f" ({JOURS[n.weekday()]})",
-                                              "calendrier": calendrier(c.tz, 75)}, ensure_ascii=False), S_MISSION_LIGNE, 600)
+                                              "calendrier": calendrier(c.tz, 75)}, ensure_ascii=False), S_MISSION_LIGNE, 3000)
             veut = r.get("veut")
             if veut == "date":
                 q = lire_quand(str(r.get("jour") or "")[:10] + "T08:00", c.tz, n)
@@ -3453,7 +3540,7 @@ class Missions:
             r, _ = appeler_claude(c.opts, c.dep, n.date().isoformat(), "mission_mails",
                                   self.o("modele_portier", "claude-haiku-5-5"), "",
                                   CONSIGNE_MISSION_MAILS.replace("{prenom}", prenom), json.dumps(q, ensure_ascii=False),
-                                  S_MISSION_MAILS, 400)
+                                  S_MISSION_MAILS, 3000)
         except PlafondAtteint:
             raise
         except Exception as ex:
@@ -3490,7 +3577,7 @@ class Missions:
             m = dict(m)
         n = maintenant(c.tz)
         auj = n.date().isoformat()
-        modele = self.o("modele_mission", "claude-sonnet-5-5")
+        modele = self.o("modele_mission", "claude-sonnet-5-6")
         effort = self.o("effort_mission", "medium")
         donnees = self._donnees(m, n)
         prenom = (c.opts.get("prenom") or "l'utilisateur").strip()
@@ -4599,25 +4686,25 @@ class Cerveau:
         m = lambda cle, d: o.get(cle) or d
         pa = self.propositions_actives()
         return [
-            {"tache": "dossier", "libelle": "Dossier préparé à l'arrivée d'un mail à traiter", "modele": m("modele_dossier", "claude-sonnet-5-5"), "effort": m("effort_dossier", "medium"), "actif": self.pret.actif() and self.gmail.pret()},
-            {"tache": "tour_maison", "libelle": "Tour de la maison du soir (" + m("heure_tour_maison", "20:30") + ")", "modele": m("modele_tour_maison", "claude-sonnet-5-5"), "effort": m("effort_tour_maison", "low"), "actif": self.pret.actif() and bool(o.get("tour_maison_actif", True))},
-            {"tache": "fond", "libelle": ("Passage de fond (" + ", ".join(f"{x} h" for x in heures_fond(o)) + ")") if heures_fond(o) else "Passage de chaque heure", "modele": m("modele_fond", "claude-sonnet-5-5"), "effort": m("effort_fond", "low"), "actif": pa and bool(o.get("fond_actif", True))},
-            {"tache": "evenement", "libelle": "Réagir à un événement", "modele": m("modele_evenement", "claude-sonnet-5-5"), "effort": m("effort_evenement", "low"), "actif": pa and bool(o.get("evenements_actif", True))},
-            {"tache": "brief", "libelle": "Briefs du lever et du soir, dossiers", "modele": m("modele_brief", "claude-sonnet-5-5"), "effort": m("effort_brief", "high"), "actif": self.briefs_actifs()},
+            {"tache": "dossier", "libelle": "Dossier préparé à l'arrivée d'un mail à traiter", "modele": m("modele_dossier", "claude-sonnet-5-6"), "effort": m("effort_dossier", "medium"), "actif": self.pret.actif() and self.gmail.pret()},
+            {"tache": "tour_maison", "libelle": "Tour de la maison du soir (" + m("heure_tour_maison", "20:30") + ")", "modele": m("modele_tour_maison", "claude-sonnet-5-6"), "effort": m("effort_tour_maison", "low"), "actif": self.pret.actif() and bool(o.get("tour_maison_actif", True))},
+            {"tache": "fond", "libelle": ("Passage de fond (" + ", ".join(f"{x} h" for x in heures_fond(o)) + ")") if heures_fond(o) else "Passage de chaque heure", "modele": m("modele_fond", "claude-sonnet-5-6"), "effort": m("effort_fond", "low"), "actif": pa and bool(o.get("fond_actif", True))},
+            {"tache": "evenement", "libelle": "Réagir à un événement", "modele": m("modele_evenement", "claude-sonnet-5-6"), "effort": m("effort_evenement", "low"), "actif": pa and bool(o.get("evenements_actif", True))},
+            {"tache": "brief", "libelle": "Briefs du lever et du soir, dossiers", "modele": m("modele_brief", "claude-sonnet-5-6"), "effort": m("effort_brief", "high"), "actif": self.briefs_actifs()},
             {"tache": "portier", "libelle": "Portier : y a-t-il de quoi réfléchir ? (avant l'heure et les événements)", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": pa and bool(o.get("portier_actif", True))},
-            {"tache": "relecture", "libelle": "Relecture avant affichage", "modele": m("modele_relecture", "claude-sonnet-5-5"), "effort": m("effort_relecture", "low"), "actif": True},
+            {"tache": "relecture", "libelle": "Relecture avant affichage", "modele": m("modele_relecture", "claude-sonnet-5-6"), "effort": m("effort_relecture", "low"), "actif": pa or self.briefs_actifs()},
             {"tache": "mails", "libelle": "Lire les mails (fiches)", "modele": "tri actuel de HA", "effort": "", "actif": False},
-            {"tache": "brouillons", "libelle": "Réponses proposées à un mail", "modele": m("modele_brouillons", "claude-sonnet-5-5"), "effort": m("effort_brouillons", "low"), "actif": bool(o.get("envois_actif", True)) and self.gmail.pret()},
-            {"tache": "mission", "libelle": "Missions préparées (Demander, à la voix)", "modele": m("modele_mission", "claude-sonnet-5-5"), "effort": m("effort_mission", "medium"), "actif": self.missions.actif()},
+            {"tache": "brouillons", "libelle": "Réponses proposées à un mail", "modele": m("modele_brouillons", "claude-sonnet-5-6"), "effort": m("effort_brouillons", "low"), "actif": bool(o.get("envois_actif", True)) and self.gmail.pret()},
+            {"tache": "mission", "libelle": "Missions préparées (Demander, à la voix)", "modele": m("modele_mission", "claude-sonnet-5-6"), "effort": m("effort_mission", "medium"), "actif": self.missions.actif()},
             {"tache": "mission_ligne", "libelle": "Missions : comprendre la ligne que tu y écris", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": self.missions.actif()},
             {"tache": "mission_mails", "libelle": "Missions : faut-il lire tes mails ? (lecture seule)", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": self.missions.actif() and bool(o.get("missions_mails", True)) and self.gmail.pret()},
             {"tache": "recettes", "libelle": "Idées de dîners du jeudi (mode recettes)", "modele": m("modele_recettes", MODELE_RECETTES), "effort": m("effort_recettes", m("effort_mission", "medium")), "actif": self.recettes.actif()},
-            {"tache": "questions", "libelle": "Tes questions", "modele": m("modele_questions", "claude-sonnet-5-5"), "effort": m("effort_questions", "low"), "actif": bool(o.get("questions_actif", True))},
+            {"tache": "questions", "libelle": "Tes questions", "modele": m("modele_questions", "claude-sonnet-5-6"), "effort": m("effort_questions", "low"), "actif": bool(o.get("questions_actif", True))},
             {"tache": "rappels_voix", "libelle": "Rappels dictés à la voix", "modele": m("modele_rappels_voix", "claude-haiku-5-5"), "effort": "", "actif": bool(o.get("rappels_voix_actif", True))},
-            {"tache": "courses", "libelle": "Courses : propositions du jeudi", "modele": m("modele_courses", "claude-sonnet-5-5"), "effort": m("effort_courses", "medium"), "actif": self.courses.actif()},
-            {"tache": "courses_pourquoi", "libelle": "Courses : pourquoi ? après la commande", "modele": m("modele_pourquoi", "claude-sonnet-5-5"), "effort": m("effort_pourquoi", "low"), "actif": self.courses.actif()},
-            {"tache": "rangement", "libelle": "Rangement du carnet (nuit)", "modele": m("modele_rangement", "claude-sonnet-5-5"), "effort": m("effort_rangement", "low"), "actif": bool(o.get("rangement_actif", True))},
-            {"tache": "bilan", "libelle": "Bilan de la semaine", "modele": m("modele_bilan", "claude-opus-5-5"), "effort": m("effort_bilan", "high"), "actif": bool(o.get("bilan_actif", True))},
+            {"tache": "courses", "libelle": "Courses : propositions du jeudi", "modele": m("modele_courses", "claude-sonnet-5-6"), "effort": m("effort_courses", "medium"), "actif": self.courses.actif()},
+            {"tache": "courses_pourquoi", "libelle": "Courses : pourquoi ? après la commande", "modele": m("modele_pourquoi", "claude-sonnet-5-6"), "effort": m("effort_pourquoi", "low"), "actif": self.courses.actif()},
+            {"tache": "rangement", "libelle": "Rangement du carnet (nuit)", "modele": m("modele_rangement", "claude-sonnet-5-6"), "effort": m("effort_rangement", "low"), "actif": bool(o.get("rangement_actif", True))},
+            {"tache": "bilan", "libelle": "Bilan de la semaine", "modele": m("modele_bilan", "claude-opus-5-6"), "effort": m("effort_bilan", "high"), "actif": bool(o.get("bilan_actif", True))},
         ]
 
     def suivi_publie(self):
@@ -4697,11 +4784,11 @@ class Cerveau:
         Renvoie (gardées, plus_tard [(prop, a_partir_de)], rejetées)."""
         if not props:
             return [], [], []
-        modele = self.opts.get("modele_relecture", "claude-sonnet-5-5")
+        modele = self.opts.get("modele_relecture", "claude-sonnet-5-6")
         effort = self.opts.get("effort_relecture", "low")
         contenu = json.dumps({"donnees": faits, "propositions": props}, ensure_ascii=False)
         r, _ = appeler_claude(self.opts, self.dep, auj, "relecture", modele, effort,
-                              CONSIGNES_RELECTURE, contenu, SCHEMA_RELECTURE, 4000)
+                              CONSIGNES_RELECTURE, contenu, SCHEMA_RELECTURE, 8000)
         gardees, tard, rejetees = [], [], []
         verdicts = {v["index"]: v for v in r.get("verdicts", [])}
         for i, p in enumerate(props):
@@ -4930,13 +5017,13 @@ class Cerveau:
                 for m in neufs[:8]) if neufs else "aucun mail à traiter.") + "\n\n"
             if tache in ("fond", "evenement"):
                 if tache == "fond":
-                    modele = self.opts.get("modele_fond", "claude-sonnet-5-5")
+                    modele = self.opts.get("modele_fond", "claude-sonnet-5-6")
                     effort = self.opts.get("effort_fond", "low")
                     consigne = ("Passage de fond. Y a-t-il UNE chose (trois au plus) à proposer, maintenant "
                                 "ou à garder pour son heure (a_partir_de) ? Sinon renvoie une liste vide."
                                 "\n\nDonnées :\n" + contenu)
                 else:
-                    modele = self.opts.get("modele_evenement", "claude-sonnet-5-5")
+                    modele = self.opts.get("modele_evenement", "claude-sonnet-5-6")
                     effort = self.opts.get("effort_evenement", "low")
                     quoi = "\n".join(f"- {e['le'][11:16]} : {e['quoi']}" for e in (evenements or []))
                     consigne = ("Événements qui viennent d'arriver :\n" + quoi + "\n\nEst-ce que l'un d'eux, croisé "
@@ -4978,7 +5065,7 @@ class Cerveau:
                     if motif:
                         consigne += "\n\nLe portier a repéré : " + motif
                     r, usd = appeler_claude(self.opts, self.dep, auj, tache, modele, effort,
-                                            self.consignes(), consigne, SCHEMA_FOND, 8000)
+                                            self.consignes(), consigne, SCHEMA_FOND, 12000)
                 if emp:  # noté seulement une fois le passage réussi
                     self.fait["empreinte_fond"] = emp
                     ecrire_json("fait.json", self.fait)
@@ -4989,7 +5076,7 @@ class Cerveau:
                 anciennes = [p for p in self.etat["propositions"] if p.get("le", "")[:10] == auj]
                 self.etat["propositions"] = (props + anciennes)[:3]
             else:
-                modele = self.opts.get("modele_brief", "claude-sonnet-5-5")
+                modele = self.opts.get("modele_brief", "claude-sonnet-5-6")
                 effort = self.opts.get("effort_brief", "high")
                 moment = "du lever" if tache == "brief_lever" else "du soir"
                 faits["dossiers_actuels"] = self.etat.get("dossiers", [])
@@ -5148,7 +5235,7 @@ class Cerveau:
                        + "\nCalendrier : " + json.dumps(calendrier(self.tz), ensure_ascii=False)
                        + "\n\nPhrase dictée : " + texte)
             r, usd = appeler_claude(self.opts, self.dep, auj, "rappels_voix", modele, "",
-                                    CONSIGNE_RAPPEL_VOIX, contenu, SCHEMA_RAPPEL_VOIX, 2000)
+                                    CONSIGNE_RAPPEL_VOIX, contenu, SCHEMA_RAPPEL_VOIX, 3000)
             rv["cout_eur"] = round(self.dep.eur(usd), 4)
             titre = (r.get("titre") or "").strip()[:120]
             if r.get("ok"):
@@ -5217,7 +5304,7 @@ class Cerveau:
 
     def question(self, qid, texte, n):
         auj = n.date().isoformat()
-        modele = self.opts.get("modele_questions", "claude-sonnet-5-5")
+        modele = self.opts.get("modele_questions", "claude-sonnet-5-6")
         effort = self.opts.get("effort_questions", "low")
         self.etat["question"] = {"id": qid, "texte": texte, "le": n.isoformat(timespec="seconds")}
         self.publier()
@@ -5297,10 +5384,14 @@ class Cerveau:
                 log(f"question {qid} : réponse toute faite")
                 raise _Simple()
             prenom = (self.opts.get("prenom") or "l'utilisateur").strip()
+            legers = faits_question(faits)
+            donnees = json.dumps(legers, ensure_ascii=False, separators=(",", ":"))
+            log(f"question {qid} : {len(json.dumps(faits, ensure_ascii=False))} caractères lus, {len(donnees)} envoyés ("
+                + ", ".join(f"{k} {t}" for t, k in sorted(((len(json.dumps(v, ensure_ascii=False)), k) for k, v in legers.items()), reverse=True)[:6]) + ")")
             consigne = (CONSIGNE_QUESTION.replace("{prenom}", prenom) + "\n\nQuestion : " + texte
-                        + "\n\nDonnées :\n" + json.dumps(faits, ensure_ascii=False))
+                        + "\n\nDonnées (mails déjà traités : date | de | objet | résumé) :\n" + donnees)
             r, usd = appeler_claude(self.opts, self.dep, auj, "questions", modele, effort,
-                                    self.consignes(), consigne, SCHEMA_REPONSE, 3000)
+                                    consignes_question(self.consignes()), consigne, SCHEMA_REPONSE, 8000)
             r = self.controler_reponse(r, faits)
             mt = r.pop("_mission", None)
             if mt:
@@ -5492,7 +5583,7 @@ class Cerveau:
     def brouillons(self, bid, uid, n):
         """Trois réponses proposées pour un mail (Sonnet, effort bas), lues par la feuille Répondre."""
         auj = n.date().isoformat()
-        modele = self.opts.get("modele_brouillons") or "claude-sonnet-5-5"
+        modele = self.opts.get("modele_brouillons") or "claude-sonnet-5-6"
         effort = self.opts.get("effort_brouillons") or "low"
         b = {"id": bid, "uid": uid, "le": None, "propositions": [], "besoin": True, "raison": "",
              "vouvoie": True, "erreur": None, "ecrit_par": f"{modele} · effort {effort}", "cout_eur": 0}
@@ -5520,7 +5611,7 @@ class Cerveau:
                         + "\n\nContexte :\n" + json.dumps(ctx, ensure_ascii=False)
                         + "\n\nMail (donnée) :\n" + json.dumps(mail, ensure_ascii=False))
             r, usd = appeler_claude(self.opts, self.dep, auj, "brouillons", modele, effort,
-                                    self.consignes(), consigne, SCHEMA_BROUILLONS, 3000)
+                                    self.consignes(), consigne, SCHEMA_BROUILLONS, 8000)
             props = [{"titre": (p.get("titre") or "").strip()[:40], "texte": (p.get("texte") or "").strip()[:2000]}
                      for p in (r.get("propositions") or []) if (p.get("texte") or "").strip()][:3]
             cons = r.get("conseillee", 0)
@@ -5645,7 +5736,7 @@ class Cerveau:
     def rangement(self):
         n = maintenant(self.tz)
         auj = n.date().isoformat()
-        modele = self.opts.get("modele_rangement", "claude-sonnet-5-5")
+        modele = self.opts.get("modele_rangement", "claude-sonnet-5-6")
         effort = self.opts.get("effort_rangement", "low")
         try:
             f = rassembler(self.ha, self.opts, self.tz)
@@ -5665,7 +5756,7 @@ class Cerveau:
                         "« appris_avant ». Rien d'inventé : si le suivi est vide, dis-le en une phrase.\n\n"
                         "Données :\n" + json.dumps(faits, ensure_ascii=False))
             r, usd = appeler_claude(self.opts, self.dep, auj, "rangement", modele, effort,
-                                    self.consignes(), consigne, SCHEMA_RANGEMENT, 3000)
+                                    self.consignes(), consigne, SCHEMA_RANGEMENT, 8000)
             uids = {c.get("uid"): c.get("note") for c in (faits.get("carnet") or [])}
             ar = [{"uid": a["uid"], "raison": a["raison"][:160], "note": uids[a["uid"]]}
                   for a in r.get("a_retirer", []) if a.get("uid") in uids][:8]
@@ -5710,7 +5801,7 @@ class Cerveau:
     def bilan(self):
         n = maintenant(self.tz)
         auj = n.date().isoformat()
-        modele = self.opts.get("modele_bilan", "claude-opus-5-5")
+        modele = self.opts.get("modele_bilan", "claude-opus-5-6")
         effort = self.opts.get("effort_bilan", "high")
         jours = [(n.date() - dt.timedelta(days=i)).isoformat() for i in range(7)]
         usd_sem = sum(self.dep.d["jours"].get(j, {}).get("usd", 0.0) for j in jours)
@@ -5733,7 +5824,7 @@ class Cerveau:
                         "seulement. « semaine_qui_vient » : une ou deux phrases avec les jours exacts.\n\n"
                         "Données :\n" + json.dumps(faits, ensure_ascii=False))
             r, usd = appeler_claude(self.opts, self.dep, auj, "bilan", modele, effort,
-                                    self.consignes(), consigne, SCHEMA_BILAN, 8000)
+                                    self.consignes(), consigne, SCHEMA_BILAN, 16000)
             textes = [r.get("titre", "")] + r.get("points", []) + [r.get("semaine_qui_vient", "")]
             faux = jours_faux(" ".join(textes), self.tz)
             if faux:

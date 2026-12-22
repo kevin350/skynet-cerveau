@@ -1,3 +1,10 @@
+# 0.23.0
+- Modèles 5.6 partout où 5.5 servait (Sonnet et Opus, même prix) ; Haiku reste en 5.5. Un réglage enregistré en 5.5 suit tout seul ; `modeles_5_6` à faux prend les réglages tels quels.
+- Plafonds de sortie relevés : la réflexion, toujours active, y compte. Les deux petites tâches Haiku des missions passent de 400 et 600 à 3000.
+- Questions : l'historique des propositions, les consignes qui ne parlent que d'elles et les identifiants inutiles ne sont plus envoyés ; le journal dit la taille lue et envoyée, par source.
+- API : deux nouveaux essais en cas de surcharge ou de panne (429, 500, 502, 503, 529) ; reprise complète après plusieurs pauses de recherche ; refus et réponse hors format signalés clairement.
+- Dépense : lecture en cache à 5 % (Sonnet, Opus), Haiku au-delà de 100 000 jetons au bon prix.
+
 # 0.22.1
 - Après le premier essai réel (0,50 €) : 5 recherches au lieu de 8 ; un plat court rangé au week-end revient en semaine s'il y en a trop.
 
