@@ -1,3 +1,6 @@
+# 0.25.3
+- Le temps affiché n'est jamais plus court que celui de la recette écrite (« 10 min » pour des légumes qui cuisent 20 min).
+
 # 0.25.2
 - Un temps de page sans rapport avec la recette simplifiée (« 2 h » pour des wraps) est ignoré.
 

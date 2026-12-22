@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.25.2"
+VERSION = "0.25.3"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -4324,7 +4324,7 @@ def verifier_recette(p, limite, lire=lire_page_recette):
     if f:
         # 0.25.2 : la recette est souvent simplifiée ; un temps de page sans rapport (repos, version longue) est ignoré
         if 5 <= f.get("total", 0) <= (max(2 * p["total"], p["total"] + 30) if p["total"] else 600):
-            p["total"] = f["total"]
+            p["total"] = max(p["total"], f["total"])  # 0.25.3 : jamais moins que les étapes écrites
         if 5 <= f.get("prep", 0) <= p["total"]:
             p["occupe"] = max(p["occupe"], f["prep"])
         if f.get("note"):
