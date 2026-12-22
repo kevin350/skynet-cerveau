@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, pieces_jointes, texte_de
 
-VERSION = "0.26.1"
+VERSION = "0.26.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -4256,10 +4256,15 @@ class RappelsPrets:
             porte = rappel_note(x["note"])[1]
             if quoi == "mission" and y.get("mission") in ids:
                 self._lier(x["uid"], "mission", y["mission"], y.get("dit") or "Déjà prêt dans ta mission", n)
-            elif quoi == "mail" and porte:
+            elif quoi == "mail" and porte and not re.search(r"mail joint|ouvrir", _norm(y.get("dit") or "mail joint")):
                 self._lier(x["uid"], "mail", None, y.get("dit") or "Tout est dans le mail", n)
             elif quoi == "preparer":
                 prep.append((-int(y.get("utilite") or 0), k, x))
+            else:  # rien : un ancien lien (mail, mission, maximum atteint) ne reste pas
+                with self.verrou:
+                    if (self.d["liens"].get(x["uid"]) or {}).get("quoi") in ("mail", "mission", "max"):
+                        del self.d["liens"][x["uid"]]
+                        self.sauver()
         nb = 0
         for _u, _k, x in sorted(prep, key=lambda z: z[:2]):
             if self.preparer(x, n):
@@ -4345,7 +4350,7 @@ class RappelsPrets:
         liens, miss = {}, []
         with self.verrou, M.verrou:
             for u, l in self.d["liens"].items():
-                if l.get("parti_le"):
+                if l.get("parti_le") or (l.get("quoi") == "mail" and re.search(r"mail joint|ouvrir", _norm(l.get("dit")))):
                     continue
                 y = {"quoi": l.get("quoi"), "dit": l.get("dit") or "", "statut": "prete"}
                 if l.get("mid"):

@@ -1,3 +1,6 @@
+# 0.26.2
+- Un lien périmé (mail, mission) sur un rappel est retiré au tri suivant.
+
 # 0.26.1
 - Après le premier essai réel : un rappel qui porte un mail n'est signalé que si l'on sait dire ce que le mail apporte.
 
