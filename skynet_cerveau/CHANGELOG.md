@@ -1,3 +1,6 @@
+# 0.32.1
+- « Des choses à savoir ? » : un seul appel à Claude au lieu de deux, avec moins de données, donc une suite plus rapide.
+
 # 0.32.0
 - Réponses gratuites et immédiates à ce que la maison sait déjà : les idées de recettes de la semaine (`lignes` avec `recette` et `gardee`), les missions, les rappels préparés. « Demain on fait quoi ? » et ses variantes sont reconnues, même précédées de « super », « et », « du coup ».
 - « Des choses à savoir ? » : la maison donne tout de suite ce qu'elle sait, Claude complète dessous. Si Claude ne répond pas, les lignes de la maison restent.
