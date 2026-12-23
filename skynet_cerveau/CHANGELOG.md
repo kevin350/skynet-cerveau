@@ -1,3 +1,7 @@
+# 0.31.0
+- Claude en panne, surchargé, crédit vide ou clé refusée : la demande est gardée et reprise toute seule toutes les 5 minutes, 48 h au plus (avant : « Réessaie dans un moment » et elle était perdue).
+- `sensor.skynet_cerveau_fil` dit si Claude répond (`claude` : `ok`, `depuis`, `raison`), pour le fil de Skynet.
+
 # 0.30.0
 - Demander devient un fil : les demandes de 7 jours et leurs réponses sont publiées dans `sensor.skynet_cerveau_fil` (écrites, dictées, et ce qui en a été fait).
 - Les demandes écrites arrivent par une liste (`todo.skynet_demandes`, réglage facultatif `liste_demandes`) : plusieurs à la suite, 1000 caractères, rien ne se perd.

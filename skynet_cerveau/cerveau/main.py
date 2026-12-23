@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.30.0"
+VERSION = "0.31.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -271,6 +271,22 @@ class PlafondAtteint(Exception):
     pass
 
 
+class PanneClaude(RuntimeError):
+    """0.31.0 : Claude injoignable, surchargé, crédit vide ou clé refusée. La demande n'est pas perdue, elle est reprise."""
+    def __init__(self, message, raison="panne"):
+        super().__init__(message)
+        self.raison = raison
+
+
+CLAUDE_ETAT = {"ok": True, "depuis": "", "raison": ""}  # ce que montre le fil ; mis à jour par chaque appel
+
+
+def noter_claude(raison=""):
+    if CLAUDE_ETAT["ok"] == (not raison) and CLAUDE_ETAT["raison"] == raison:
+        return
+    CLAUDE_ETAT.update({"ok": not raison, "raison": raison, "depuis": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})
+
+
 class _Simple(Exception):
     """0.10.0 : question réglée par une réponse toute faite."""
 
@@ -304,10 +320,17 @@ def _envoyer(corps, cle):
         attente = ATTENTES[essai] if essai < len(ATTENTES) else None
         try:
             with urllib.request.urlopen(req, timeout=600) as r:
-                return json.loads(r.read().decode())
+                rep = json.loads(r.read().decode())
+            noter_claude()
+            return rep
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:400]
             if attente is None or e.code not in (429, 500, 502, 503, 529):
+                raison = ("credit" if "credit balance" in detail.lower() else "cle" if e.code in (401, 403)
+                          else "panne" if e.code in (429, 500, 502, 503, 529) else "")
+                if raison:
+                    noter_claude(raison)
+                    raise PanneClaude(f"API Claude {e.code} : {detail}", raison) from None
                 raise RuntimeError(f"API Claude {e.code} : {detail}") from None
             try:
                 attente = max(attente, min(60, float(e.headers.get("retry-after") or 0)))
@@ -315,8 +338,11 @@ def _envoyer(corps, cle):
                 pass
             log(f"API Claude {e.code}, nouvel essai dans {attente:.0f} s")
         except urllib.error.URLError as e:
-            if attente is None or not isinstance(e.reason, (socket.gaierror, ConnectionRefusedError)):
+            if not isinstance(e.reason, (socket.gaierror, ConnectionRefusedError)):
                 raise
+            if attente is None:
+                noter_claude("panne")
+                raise PanneClaude(f"API Claude injoignable ({e.reason})") from None
             log(f"API Claude injoignable ({e.reason}), nouvel essai dans {attente:.0f} s")
         time.sleep(attente)
 
@@ -7126,6 +7152,13 @@ class Cerveau:
         except PlafondAtteint:
             rep.update({"texte": "Le plafond de dépense du jour est atteint : je ne peux plus répondre avant demain.",
                         "sait": False})
+        except PanneClaude as e:  # 0.31.0 : la demande est gardée et reprise toute seule
+            log("question gardée, Claude ne répond pas :", e)
+            rep.update({"texte": {"credit": "Le crédit Claude est vide. Je garde ta demande et je la fais dès qu'il est rechargé.",
+                                  "cle": "Claude refuse ma clé. Je garde ta demande et je la fais dès qu'elle est changée."}.get(
+                                      e.raison, "Claude ne répond pas. Je garde ta demande et je la fais dès qu'il revient."),
+                        "sait": False, "attend": e.raison})
+            self.garder_demande(qid, texte, n)
         except Exception as e:
             log("erreur question", e)
             traceback.print_exc()
@@ -7147,7 +7180,7 @@ class Cerveau:
     @staticmethod
     def entree_fil(rep, n):
         e = {k: rep[k] for k in ("id", "question", "le", "sait", "essentiel", "lignes", "a_copier", "alertes", "suite", "jours", "sources",
-                                 "bouton", "action", "mission", "fait", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+                                 "bouton", "action", "mission", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
         e.update({"pose": n.isoformat(timespec="seconds"), "voix": rep.get("voix", False), "sait": bool(rep.get("sait", True))})
         if (e.get("action") or {}).get("type") == "aucune":
             e.pop("action")
@@ -7183,9 +7216,42 @@ class Cerveau:
         l = alleger_fil(lire_json("fil.json", []))
         try:
             self.ha.publier(FIL, str((l[-1] if l else {}).get("id") or "vide")[:60], {
-                "friendly_name": "Skynet · tes demandes", "icon": "mdi:message-text-outline", "version": VERSION, "fil": l})
+                "friendly_name": "Skynet · tes demandes", "icon": "mdi:message-text-outline", "version": VERSION, "fil": l,
+                "claude": dict(CLAUDE_ETAT)})
         except Exception as ex:
             log("fil : publication impossible :", ex)
+
+    # -- 0.31.0 : une demande restée sans réponse parce que Claude ne répondait pas est reprise toute seule, 48 h au plus
+    def garder_demande(self, qid, texte, n):
+        l = lire_json("a_reprendre.json", [])
+        if not any(x.get("id") == qid for x in l):
+            ecrire_json("a_reprendre.json", (l + [{"id": qid, "texte": texte, "le": n.isoformat(timespec="seconds")}])[-20:])
+
+    def reprendre_demandes(self):
+        l = lire_json("a_reprendre.json", [])
+        if not l:
+            return
+        fil = {x.get("id"): x for x in lire_json("fil.json", [])}
+        n = maintenant(self.tz)
+        for x in list(l):
+            e = fil.get(x["id"]) or {}
+            pose = dt.datetime.fromisoformat(x["le"])
+            if e.get("fait") or (n - pose).total_seconds() > 48 * 3600:  # abandonnée par Kevin, ou trop vieille
+                if not e.get("fait"):
+                    self.marquer_fil(x["id"], fait="Pas faite : Claude n'est pas revenu en deux jours.")
+                l = [y for y in l if y["id"] != x["id"]]
+                ecrire_json("a_reprendre.json", l)
+                continue
+            if est_rappel_ecrit(x["texte"]) and x["id"].startswith("q") and self.opts.get("rappels_voix_actif", True) \
+                    and self.rappel_voix(x["id"], x["texte"], pose, ecrit=True):
+                pass  # « demain » se lit depuis le jour où il l'a écrit
+            else:
+                self.question(x["id"], x["texte"], n)
+            if not CLAUDE_ETAT["ok"]:
+                return  # toujours en panne : prochain essai dans 5 minutes
+            l = [y for y in l if y["id"] != x["id"]]
+            ecrire_json("a_reprendre.json", l)
+            log("demande reprise :", x["id"])
 
     def guetter_demandes(self):
         """0.30.0 : les demandes écrites dans Demander, déposées une à une par le guichet dans une liste : rien ne se perd quand
@@ -7673,6 +7739,7 @@ class Cerveau:
         derniere_publication = time.time()
         guet = Guetteur(self.ha, self.opts, self.tz)
         dernier_guet = 0.0
+        dernier_essai_claude, claude_vu = time.time() - 240, ""
         dernier_courses = 0.0
         dernier_envoi = 0.0
         derniere_verif_gmail = 0.0
@@ -7687,6 +7754,15 @@ class Cerveau:
                 self.guetter_demandes()
             except Exception as e:
                 log("demandes illisibles :", e)
+            if time.time() - dernier_essai_claude >= 300:
+                dernier_essai_claude = time.time()
+                try:
+                    self.reprendre_demandes()
+                except Exception as e:
+                    log("demandes gardées : reprise impossible :", e)
+            if CLAUDE_ETAT["depuis"] != claude_vu:  # le fil dit si Claude répond
+                claude_vu = CLAUDE_ETAT["depuis"]
+                self.publier_fil()
             if time.time() - dernier_retour >= 20:
                 dernier_retour = time.time()
                 try:
