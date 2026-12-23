@@ -1,3 +1,10 @@
+# 0.30.0
+- Demander devient un fil : les demandes de 7 jours et leurs réponses sont publiées dans `sensor.skynet_cerveau_fil` (écrites, dictées, et ce qui en a été fait).
+- Les demandes écrites arrivent par une liste (`todo.skynet_demandes`, réglage facultatif `liste_demandes`) : plusieurs à la suite, 1000 caractères, rien ne se perd.
+- « Programme un rappel… » écrit est lu comme un rappel dicté (Haiku), et la maison le crée tout de suite. Pas compris : la demande part en question.
+- Réponses : les valeurs à recopier à part (`a_copier`, contrôlées dans ce qui a été lu), et chaque ligne dit quel rappel ou quel mail elle ouvre.
+- Une mission garde sa demande jusqu'à 800 caractères (200 avant).
+
 # 0.29.1
 - Les demandes de contrôle (« ESSAI… ») n'entrent pas dans la liste de ce qu'il n'a pas su faire.
 
