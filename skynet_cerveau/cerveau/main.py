@@ -7435,7 +7435,8 @@ class Cerveau:
                     legers.pop("mails_plus_anciens", None)
             if ouverts:
                 legers["mails_ouverts"] = ouverts
-            self.en_cours(dit="Je complète la réponse" if base else "Je prépare la réponse", src="")
+            if not base:  # sinon « Je parcours tes mails » reste, et c'est ce qu'il fait
+                self.en_cours(dit="Je prépare la réponse", src="")
             donnees = json.dumps(legers, ensure_ascii=False, separators=(",", ":"))
             log(f"question {qid} : {len(json.dumps(faits, ensure_ascii=False))} caractères lus, {len(donnees)} envoyés ("
                 + ", ".join(f"{k} {t}" for t, k in sorted(((len(json.dumps(v, ensure_ascii=False)), k) for k, v in legers.items()), reverse=True)[:6]) + ")")
