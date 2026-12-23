@@ -1,3 +1,11 @@
+# 0.32.0
+- Réponses gratuites et immédiates à ce que la maison sait déjà : les idées de recettes de la semaine (`lignes` avec `recette` et `gardee`), les missions, les rappels préparés. « Demain on fait quoi ? » et ses variantes sont reconnues, même précédées de « super », « et », « du coup ».
+- « Des choses à savoir ? » : la maison donne tout de suite ce qu'elle sait, Claude complète dessous. Si Claude ne répond pas, les lignes de la maison restent.
+- Nouveau capteur `sensor.skynet_cerveau_encours` : l'étape en cours (« J'ouvre le mail de… ») et la réponse au fur et à mesure qu'elle s'écrit. État « repos » le reste du temps.
+- Une question ne peut plus passer à côté de ce que Skynet a préparé : recettes, missions, rappels préparés et colis font partie de ce qu'il lit.
+- Moins de données par question : Haiku dit quels thèmes relire (réglage facultatif `questions_themes`, vrai par défaut). Dans le doute, tout est relu.
+- Les demandes sont regardées deux fois par seconde, et le journal dit le temps de chaque réponse.
+
 # 0.31.0
 - Claude en panne, surchargé, crédit vide ou clé refusée : la demande est gardée et reprise toute seule toutes les 5 minutes, 48 h au plus (avant : « Réessaie dans un moment » et elle était perdue).
 - `sensor.skynet_cerveau_fil` dit si Claude répond (`claude` : `ok`, `depuis`, `raison`), pour le fil de Skynet.
