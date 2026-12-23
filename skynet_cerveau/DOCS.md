@@ -20,6 +20,8 @@ Une app Home Assistant qui prépare tes dossiers et conseille sur la maison (« 
 ## Ce qu'elle écrit
 Uniquement ses capteurs `sensor.skynet_cerveau` (propositions, briefs, réponses, courses) et `sensor.skynet_cerveau_…` (depuis la 0.28.0, `sensor.skynet_cerveau_carnet` porte la dépense, le bilan, le rangement, le suivi et ce qu'elle a écarté). Tout autre appel à Home Assistant est refusé par le code.
 
+Depuis la 0.29.0, `sensor.skynet_cerveau_rates` garde 60 jours ce qu'elle n'a pas su faire (la demande et ce qui manquait).
+
 ## Ce qu'elle envoie (0.9.0)
 Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa part a déposé la demande dans la liste des envois (guichet). Jamais de sa propre initiative. Une réponse va aux adresses du mail d'origine ; un transfert, aux adresses choisies (5 au plus).
 
@@ -29,6 +31,7 @@ Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa par
 - `plafond_euros` (0.15.0) : dépense maximale par jour, 2 € par défaut ; `eur_par_usd` : taux de conversion (1 = on compte les dollars comme des euros). `plafond_jour` n'est plus lu.
 - `propositions_actif` (0.15.0) : faux par défaut. Vrai = les anciens passages de fond, événements, portier et propositions reviennent.
 - `dossiers_actif`, `dossiers_max_jour`, `modele_dossier`, `effort_dossier`, `dossier_recherche`, `ranger_pieces` : les dossiers préparés sur les mails.
+- `questions_mails` (0.29.0, vrai par défaut) : une question peut ouvrir en entier les mails dont elle parle (lecture seule).
 - `tour_maison_actif`, `heure_tour_maison`, `modele_tour_maison`, `effort_tour_maison` : le tour de la maison du soir.
 - `heure_brief_lever`, `heure_brief_soir`, `fond_actif`, `fond_debut`, `fond_fin`.
 - `fond_heures` (0.14.0) : heures du passage de fond, séparées par des virgules (« 7,12,17,21 ») ; vide = toutes les heures entre `fond_debut` et `fond_fin`.

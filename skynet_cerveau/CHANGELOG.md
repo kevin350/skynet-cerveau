@@ -1,3 +1,10 @@
+# 0.29.0
+- Demander agit sur un rappel qui existe : ajouter une note, y joindre un mail, le relier à une affaire (`rappel_completer`, toujours après un appui). Un code ou un numéro absent des données lues est refusé.
+- Demander ouvre en entier les mails dont parle la demande (2 au plus, pièces jointes lisibles comprises, lecture seule). Le choix se fait avec Haiku. Réglage facultatif : `questions_mails`.
+- Ce qu'il n'a pas su faire est noté 60 jours dans `sensor.skynet_cerveau_rates`, et repris en un point dans le bilan de la semaine.
+- Après un redémarrage de Home Assistant, tous les capteurs reviennent seuls en moins d'une minute.
+- Tour du soir : un automatisme éteint de longue date n'est plus signalé, la date d'arrêt ne repart plus à zéro à chaque redémarrage, et un même arrêt n'est signalé qu'une fois.
+
 # 0.28.0
 - Deux capteurs au lieu d'un : ce que montre la feuille Carnet (dépense, tâches, bilan, rangement, derniers appuis, dossiers des briefs, écartés) passe dans `sensor.skynet_cerveau_carnet`. Le capteur principal dépassait la taille que Home Assistant garde dans son historique.
 

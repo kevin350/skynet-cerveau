@@ -375,6 +375,24 @@ class Gmail:
             except Exception:
                 pass
 
+    def par_msgid(self, msgid):
+        """0.29.0 : un mail retrouvé par son identifiant unique (deux mails du même objet ne se confondent pas).
+        Lecture seule : rien n'est marqué lu. None s'il n'est plus dans Gmail."""
+        mid = re.sub(r'[\s<>"]', "", msgid or "")
+        if not mid:
+            return None
+        m = self._imap()
+        try:
+            m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
+            typ, data = m.uid("SEARCH", "X-GM-RAW", f'"rfc822msgid:{mid}"')
+            uids = data[0].split() if typ == "OK" and data and data[0] else []
+            return self._lire_uid(m, uids[-1].decode()) if uids else None
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+
     def autour(self, orig, n=6, jours=365):
         """0.15.0 : les derniers échanges avec l'expéditeur d'un mail (reçus et envoyés), pour préparer un dossier.
         Lecture seule (BODY.PEEK) : rien n'est marqué lu. Renvoie [{date, de, a, objet, texte}], du plus récent au plus ancien,
