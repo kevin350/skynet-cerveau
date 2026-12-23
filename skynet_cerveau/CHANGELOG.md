@@ -1,3 +1,6 @@
+# 0.32.2
+- Les anciennes réponses gardent leurs lignes plus longtemps : ce qui ne s'affiche pas (sources, coût) part en premier quand la place manque, et les demandes de contrôle ne sont plus publiées au-delà de 2 minutes.
+
 # 0.32.1
 - « Des choses à savoir ? » : un seul appel à Claude au lieu de deux, avec moins de données, donc une suite plus rapide.
 

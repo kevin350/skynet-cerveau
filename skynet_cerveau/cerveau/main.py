@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.32.1"
+VERSION = "0.32.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1300,6 +1300,15 @@ def alleger_fil(l):
             x.pop("jours")
             x["court"] = True
     t = lambda: taille({"fil": l})
+    # 0.32.2 : les échanges d'avant restent ouverts à l'écran : on retire d'abord ce qui ne s'y voit pas, partout, avant de toucher à une ligne
+    for cles in (("sources", "ecrit_par", "cout_eur"), ("action", "bouton")):
+        for x in l[:-1]:
+            if t() <= TAILLE_MAX - 600:
+                return l
+            if "action" in cles and not x.get("fait"):  # un bouton pas encore appuyé sert encore
+                continue
+            for k in cles:
+                x.pop(k, None)
     for x in l[:-1]:
         if t() <= TAILLE_MAX - 600:
             return l
@@ -7261,7 +7270,7 @@ class Cerveau:
             ms.sort(key=lambda m: m.get("le") or "", reverse=True)
             dit = {"en_cours": "En préparation", "prete": "Prête", "choisie": "Choix fait"}
             pr = sum(m["statut"] == "prete" for m in ms)
-            ess = (f"{en_lettres(len(ms))} mission{'s' if len(ms) > 1 else ''}" + (f", {en_lettres(pr).lower()} prête{'s' if pr > 1 else ''}" if pr else "")) if ms else "Aucune mission en cours"
+            ess = (f"{en_lettres(len(ms))} mission{'s' if len(ms) > 1 else ''}" + (f" prête{'s' if pr > 1 else ''}" if pr == len(ms) else f", {en_lettres(pr).lower()} prête{'s' if pr > 1 else ''}" if pr else "")) if ms else "Aucune mission en cours"
             lignes = [{"quand": "", "quoi": f"{_court(m.get('titre'), 90)} · {dit[m['statut']].lower()}", "mission": m.get("id")} for m in ms[:8]]
             txt = ess + "." + "".join(f"\n· {l['quoi']}" for l in lignes)
             return {"essentiel": ess, "lignes": lignes, "geste": "missions", "sait": True, "bouton": "", "action": aucune, "texte": txt,
@@ -7558,7 +7567,8 @@ class Cerveau:
         return False
 
     def publier_fil(self):
-        l = alleger_fil(lire_json("fil.json", []))
+        lim = (maintenant(self.tz) - dt.timedelta(minutes=2)).isoformat()  # les demandes de contrôle (qx, qt) ne prennent plus la place des siennes
+        l = alleger_fil([x for x in lire_json("fil.json", []) if not re.match(r"q[xt]", str(x.get("id"))) or (x.get("le") or "") > lim])
         try:
             self.ha.publier(FIL, str((l[-1] if l else {}).get("id") or "vide")[:60], {
                 "friendly_name": "Skynet · tes demandes", "icon": "mdi:message-text-outline", "version": VERSION, "fil": l,
