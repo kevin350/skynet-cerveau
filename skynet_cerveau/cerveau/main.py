@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.29.0"
+VERSION = "0.29.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -6083,7 +6083,7 @@ class Cerveau:
 
     def noter_rate(self, genre, demande, manque, ident=""):
         """0.29.0 : une demande qu'il n'a pas su traiter, gardée 60 jours et publiée pour la relecture de la semaine."""
-        if "essai" in str(ident):
+        if "essai" in str(ident) or str(demande).startswith("ESSAI"):  # un contrôle n'est pas une vraie demande
             return
         n = maintenant(self.tz)
         try:
@@ -6100,7 +6100,7 @@ class Cerveau:
 
     def rates(self, jours=7):
         lim = (maintenant(self.tz) - dt.timedelta(days=jours)).isoformat()
-        return [x for x in lire_json("rates.json", []) if (x.get("le") or "") >= lim]
+        return [x for x in lire_json("rates.json", []) if (x.get("le") or "") >= lim and not str(x.get("demande") or "").startswith("ESSAI")]
 
     def publier_rates(self):
         l = list(reversed(self.rates(60)))

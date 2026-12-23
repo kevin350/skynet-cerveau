@@ -1,3 +1,6 @@
+# 0.29.1
+- Les demandes de contrôle (« ESSAI… ») n'entrent pas dans la liste de ce qu'il n'a pas su faire.
+
 # 0.29.0
 - Demander agit sur un rappel qui existe : ajouter une note, y joindre un mail, le relier à une affaire (`rappel_completer`, toujours après un appui). Un code ou un numéro absent des données lues est refusé.
 - Demander ouvre en entier les mails dont parle la demande (2 au plus, pièces jointes lisibles comprises, lecture seule). Le choix se fait avec Haiku. Réglage facultatif : `questions_mails`.
