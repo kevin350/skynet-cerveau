@@ -1,3 +1,6 @@
+# 0.36.1
+- « Cache la proposition recette », « pas de recettes cette semaine » : la ligne des idées de dîners part jusqu'aux prochaines idées, sans appel à Claude, à l'écrit et au raccourci. « Remets les idées de recettes » la fait revenir. Rien n'est gardé, refusé ni effacé.
+
 # 0.36.0
 - La maison répond d'abord. Environ 35 sujets (télé, chauffage, températures, météo, électricité, voiture, robots, volets, linge, musique, colis, courses, imprimante, piles, présence…) ont une réponse immédiate, sans appel à Claude, avec les durées d'aujourd'hui, d'hier et de la semaine. Règle : elle ne répond que si tous les mots de la phrase sont expliqués ; sinon la demande suit le chemin d'avant.
 - Quel capteur dit quoi, les pièces et les noms viennent d'un script de la maison (`script_savoir`, lecture seule), jamais de ce dépôt. Moteur dans `savoir.py`, réglage facultatif `savoir_actif`, vrai par défaut.

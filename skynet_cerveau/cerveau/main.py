@@ -37,7 +37,7 @@ import pauses
 import seul
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.36.0"
+VERSION = "0.36.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1354,6 +1354,12 @@ _Q_RECETTES = re.compile(
     r"(?:recettes?|id[eé]es? de (?:recettes?|d[iî]ners?|repas)|d[iî]ners)(?: pr[eé]vue?s?| gard[eé]e?s?)?(?: (?:de|pour) la semaine| (?:de )?cette semaine)?$"
     r"|^(?:on|qu'est-ce qu'on) (?:mange|cuisine)(?: quoi)?(?: ce soir| demain| cette semaine| pour (?:le )?d[iî]ner)?$"
     r"|^(?:tu as|t'as|qu'est-ce que tu as) pr[eé]vu (?:quoi )?(?:a|à) manger(?: cette semaine| ce soir)?$")
+# 0.36.1 : « cache la proposition recette », « pas de recettes cette semaine », « remets les idées de recettes » (sur la phrase aplatie)
+_CACHE_REC = re.compile(
+    r"\b(?:cache|cacher|masque|masquer|ne montre plus|arrete de (?:me )?(?:proposer|montrer))\b.{0,40}\b(?:recettes?|diners?)\b"
+    r"|\b(?:enleve|enlever|retire|retirer|vire|virer|supprime|supprimer)\b.{0,20}\b(?:propositions?|idees?|suggestions?|ligne|carte)\b.{0,20}\b(?:recettes?|diners?)\b"
+    r"|\b(?:pas|plus) (?:besoin )?(?:de |d idees? de |des )(?:recettes?|diners?)\b.{0,8}\b(?:cette semaine|pour cette semaine)$")
+_MONTRE_REC = re.compile(r"^(?:remets?|remontre|montre|reaffiche|affiche)(?: moi)? (?:de nouveau |encore )?(?:les |la |mes )?(?:propositions?|idees?|ligne|carte)(?: de| des)? (?:recettes?|diners?)$")
 _Q_MISSIONS = re.compile(r"^(?:(?:où|ou) en sont |c'est quoi |il y a quoi (?:dans|comme) )?(?:mes|tes|les) missions(?: en cours)?$")
 _Q_PREPARE = re.compile(r"^(?:tu as|t'as|qu'est-ce que tu as|qu'as-tu) (?:d[eé]j[aà] )?pr[eé]par[eé](?: quoi)?(?: pour (?:moi|demain))?$|^(?:les |mes )?rappels pr[eé]par[eé]s$")
 _Q_SAVOIR = re.compile(
@@ -5989,6 +5995,17 @@ class Recettes:
         self.file.put(("tout", None))
         log(f"recettes : idées de la semaine du {lundi.strftime('%d/%m')} lancées ({IDEES} idées)")
 
+    def cacher(self, n, jusqu):
+        """0.36.1 : sa ligne et sa carte partent jusqu'aux prochaines idées (jusqu=None : elles reviennent). Rien n'est gardé ni refusé."""
+        with self.verrou:
+            s = self.d.get("semaine")
+            if not s:
+                return
+            s["pause"] = {"quoi": "tard", "jusqu": jusqu.strftime("%Y-%m-%dT%H:%M"), "le": n.isoformat(timespec="seconds")} if jusqu else {"quoi": "montre", "jusqu": "", "le": n.isoformat(timespec="seconds")}
+            self.sauver()
+        self.publier(force=True)
+        log("recettes : " + ("cachées jusqu'au " + s["pause"]["jusqu"] if jusqu else "de retour"))
+
     # -- les appuis (guichet « question », identifiant « j… », texte « verbe index »)
     def commande(self, texte, n):
         verbe, _, reste = (texte or "").strip().partition(" ")
@@ -7306,6 +7323,16 @@ class Cerveau:
             with self.recettes.verrou:
                 s = json.loads(json.dumps(self.recettes.d.get("semaine") or {}))
             return reponse_recettes(s, n, self.courses.prochain(n))
+        pl = re.sub(r"^essai ", "", savoir.plat(texte))
+        voir = bool(_MONTRE_REC.search(pl))
+        if len(pl.split()) <= 14 and (voir or _CACHE_REC.search(pl)) and self.recettes.actif() and self.recettes.d.get("semaine"):  # 0.36.1
+            q = dt.datetime.fromisoformat(self.courses.prochain(n))
+            if not texte.startswith("ESSAI"):
+                self.recettes.cacher(n, None if voir else q)
+            ess = "Les idées de recettes sont de retour" if voir else "C'est caché"
+            sous = "" if voir else f"Nouvelles idées {JOURS[q.weekday()]} {q.day} à {q:%H:%M}. Celles-ci restent dans Courses, onglet Recettes."
+            return {"essentiel": ess, "sous": sous, "lignes": [], "sait": True, "bouton": "", "action": aucune, "texte": (ess + ". " + sous).strip(),
+                    "texte_court": (ess + ". " + sous).strip(), "sources": [{"quoi": "Tes recettes", "detail": "Idées de la semaine"}]}
         if _Q_MISSIONS.match(t):
             with self.missions.verrou:
                 ms = [m for m in self.missions.d["missions"].values() if m.get("statut") in ("en_cours", "prete", "choisie") and not m.get("rappel")]
