@@ -4,6 +4,11 @@ Le cerveau ne tient aucune liste de phrases : il demande à Home Assistant si la
 vocal de la maison connaît déjà (commande « debug » de l'agent local : elle reconnaît, elle ne lance rien), et de quelle
 automatisation elle vient. Seules les automatisations de PHRASES comptent ; tout le reste part en question comme avant.
 Le cerveau ne lance rien lui-même : il publie la phrase reconnue, une automatisation de la maison la fait et dépose sa réponse.
+
+0.34.0 — les commandes (robots, volets, chauffage, télé, recharge, silence des caméras). La phrase est d'abord posée « à blanc » :
+la même automatisation dit ce qu'elle ferait, sans rien lancer (réponse « §{json} »). Le cerveau répond aussitôt, puis publie l'ordre
+avec le temps laissé pour annuler. Clés du json : t titre, s détail, f titre une fois fait, l ligne « module:cible:ordre »,
+v tout de suite, c toujours une confirmation, r rien à faire (déjà fait, impossible), q + choix = il faut préciser.
 """
 
 import base64
@@ -23,13 +28,16 @@ PHRASES = {
     "automation.voix_questions_et_musique": "",
     "automation.minuteur_maison_voix": "",
     "automation.voix_etat_de_la_maison_et_recap": "",
-    "automation.voix_aspirateurs": "les robots",
-    "automation.voix_repas_termine_nettoyage_de_la_salle_a_manger": "les robots",
+    "automation.voix_aspirateurs": "",
+    "automation.voix_repas_termine_nettoyage_de_la_salle_a_manger": "",
     "automation.voix_tondeuse": "la tondeuse",
-    "automation.voix_volets": "les volets",
-    "automation.voix_chauffage_et_clim": "le chauffage",
-    "automation.voix_cameras_tele_et_voiture": "les caméras, la télé et la recharge",
+    "automation.voix_volets": "",
+    "automation.voix_chauffage_et_clim": "",
+    "automation.voix_cameras_tele_et_voiture": "",
 }
+COMMANDES = {"automation.voix_aspirateurs", "automation.voix_repas_termine_nettoyage_de_la_salle_a_manger", "automation.voix_volets",
+             "automation.voix_chauffage_et_clim", "automation.voix_cameras_tele_et_voiture"}  # d'abord à blanc, puis le temps d'annuler
+LIGNE = re.compile(r"^(?:volet|chauffage|robot|tele|recharge|cameras):[a-z0-9_]*:[a-z0-9_]*$")
 INCONNU = "§inconnu"  # réponse d'une phrase maison qui n'a pas compris le détail (« il fait combien à Lyon ») : la demande part en question
 # « nettoie ma boîte mail » ressemble à un ordre de robot : ces mots-là restent des demandes à Skynet
 A_SKYNET = re.compile(r"\b(mails?|e-?mails?|messages?|rappels?|agenda|colis|missions?|dossiers?|factures?|recettes?|courses)\b")
@@ -178,9 +186,10 @@ class Maison:
         if p not in self.table:
             return None
         nom, genre = self.table[p]
-        if PHRASES[nom] and A_SKYNET.search(phrase.lower()):
+        commande = nom in COMMANDES
+        if (commande or PHRASES[nom]) and A_SKYNET.search(phrase.lower()):
             return None
-        return {"phrase": phrase, "genre": genre, "refus": PHRASES[nom]}
+        return {"phrase": phrase, "genre": genre, "refus": PHRASES[nom], "commande": commande}
 
 
 # ---------------------------------------------------------------- la réponse, mise en forme pour l'échange
@@ -263,3 +272,65 @@ def mettre_en_forme(genre, phrase, r):
     elif re.search(r" est au travail$", court):
         base["sous"] = "L'heure d'arrivée viendra au départ du travail."
     return base
+
+
+# ---------------------------------------------------------------- 0.34.0 : les commandes, d'abord à blanc
+
+def prevu(dit):
+    """La réponse « à blanc » de la maison → dict ; None si la phrase n'est pas comprise (la demande part en question)."""
+    dit = str(dit or "").strip()
+    if not dit.startswith("§{"):
+        return None
+    try:
+        d = json.loads(dit[1:])
+    except ValueError:
+        return None
+    if not isinstance(d, dict) or not (d.get("t") or d.get("r") or d.get("q")):
+        return None
+    if not LIGNE.match(str(d.get("l") or "")):
+        d.pop("l", None)
+    return d if d.get("l") or not d.get("t") else None  # un ordre sans ligne connue ne part pas
+
+
+def boutons(ligne, loin=False):
+    """Les deux boutons d'une notification pour cette ligne. Loin de la maison : seulement ceux qui arrêtent."""
+    if not ligne:
+        return []
+    mod, cible, ordre = ligne.split(":")
+    va = lambda o: f"{mod}:{cible}:{o}"
+    b = []
+    if mod == "volet":
+        b = {"fermer": [("Stop", "stop"), ("Rouvrir", "ouvrir")], "ouvrir": [("Stop", "stop"), ("Refermer", "fermer")]}.get(
+            ordre, [("Ouvrir", "ouvrir"), ("Fermer", "fermer")])
+    elif mod == "chauffage":
+        b = {"off": [("19", "19"), ("21", "21")], "": [("19", "19"), ("21", "21")], "21": [("Arrêt", "off"), ("19", "19")], "25": [("Arrêt", "off")]}.get(
+            ordre, [("Arrêt", "off"), ("21", "21")])
+    elif mod == "robot" and ordre != "base" and cible:
+        b = [("Arrêter", "base")]
+    elif mod == "tele":
+        b = [("Éteindre", "off")] if ordre == "on" else [("Allumer", "on")]
+    elif mod == "recharge":
+        b = [("Pause", "pause")] if ordre == "reprendre" else [("Reprendre", "reprendre")]
+    elif mod == "cameras" and ordre != "reactiver":
+        b = [("Réactiver", "reactiver")]
+    return [{"nom": n, "l": va(o)} for n, o in b if not loin or o in ("stop", "off", "base", "pause", "reactiver")]
+
+
+def commande(phrase, d, loin=False, oui=False, dicte=False):
+    """(réponse à montrer, ordre à publier ou None) d'après ce que la maison a dit qu'elle ferait."""
+    sous, ligne = str(d.get("s") or ""), d.get("l") or ""
+    if d.get("q"):
+        ch = [{"nom": str(x.get("nom"))[:30], "phrase": str(x.get("phrase"))[:120]} for x in d.get("choix") or [] if isinstance(x, dict) and x.get("phrase")][:3]
+        return {"essentiel": str(d["q"]), "sous": sous, "maison": {"genre": "preciser", "choix": ch}}, None
+    if d.get("r"):
+        return {"essentiel": str(d["r"]), "sous": sous, "maison": {"genre": "ligne", "l": ligne, "b": boutons(ligne, loin)} if ligne else {"genre": "dit"}}, None
+    t = str(d["t"])
+    if not oui and (loin or d.get("c")):
+        det = t + (f" ({sous[:1].lower() + sous[1:]})" if sous else "")
+        if loin:
+            return {"essentiel": "Tu n'es pas chez toi", "sous": f"{det} : je le fais quand même ?", "maison": {"genre": "absent", "phrase": phrase, "oui": "Oui, vas-y"}}, None
+        return {"essentiel": t + " ?", "sous": sous, "maison": {"genre": "absent", "phrase": phrase, "oui": "Oui, vas-y"}}, None
+    a = 0 if oui or d.get("v") else 10 if dicte else 5
+    f, b = str(d.get("f") or t), boutons(ligne, loin)
+    return ({"essentiel": t, "sous": sous, "maison": {"genre": "depart", "l": ligne, "a": a, "f": f, "b": b}},
+            {"phrase": phrase, "l": ligne, "attente": a, "f": f, "s": sous, "b": b, "notif": bool(dicte)})

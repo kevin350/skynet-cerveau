@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 import maison as phrases
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.33.1"
+VERSION = "0.34.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -723,13 +723,13 @@ CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds
 - Si l'info n'est pas dans les données (banque, comptes, agenda d'autres personnes, mails d'avant le tri, ce que tu ne lis pas), dis-le franchement et dis ce que tu vois à la place : « sait » = false.
 - Action : une seule, et seulement si elle sert directement la question (liste fermée de la règle 4). Sinon type « aucune », titre, quand et cible vides, « bouton » vide. Rien n'est fait sans son appui.
 - Courses : « listes_courses » donne ce qui est déjà dans ses listes de courses (Bring). S'il veut ajouter, racheter ou ne pas oublier un article (« il faudrait racheter des épinards », « on n'a plus de lait »), propose l'action courses_ajouter, qui n'existe que dans une réponse : titre = l'article tel qu'il s'écrit dans une liste (« Épinards », « Lait », 40 caractères au plus, un seul article), cible = « Maison » (par défaut), « Biocoop » ou « Drive » s'il dit le magasin (ce sont les deux onglets de sa liste Maison, pas des listes à part : « côté Drive », « dans la partie Biocoop »), « Hors Courses » ou « Hors Budget » s'il nomme cette liste, quand vide, bouton = « Ajouter Épinards aux courses ». Ne propose pas de rappel à la place. Si l'article est déjà dans la liste, dis-le, sans action. Tu ne retires et ne coches rien toi-même dans une liste de courses : s'il veut retirer un article, dis-lui d'écrire « retire … de la liste de courses », qui le fait tout de suite. Noter un article pour le Drive ou pour Biocoop, tu sais le faire ; remplir le panier sur le site du Drive ou commander, ce n'est pas toi.
-- S'il demande d'agir sur la maison (volets, chauffage, musique, lumières, robots…), dis-lui que Jarvis le fait, sans action.
+- S'il demande d'agir sur la maison (volets, chauffage, musique, robots, télé, recharge…), c'est que la maison n'a pas reconnu sa phrase : dis que rien n'est lancé, et donne en exemple une tournure courte qu'elle connaît (« ferme le volet du bureau », « mets le chauffage à 21 », « nettoie la cuisine », « allume la télé »), sans action. Ne dis jamais que c'est fait.
 - S'il demande un rappel qui ressemble à un rappel existant, signale-le dans le texte, puis propose quand même rappel_creer s'il l'a demandé.
 - S'il demande de décaler, reporter ou avancer un rappel qui existe (« décale mon rappel pharmacie à demain 8 h ») : rappel_reporter, cible = l'uid de ce rappel ouvert, quand = la nouvelle heure locale (AAAA-MM-JJTHH:MM), titre = le titre du rappel, bouton = « Décaler à demain 8 h ». Sans heure dite : ce soir 19:00 s'il n'est pas 19 h, sinon demain 08:00. Si plusieurs rappels peuvent correspondre, ne choisis pas : cite-les et demande lequel, sans action.
 - S'il veut mettre quelque chose AVEC un rappel qui existe (« mets le code avec le rappel du Drive », « joins ce mail à mon rappel mairie », « note dans mon rappel dentiste que… », « relie ce rappel à l'affaire du garage ») : action rappel_completer, qui n'existe que dans une réponse. cible = l'uid de ce rappel ouvert, titre = son titre, quand vide, note = ce qu'il devra y lire le moment venu, 300 caractères au plus, recopié à l'identique (le code entier, ses conditions, sa date limite), vide s'il n'y a rien à écrire ; mail = l'uid du mail à y joindre (« mails_ouverts » ou « mails_a_traiter »), sinon vide ; affaire = le nom exact d'une affaire de « dossiers » s'il demande de l'y relier, sinon vide ; bouton = « Ajouter au rappel Drive ». Ne crée pas un deuxième rappel à la place. Si plusieurs rappels conviennent, prends celui où l'info servira (un code de commande va au rappel où il passe la commande) et nomme-le dans « essentiel ». Laisse alors « texte » vide : ce qui sera ajouté s'affiche tout seul. Tu ne supprimes rien dans un rappel et tu ne changes pas son titre.
 - « note », « mail » et « affaire » sont vides pour toutes les autres actions, sauf rappel_creer : si le nouveau rappel porte sur un mail ouvert, mets-y la note utile et l'uid du mail.
 - « mails_ouverts » (s'il existe) : les mails dont parle sa demande, ouverts en entier pour toi, avec leurs pièces jointes. Lis-y les codes, montants, adresses et horaires, et recopie-les à l'identique. Sans lui, tu n'as que le résumé du tri.
-- « manque » : ce qu'il demandait et que tu n'as pas pu faire, lire ou savoir, en 15 mots au plus, tourné comme une capacité absente (« Je ne sais pas supprimer un rappel », « Je ne lis pas ses comptes bancaires »). Vide si ta réponse ou ton bouton fait tout ce qu'il demandait, et vide aussi pour un ordre à la maison que tu renvoies vers Jarvis.
+- « manque » : ce qu'il demandait et que tu n'as pas pu faire, lire ou savoir, en 15 mots au plus, tourné comme une capacité absente (« Je ne sais pas supprimer un rappel », « Je ne lis pas ses comptes bancaires »). Vide si ta réponse ou ton bouton fait tout ce qu'il demandait, et vide aussi pour la tondeuse, en hivernage.
 - « recettes », « missions », « rappels_prepares », « colis » et « dossiers » : ce que tu as toi-même préparé ou suivi pour lui. Ne dis jamais que tu n'as rien prévu ou rien préparé sans les avoir lus.
 - « deja_affiche » (s'il existe) : les lignes qu'il a déjà sous les yeux. Ne les répète pas dans « lignes » : n'y mets que ce qu'elles ne disent pas. « essentiel » parle de l'ensemble, le plus important d'abord. Laisse « texte » vide, 6 lignes au plus, seulement ce qui lui demande un geste ou change sa semaine.
 - « echange_precedent » (s'il existe) est la question d'avant, posée il y a moins de 10 minutes : la nouvelle question peut y faire suite.
@@ -7338,20 +7338,24 @@ class Cerveau:
         e = (self.ha.etat(p) or {}).get("state") if p else None
         return bool(e) and e not in ("home", "unknown", "unavailable")
 
-    def faire_maison(self, qid, mz, oui=False):
+    def faire_maison(self, qid, mz, oui=False, dicte=False):
         """Publie la phrase, attend la réponse que la maison dépose, la met en forme. None : pas compris, la demande part en question."""
+        self.ordre = None
         if mz["refus"]:
             r = phrases.refus(mz["refus"])
+        elif mz.get("commande"):  # 0.34.0 : d'abord à blanc (rien n'est lancé), puis l'ordre, publié avec la réponse
+            d = self.demander_maison(qid + "~a", mz, avant=True)
+            p = phrases.prevu((d or {}).get("dit"))
+            if d and not p:
+                return None
+            if not p:
+                r = {"essentiel": "La maison ne m'a pas répondu", "sous": "Rien n'est lancé.", "sait": False, "maison": {"genre": "dit"}}
+            else:
+                r, self.ordre = phrases.commande(mz["phrase"], p, self.est_absent(), oui, dicte)
         elif mz["genre"] == "joue" and not oui and self.est_absent():
             r = phrases.absent(mz["phrase"])
         else:
-            self.en_cours(dit=phrases.ETAPES.get(mz["genre"], "Je regarde la maison"), src="maison")
-            self.etat["maison"] = {"id": qid, "phrase": mz["phrase"], "genre": mz["genre"], "le": maintenant(self.tz).isoformat(timespec="seconds")}
-            self.publier()
-            r, fin = None, time.time() + 25
-            while time.time() < fin and r is None:
-                time.sleep(0.2)
-                r = self.lire_maison(qid)
+            r = self.demander_maison(qid, mz)
             r = phrases.mettre_en_forme(mz["genre"], mz["phrase"], r) if r else {
                 "essentiel": "La maison ne m'a pas répondu", "sous": "Regarde si c'est fait avant de redemander.", "sait": False, "maison": {"genre": "dit"}}
             if r is None:
@@ -7359,6 +7363,18 @@ class Cerveau:
         t = r["essentiel"] + ("" if r["essentiel"][-1:] in "?.!" else ".") + (" " + r["sous"] if r.get("sous") else "")
         return dict({"sait": True, "bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""}, "texte": t, "texte_court": t,
                      "sources": [{"quoi": "La maison", "detail": "Sans appel à Claude"}]}, **r)
+
+    def demander_maison(self, qid, mz, avant=False):
+        """Publie la phrase et attend la réponse que la maison dépose (25 s au plus)."""
+        self.en_cours(dit=phrases.ETAPES.get(mz["genre"], "Je regarde la maison"), src="maison")
+        self.etat["maison"] = dict({"id": qid, "phrase": mz["phrase"], "genre": mz["genre"], "le": maintenant(self.tz).isoformat(timespec="seconds")},
+                                   **({"avant": True} if avant else {}))
+        self.publier()
+        r, fin = None, time.time() + 25
+        while time.time() < fin and r is None:
+            time.sleep(0.2)
+            r = self.lire_maison(qid)
+        return r
 
     def lire_maison(self, qid):
         liste = self.opts.get("liste_demandes") or "todo.skynet_demandes"
@@ -7394,7 +7410,7 @@ class Cerveau:
                 log(f"question {qid} : réponse toute faite")
                 raise _Simple()
             mz = self.phrase_maison(texte)
-            fait = self.faire_maison(qid, mz, oui) if mz else None
+            fait = self.faire_maison(qid, mz, oui, notif or qid.startswith("v")) if mz else None
             if fait:
                 rep.update(fait)
                 rep["ecrit_par"] = "la maison · gratuit"
@@ -7588,6 +7604,9 @@ class Cerveau:
         self.etat["question"] = None
         self.etat["echanges"] = ((self.etat.get("echanges") or []) + [
             {"id": qid, "question": texte, "texte": rep.get("texte", ""), "le": n.isoformat(timespec="seconds")}])[-5:]
+        ordre, self.ordre = getattr(self, "ordre", None), None
+        if ordre:  # 0.34.0 : l'ordre part avec la réponse, jamais avant qu'il puisse l'annuler
+            self.etat["maison"] = dict(ordre, id=qid, genre="ordre", le=maintenant(self.tz).isoformat(timespec="seconds"))
         self.noter_fil(self.entree_fil(rep, n))
         self.fin_en_cours()
         log(f"question {qid} : réponse publiée en {time.time() - debut:.1f} s")

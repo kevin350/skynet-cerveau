@@ -1,3 +1,9 @@
+# 0.34.0
+- Robots, volets, chauffage, télé, recharge et silence des caméras se commandent aussi à Skynet, avec les mêmes phrases que l'assistant vocal et sans appel à Claude.
+- La phrase est d'abord posée « à blanc » : la maison dit ce qu'elle ferait, sans rien lancer. Skynet l'écrit, laisse 5 s pour annuler (10 s si c'est dicté), puis une automatisation de la maison lance l'ordre. Arrêter se fait tout de suite.
+- Loin de la maison : une confirmation à chaque fois. Alertes des caméras en silence : toujours une confirmation. Phrase pas claire : une question, rien n'est lancé.
+- L'app ne lance toujours rien elle-même : elle publie l'ordre (`maison`), avec la ligne de boutons du module (`l`) et le temps d'attente.
+
 # 0.33.1
 - « Nettoie ma boîte mail » n'est plus pris pour un ordre de robot : une phrase qui parle de mails, de rappels, de colis ou de missions reste une demande à Skynet.
 
