@@ -44,6 +44,7 @@ Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa par
 - `liste_rappels`, `liste_mails`, `liste_carnet`, `script_etat`, `meteo`, `entites`.
 - Courses : `courses_actif`, `jour_courses` (0 = lundi … 6 = dimanche), `heure_courses`, `modele_courses`, `effort_courses`, `modele_pourquoi`, `effort_pourquoi`, `liste_bring`, `liste_journal_courses`, `liste_courses_carnet`, `liste_courses_ub`, `liste_commandes`, `liste_prix_biocoop`, `liste_appuis`, `liste_promos`. Propositions Drive / Biocoop le jour réglé, « pourquoi ? » après une commande Drive validée ; tout passe par un appui (guichet).
 - `maison_actif` (0.33.0, vrai par défaut) : les phrases de la maison (musique, son, minuteurs, questions) sont reconnues sans appel à Claude ; une automatisation de la maison les fait.
+- `savoir_actif` (0.36.0, vrai par défaut) : la maison répond elle-même aux questions sur son état, ses durées et son historique, sans appel à Claude. `script_savoir` (`script.skynet_savoir` par défaut) : le script de la maison qui rend la table « quel capteur dit quoi » (voir plus bas). `script_passages` (`script.skynet_passages` par défaut) : le script qui lit le journal des passages aux caméras et répond en une phrase (`dit`). Ces deux scripts et `script_etat` sont les seuls que l'app a le droit d'appeler, et seulement pour lire.
 - `courses_direct` (0.12.0) : « ajoute … à la liste de courses » est reconnu sans appel à Claude ; l'app publie `reponse.courses` et c'est une automatisation de la maison qui ajoute les articles (l'app n'écrit toujours que son capteur).
 
 - Missions (0.16.0) et recettes (0.17.0) : `missions_actif`, `missions_max_jour`, `modele_mission`, `effort_mission`, `mission_recherches` ; `recettes_actif`, `modele_recettes`, `effort_recettes`, `recettes_recherches_web`. Les idées de dîners partent le jour et à l'heure des propositions de courses ; les consignes du foyer se règlent dans l'onglet Recettes de la maison (`input_text.skynet_consignes_foyer`).
@@ -51,3 +52,17 @@ Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa par
 - Gmail : `gmail_adresse`, `gmail_mot_de_passe` (mot de passe d'application Google, 16 lettres, à coller ici et nulle part ailleurs), `gmail_nom`, `envois_actif`, `liste_envois`, `envois_max_jour`, `modele_brouillons`, `effort_brouillons`.
 
 Les réglages sont lus au démarrage : redémarrer l'app après une modification.
+
+## La table du savoir (0.36.0)
+Le script réglé dans `script_savoir` ne pilote rien : il rend `{"donnees": {…}}`, relu toutes les 10 minutes. Sans lui, l'app fonctionne comme avant la 0.36.0.
+- `e` : rôle → entité (`tele`, `chauffage`, `dehors`, `kwh_jour`, `auto_batterie`, `four`, `sapin`…). Un rôle absent rend seulement son sujet muet.
+- `lieux`, `volets`, `robots`, `pieces`, `personnes`, `lecteurs`, `minuteurs` : listes de `[code ou nom, comment le dire, autres noms (expression régulière), entité…]`.
+- `groupes` : `[mots, [places dans « lieux »]]`, plusieurs sondes d'un coup (un étage, des chambres). `prenoms` : les prénoms de la maison, pour ne pas les prendre pour des artistes.
+- `gestes` : sujet → `[nom, ce qu'on peut faire, [phrases prêtes]]`, proposées à « tu sais faire quoi ? » et quand une commande n'est pas comprise.
+- `regles` : sujet → automatisations dont la description aide à répondre à « pourquoi ? ».
+- `seul` : ce que la maison fait toute seule, une ligne par événement : `k` clé, `s` sujet, `dit` la phrase, `c` en un mot, `h` l'heure (« 19:00 », sept heures du lundi au dimanche, « coucher+19 » ou « lever+14 » en minutes), `min` et `max`, `a` l'automatisation, `b` son interrupteur, `si` [rôle, [états]].
+- `chauffe` : le chauffage automatique (`bas` et `haut` : [place dans « lieux », seuil], `pleines` : heures pleines, `horaires` où un ordre à la main cesse, `auto` : l'automatisation).
+- `retenir` : ce qui peut être mis en pause « cette fois » : clé → `[comment le dire, [automatisations]]`. L'ordre publié est une ligne « auto:clé:j202612251200 » (jusqu'à), « auto:clé:d202612242300_j202612251200 » (de, à) ou « auto:clé:on » (remettre). `jamais_seul` : les volets que l'automatique ne ferme jamais.
+
+## Les ordres pour plus tard (0.36.0)
+L'app garde l'ordre et l'heure dans `differes.json` (dix au plus, 48 h au plus) et publie la phrase à l'heure dite, avec le délai d'annulation d'une phrase dictée. C'est toujours l'automatisation de la maison qui la fait. Si l'app était arrêtée à ce moment-là depuis plus de 15 minutes, rien ne part : elle le dit et propose de le faire maintenant.

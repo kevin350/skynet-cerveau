@@ -64,7 +64,7 @@ def _nom(l):
 
 # ---------------------------------------------------------------- reconnaître
 _DEBUT = re.compile(r"^(?:(?:ok|bon|bien|super|parfait|alors|et|du coup|merci|skynet|stp|tu peux|peux-tu|peux tu|dis-moi|dis moi)[ ,]+)+")
-_OUVRIR = re.compile(r"^(?:ouvre|ouvrir|montre|affiche|voir)(?:[- ]?moi)?(?: tous)? (?:mes|les) rappels$|^mes rappels$")
+_OUVRIR = re.compile(r"^(?:ouvre|ouvrir|montre|affiche|voir)(?:[- ]?moi)?(?: tous)? (?:mes|les) rappels$|^(?:mes |les )?rappels$")
 _QUAND = [re.compile(x) for x in (
     r"^(?:le |mon |la |ma )?(?:prochain |prochaine )?(?:rappel |routine )?(?P<x>.+?),? (?:il |elle |c')?(?:etait|est|sera|c'est|tombe|revient)(?: prevue?)?(?: pour)? quand$",
     r"^(?:c'est|c'etait|est|il est|elle est|tombe|revient) quand (?:le |mon |la |ma |les )?(?:prochain |prochaine )?(?P<x>.+)$",
@@ -73,6 +73,9 @@ _QUAND = [re.compile(x) for x in (
     r"^(?:le |mon |la |ma )?(?:rappel|routine) (?P<x>.+?)(?: (?:de |d'|pour )(?:demain|aujourd'hui|ce soir))?$",
     r"^(?:le |mon |la |ma )?prochaine? (?:rappel |routine )?(?P<x>.+?)(?: c'est quand)?$",
 )]
+_VEUT = r"^(?:(?:quels? (?:sont|est)|c'est quoi|donne(?:[- ]?moi)?|montre(?:[- ]?moi)?|liste(?:[- ]?moi)?|j'ai|ai-je|est-ce que j'ai|il y a|y a|combien|quoi|comme|de|d'|des|du|les|le|mes|mon) ?)*"
+_RETARD = re.compile(_VEUT + r"(?:(?:rappels?|choses?|trucs?|routines?) )?(?:qui (?:sont|est) )?(?:en retard|pas (?:encore )?(?:fait|faits|coches?))$")
+_PROCHAIN = re.compile(_VEUT + r"(?:prochaine? (?:rappel|chose a faire|truc a faire))(?: c'est (?:quoi|quand))?$|^(?:et )?(?:apres|ensuite) j'ai quoi$|^j'ai quoi (?:apres|ensuite)$|^(?:c'est quand|quand est|quand c'est) (?:le |mon )?prochain rappel$")
 _FAIT = r"(?:c'est (?:bon|fait|ok|regle)|je l'ai fait|(?:c'est )?deja fait)"
 _FAIT_SEUL = r"(?:c'est (?:deja )?fait|je l'ai fait|deja fait)"  # « c'est bon » tout seul veut souvent dire « d'accord »
 _COCHE = re.compile(r"^(?:" + _FAIT + r"[ ,:]*(?:tu peux |peux-tu |et |donc |alors )?)?(?:coche|cocher|valide|valider|marque)(?:[- ]?(?:le|la|les))?(?: comme)?(?: faite?)?(?: (?P<x>.+))?$")
@@ -156,6 +159,10 @@ def comprendre(texte, n):
         return None
     if _OUVRIR.match(t):
         return {"type": "ouvrir"}
+    if _RETARD.match(t):
+        return {"type": "retard"}
+    if _PROCHAIN.match(t):
+        return {"type": "prochain"}
     if _ABSENT.search(t) and not re.search(r"\b(?:quand|si|est-ce|rappelle|rappel|dis|mail|reponds|previens)\b", t):
         p = lire_jours(t, n)
         return {"type": "absence", "du": p[0], "au": p[1]} if p else None
@@ -167,7 +174,7 @@ def comprendre(texte, n):
         if x and (not _mots(x) or re.search(r"\b(?:mails?|courses|colis|liste|drive|biocoop|recettes?)\b", x)):
             return None
         return {"type": "cocher", "cite": x, "nu": m.re is not _COCHE, "rappel": bool(re.search(r"\b(?:rappels?|routines?)\b", c))}
-    if re.search(r"\b(?:drive|colis|livraison|robot|four|amele|machine|lave|recharge|voiture|mail|recettes?|chauffage|noel|ferie)\b", t) and "rappel" not in t and "routine" not in t:
+    if re.search(r"\b(?:drive|colis|livraison|robot|four|amele|machine|lave(?!-| vaisselle)|recharge|voiture|mail|recettes?|chauffage|noel|ferie)\b", t) and "rappel" not in t and "routine" not in t:
         return None
     for r in _QUAND:
         m = r.match(t)
@@ -245,6 +252,14 @@ def repondre(d, n, ouverts, evs=(), vacances=(), fil=(), faits=()):
     if ty == "ouvrir":
         k = sum(1 for l in ouverts if l["quand"].date() <= n.date())
         return _rep(f"{k} rappel{'s' if k > 1 else ''} pour aujourd'hui" if k else "Aucun rappel pour aujourd'hui", "", rappels={"type": "ouvrir"})
+    if ty == "retard":
+        L = sorted((l for l in ouverts if l["quand"] < n - dt.timedelta(minutes=30)), key=lambda l: l["quand"])
+        return _rep(f"{len(L)} rappel{'s' if len(L) > 1 else ''} en retard" if L else "Aucun rappel en retard", "", rappels={"type": "quand"}, lignes=[_ligne(l, n) for l in L[-8:]])
+    if ty == "prochain":
+        L = sorted((l for l in ouverts if l["quand"] > n), key=lambda l: l["quand"])
+        if not L:
+            return _rep("Aucun rappel à venir", "", rappels={"type": "quand"})
+        return _rep(f"{_nom(L[0])} : {quand_dit(L[0]['quand'], n)}", f"Ensuite : {_nom(L[1])}, {quand_dit(L[1]['quand'], n)}" if len(L) > 1 else "", rappels={"type": "quand", "uid": L[0]["uid"]})
     if ty == "absence":
         a, b = d["du"], d["au"]
         if b <= n:

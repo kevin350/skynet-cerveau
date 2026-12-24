@@ -31,9 +31,13 @@ from zoneinfo import ZoneInfo
 
 import demandes_rappels
 import maison as phrases
+import savoir
+import plus_tard
+import pauses
+import seul
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.35.0"
+VERSION = "0.36.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -56,6 +60,7 @@ API_URL = os.environ.get("SKYNET_API_URL", "https://api.anthropic.com/v1/message
 
 CAPTEUR = "sensor.skynet_cerveau"
 ENCOURS = "sensor.skynet_cerveau_encours"  # 0.32.0 : la demande en train de se faire (ce que Skynet lit, le début de la réponse)
+SAIT = "sensor.skynet_cerveau_sait"  # 0.36.0 : les questions auxquelles la maison répond seule
 FIL = "sensor.skynet_cerveau_fil"  # 0.30.0 : les demandes des derniers jours et leurs réponses, lues par la feuille Demander
 RATES = "sensor.skynet_cerveau_rates"  # 0.29.0 : ce qu'il n'a pas su faire, relu chaque semaine
 CARNET = "sensor.skynet_cerveau_carnet"  # 0.28.0 : ce que montre la feuille Carnet, sorti du capteur principal (trop gros pour l'historique de HA)
@@ -139,11 +144,11 @@ def options():
 # ---------------------------------------------------------------- Home Assistant
 
 class HA:
-    def __init__(self, url, token, script_lecture=""):
+    def __init__(self, url, token, *scripts):
         self.url = url.rstrip("/")
         self.token = token
-        # le seul script autorisé : celui qui renvoie l'état de la maison (lecture seule)
-        self.script_lecture = script_lecture.split(".", 1)[-1] if script_lecture else ""
+        # les seuls scripts autorisés : ceux qui renvoient l'état de la maison et la table du savoir (lecture seule)
+        self.scripts_lecture = {x.split(".", 1)[-1] for x in scripts if x}
 
     def _req(self, methode, chemin, corps=None, delai=30):
         data = json.dumps(corps).encode() if corps is not None else None
@@ -180,7 +185,7 @@ class HA:
 
     def lire(self, domaine, service, corps):
         """Appel de service en lecture seule, avec réponse."""
-        script_ok = domaine == "script" and service and service == self.script_lecture
+        script_ok = domaine == "script" and service in self.scripts_lecture
         if (domaine, service) not in LECTURES and not script_ok:
             raise PermissionError(f"lecture non autorisée : {domaine}.{service}")
         r = self._req("POST", f"/services/{domaine}/{service}?return_response", corps, 90)
@@ -600,8 +605,10 @@ SCHEMA_REPONSE = _obj({
     "sources": {"type": "array", "items": S_SOURCE},
     "bouton": {"type": "string"},
     "action": S_ACTION_REPONSE,
+    "module": {"type": "string", "enum": ["", "volets", "volets_bas", "volets_etage", "chauffage", "robots", "tele", "recharge", "cameras", "sapin"]},  # 0.36.0 : les boutons à montrer sous la réponse
     "manque": {"type": "string"},
 })
+MODULES = {"volets": "volet:tout:", "volets_bas": "volet:rdc:", "volets_etage": "volet:etage:", "chauffage": "chauffage::", "robots": "robot:maison:", "tele": "tele::", "recharge": "recharge::", "cameras": "cameras::", "sapin": "sapin::"}
 DEJA_DANS = "déjà dans le rappel ou rien à ajouter"
 # 0.29.0 : avant de répondre, Haiku dit quels mails ouvrir en entier (le tri n'en garde qu'un résumé)
 S_OUVRIR = _obj({"mails": {"type": "array", "items": {"type": "integer"}},
@@ -724,7 +731,9 @@ CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds
 - Si l'info n'est pas dans les données (banque, comptes, agenda d'autres personnes, mails d'avant le tri, ce que tu ne lis pas), dis-le franchement et dis ce que tu vois à la place : « sait » = false.
 - Action : une seule, et seulement si elle sert directement la question (liste fermée de la règle 4). Sinon type « aucune », titre, quand et cible vides, « bouton » vide. Rien n'est fait sans son appui.
 - Courses : « listes_courses » donne ce qui est déjà dans ses listes de courses (Bring). S'il veut ajouter, racheter ou ne pas oublier un article (« il faudrait racheter des épinards », « on n'a plus de lait »), propose l'action courses_ajouter, qui n'existe que dans une réponse : titre = l'article tel qu'il s'écrit dans une liste (« Épinards », « Lait », 40 caractères au plus, un seul article), cible = « Maison » (par défaut), « Biocoop » ou « Drive » s'il dit le magasin (ce sont les deux onglets de sa liste Maison, pas des listes à part : « côté Drive », « dans la partie Biocoop »), « Hors Courses » ou « Hors Budget » s'il nomme cette liste, quand vide, bouton = « Ajouter Épinards aux courses ». Ne propose pas de rappel à la place. Si l'article est déjà dans la liste, dis-le, sans action. Tu ne retires et ne coches rien toi-même dans une liste de courses : s'il veut retirer un article, dis-lui d'écrire « retire … de la liste de courses », qui le fait tout de suite. Noter un article pour le Drive ou pour Biocoop, tu sais le faire ; remplir le panier sur le site du Drive ou commander, ce n'est pas toi.
-- S'il demande d'agir sur la maison (volets, chauffage, musique, robots, télé, recharge…), c'est que la maison n'a pas reconnu sa phrase : dis que rien n'est lancé, et donne en exemple une tournure courte qu'elle connaît (« ferme le volet du bureau », « mets le chauffage à 21 », « nettoie la cuisine », « allume la télé »), sans action. Ne dis jamais que c'est fait.
+- « maison_en_clair » (s'il existe) : tout ce que la maison sait en ce moment, une ligne par sujet, avec les durées d'aujourd'hui et des jours d'avant. « regles_maison » (s'il existe) : comment ses automatismes se comportent, écrit par la maison elle-même. Appuie-toi dessus pour expliquer (« pourquoi le chauffage est coupé ? ») et conseiller, en le disant simplement : ni ces noms, ni ceux des automatismes. Si la cause n'y est pas, dis-le.
+- « module » : les boutons d'un appareil de la maison, montrés sous ta réponse. Choisis-en un seulement si un de ces gestes répond à son besoin : « chauffage » (19, 21, 22, arrêt) quand il a froid ou chaud, « volets », « volets_bas » ou « volets_etage » (ouvrir, fermer), « tele », « robots », « recharge » (la voiture), « cameras » (silence des alertes), « sapin ». Il appuie lui-même : ne dis jamais que c'est fait. Vide sinon.
+- S'il demande d'agir sur la maison (volets, chauffage, musique, robots, télé, recharge…), c'est que la maison n'a pas reconnu sa phrase : dis que rien n'est lancé, donne le « module » s'il existe, et une tournure courte qu'elle connaît (« ferme le volet du bureau », « mets le chauffage à 21 », « nettoie la cuisine », « allume la télé », « ferme les volets à 22 h », « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »), sans action. Ne dis jamais que c'est fait.
 - S'il demande un rappel qui ressemble à un rappel existant, signale-le dans le texte, puis propose quand même rappel_creer s'il l'a demandé.
 - S'il demande de décaler, reporter ou avancer un rappel qui existe (« décale mon rappel pharmacie à demain 8 h ») : rappel_reporter, cible = l'uid de ce rappel ouvert, quand = la nouvelle heure locale (AAAA-MM-JJTHH:MM), titre = le titre du rappel, bouton = « Décaler à demain 8 h ». Sans heure dite : ce soir 19:00 s'il n'est pas 19 h, sinon demain 08:00. Si plusieurs rappels peuvent correspondre, ne choisis pas : cite-les et demande lequel, sans action.
 - S'il veut mettre quelque chose AVEC un rappel qui existe (« mets le code avec le rappel du Drive », « joins ce mail à mon rappel mairie », « note dans mon rappel dentiste que… », « relie ce rappel à l'affaire du garage ») : action rappel_completer, qui n'existe que dans une réponse. cible = l'uid de ce rappel ouvert, titre = son titre, quand vide, note = ce qu'il devra y lire le moment venu, 300 caractères au plus, recopié à l'identique (le code entier, ses conditions, sa date limite), vide s'il n'y a rien à écrire ; mail = l'uid du mail à y joindre (« mails_ouverts » ou « mails_a_traiter »), sinon vide ; affaire = le nom exact d'une affaire de « dossiers » s'il demande de l'y relier, sinon vide ; bouton = « Ajouter au rappel Drive ». Ne crée pas un deuxième rappel à la place. Si plusieurs rappels conviennent, prends celui où l'info servira (un code de commande va au rappel où il passe la commande) et nomme-le dans « essentiel ». Laisse alors « texte » vide : ce qui sera ajouté s'affiche tout seul. Tu ne supprimes rien dans un rappel et tu ne changes pas son titre.
@@ -1035,7 +1044,7 @@ def _ligne_mail(f):
 
 THEMES = ("mails", "rappels", "faits_recents", "maison", "carnet", "courses", "recettes", "dossiers")
 PAR_THEME = {"mails": ("mails_traites_recents", "mails_plus_anciens"), "faits_recents": ("rappels_coches_recents",),
-             "maison": ("entites", "maison", "personnes", "presence"), "carnet": ("carnet", "ce_que_tu_as_appris"),
+             "maison": ("entites", "maison", "personnes", "presence", "maison_en_clair", "regles_maison"), "carnet": ("carnet", "ce_que_tu_as_appris"),
              "courses": ("listes_courses",), "recettes": ("recettes",), "dossiers": ("dossiers", "missions", "rappels_prepares", "colis")}
 
 
@@ -1366,6 +1375,29 @@ def nu(texte):
     """La question sans ponctuation, sans le nom de Skynet ni les petits mots du début."""
     t = _norm_question(texte)
     return _REMPLI.sub("", t).strip() or t
+
+
+# 0.36.0 : la même question dite autrement, ramenée à la tournure que Skynet connaît déjà (réponse gratuite)
+_CANON = [(re.compile(a), b) for a, b in (
+    (r"^(?:(?:quels? (?:sont|est)|c est quoi|donne moi|montre moi|liste moi|dis moi|j ai|ai je|est ce que j ai|qu est ce que j ai|qu est ce qui|il y a|combien|quoi|comme|de|d|des|du|les|le|la|mes|mon|sont) )*(?:rappels?|choses? a faire|trucs? a faire|taches?|programme|agenda)(?: (?:sont )?(?:prevue?s?|pour|de|d|a faire|la))* (demain|aujourd hui|ce soir)$", r"j'ai quoi \1"),
+    (r"^(?:je dois faire quoi|j ai quoi (?:a faire|de prevu)|qu est ce que je dois faire|qu est ce qui m attend|qu est ce qui est prevu|il y a quoi(?: de prevu)?|on a quoi(?: de prevu)?|c est quoi le programme|mon programme|le programme) ?(?:pour |de |d )?(demain|aujourd hui|ce soir)$", r"j'ai quoi \1"),
+    (r"^il (?:me )?reste quoi (?:a faire )?(aujourd hui|ce soir)$", r"j'ai quoi \1"),
+    (r"^(demain|aujourd hui|ce soir) (?:je dois faire quoi|j ai quoi(?: a faire| de prevu)?|il y a quoi(?: de prevu)?|c est quoi le programme|on a quoi(?: de prevu)?)$", r"j'ai quoi \1"),
+    (r"^(?:mes |les )?mails?$", "j'ai des mails à lire"),
+    (r"^(?:(?:est ce que )?j ai|il y a|tu as|quoi comme|des|de|mes|les|nouveaux|quels? sont) ?(?:(?:des|de|les|mes|nouveaux|recu|eu|quoi comme) )*mails?(?: (?:importants?|urgents?|recents?|nouveaux|interessants?|du jour|d aujourd hui|recus?|en attente|non lus|pas lus|a lire|a traiter))*$", "j'ai des mails à lire"),
+    (r"^(?:quoi de neuf|du nouveau|il y a quoi|quoi) (?:dans|cote|sur) (?:mes |les )?mails?$", "j'ai des mails à lire"),
+    (r"^(?:il y a |c est )?(?:quoi|qu est ce qu il y a) (?:de prevu |au programme )?(?:cette|la) semaine$|^(?:c est quoi |quel est )?(?:le |mon )?programme (?:de |pour )?(?:la|cette) semaine$|^(?:c est quoi )?ma semaine$|^j ai quoi (?:de prevu )?cette semaine$|^mes rappels de (?:la|cette) semaine$", "ma semaine"),
+)]
+
+
+def dit_autrement(texte):
+    """La tournure connue pour cette demande, ou la demande telle quelle."""
+    t = re.sub(r"^(?:(?:ok|bon|alors|et|dis|skynet|stp) )+", "", savoir.plat(texte))
+    for r, b in _CANON:
+        m = r.match(t)
+        if m:
+            return m.expand(b).replace("aujourd hui", "aujourd'hui")
+    return texte
 
 
 def quel_jour(t):
@@ -6326,7 +6358,7 @@ class Recettes:
 class Cerveau:
     def __init__(self):
         self.opts = options()
-        self.ha = HA(HA_URL, HA_TOKEN, self.opts.get("script_etat", ""))
+        self.ha = HA(HA_URL, HA_TOKEN, self.opts.get("script_etat", ""), self.opts.get("script_savoir") or "script.skynet_savoir", self.opts.get("script_passages") or "script.skynet_passages")
         self.dep = Depense(self.opts)
         self.etat = lire_json("etat.json", {"propositions": [], "ecartes": [], "briefs": {},
                                             "derniere_passe": None, "erreur": None})
@@ -6351,6 +6383,11 @@ class Cerveau:
         self.affaires = Affaires(self)
         self.recettes = Recettes(self)
         self.maison = phrases.Maison(HA_URL, HA_TOKEN, log)
+        self.savoir = savoir.Savoir(self.ha, self.tz, self.lire_table, self.maison.demander, lire_json, log)  # 0.36.0
+        self.savoir._meteo = self.opts.get("meteo") or ""
+        self.savoir._retours = lambda: lire_json("retours.json", {})
+        self.savoir.script_passages = (self.opts.get("script_passages") or "script.skynet_passages").split(".", 1)[-1]
+        self._avant = None  # ce dont on parlait, pour « et hier ? »
         if not self.propositions_actives():
             # 0.15.0 : plus de propositions « je te mets un rappel » ; celles qui restaient quittent le bandeau
             if self.etat.get("propositions"):
@@ -6400,7 +6437,8 @@ class Cerveau:
 
     def publier_rates(self):
         l = list(reversed(self.rates(60)))
-        a = {"friendly_name": "Skynet · pas su faire", "icon": "mdi:help-circle-outline", "version": VERSION, "rates": l}
+        a = {"friendly_name": "Skynet · pas su faire", "icon": "mdi:help-circle-outline", "version": VERSION, "rates": l,
+             "payees": list(reversed(lire_json("payees.json", [])))[:15]}
         while l and taille(a) > TAILLE_MAX - 500:
             l.pop()
         try:
@@ -6416,7 +6454,7 @@ class Cerveau:
         log("Home Assistant a redémarré : tous les capteurs sont publiés de nouveau")
         self.pret.publie_sig = None
         for f in (self.publier, self.pret.publier, lambda: self.missions.publier(True), lambda: self.affaires.publier(True),
-                  lambda: self.recettes.publier(True), self.publier_rates, self.publier_fil):
+                  lambda: self.recettes.publier(True), self.publier_rates, self.publier_fil, self.publier_sait):
             try:
                 f()
             except Exception as ex:
@@ -7358,26 +7396,426 @@ class Cerveau:
             log("phrases de la maison illisibles :", ex)
             return None
 
+    # -- 0.36.0 : ce que la maison sait (savoir.py). La table (rôles → entités, lieux…) vient d'un script de la maison, jamais du dépôt.
+    def lire_table(self):
+        r = self.ha.lire("script", (self.opts.get("script_savoir") or "script.skynet_savoir").split(".", 1)[-1], {}) or {}
+        t = r.get("donnees") or r
+        return json.loads(t) if isinstance(t, str) else t
+
+    def compris_maison(self, texte, n):
+        """Ce que la phrase demande à la maison, ou None. Rappelle ce dont on parlait il y a moins de 10 minutes."""
+        if not self.opts.get("savoir_actif", True) or re.match(r"^À propos d", texte) or "\n" in texte.strip():
+            return None
+        try:
+            t = self.savoir.table()
+            return savoir.comprendre(texte, t, self.suite_en_cours()) if t else None
+        except Exception as ex:  # jamais bloquant : le chemin d'avant prend la suite
+            log("savoir : phrase pas lue :", ex)
+            return None
+
+    def compris_table(self):
+        """La table est lue, et la maison relue pour cette réponse."""
+        try:
+            return bool(self.savoir.table()) and bool(self.savoir.lire(maintenant(self.tz)))
+        except Exception as ex:
+            log("savoir : maison illisible :", ex)
+            return False
+
+    def suite_en_cours(self):
+        s = getattr(self, "_avant", None)
+        if s and time.time() - s[0] < 600:
+            return s[1]
+        e = (self.etat.get("echanges") or [])[-1:]  # après un redémarrage : la question d'avant est relue
+        try:
+            if e and e[0].get("le") and 0 <= (maintenant(self.tz) - dt.datetime.fromisoformat(e[0]["le"])).total_seconds() < 600:
+                return savoir.comprendre(e[0]["question"], self.savoir.table())
+        except Exception as ex:
+            log("savoir : suite illisible :", ex)
+        return None
+
+    def repond_maison(self, q, n):
+        if not q or q["reste"] or q.get("ordre"):
+            return None
+        try:
+            self.en_cours(dit="Je regarde la maison", src="maison")
+            return self.savoir.lire(n).repondre(q)
+        except Exception as ex:
+            log("savoir : réponse impossible :", ex)
+            traceback.print_exc()
+            return None
+
+    def mal_entendu(self, texte):
+        """Un ordre mal entendu par la dictée, rapproché d'une phrase de la maison ; None sinon. Rien n'est lancé ici."""
+        try:
+            t = self.savoir.table()
+            noms = [x[1] for x in t.get("volets") or []] + [x[0] for x in t.get("pieces") or []]
+            return self.maison.rapprocher(texte, noms)
+        except Exception as ex:
+            log("mal entendu : pas de rapprochement :", ex)
+            return None
+
+    # -- 0.36.0 : la suite de la conversation, sans Claude : « oui », « le bas », « à 30 % », « annule », « stop », « merci »
+    OUI = re.compile(r"^(?:(?:ok|ah|ben|bah|et|bon) )*(?:oui|ouais|ouaip|ok|okay|vas y|allez|go|fais le|lance|lance le|c est bon|d accord|confirme|je confirme|bien sur|carrement|evidemment|exact|parfait)"
+                     r"(?: (?:oui|vas y|allez|fais le|lance|lance le|merci|stp|skynet|toujours|c est bon|s il te plait|quand meme))*$")
+    NON = re.compile(r"^(?:(?:ok|ah|ben|bah|finalement|et|bon|skynet) )*(?:non|nan|annule[rz]?|laisse tomber|laisse|oublie|pas ca|surtout pas|rien)(?: (?:merci|laisse tomber|ca|tout|finalement|annule|c est bon|laisse|rien|stp|l ordre|la commande))*$")
+    STOP = re.compile(r"^(?:(?:non|ok|hop|skynet|attends) )*(?:stop|stoppe|arretes?)(?: (?:stp|ca|tout|la|maintenant|stop|skynet|s il te plait))*$")
+    MERCI = re.compile(r"^(?:(?:ok|ah|super|parfait|top|cool|genial|nickel|bravo|bien) )*(?:merci|super|parfait|top|cool|genial|nickel|bravo|excellent)(?: (?:merci|skynet|beaucoup|bien|joue|a toi|c est|super|parfait))*$")
+    RANGS = re.compile(r"^(?:(?:le|la|numero|choix|plutot) )*(?:(1|un|une|premiere?)|(2|deux|deuxieme|seconde?)|(3|trois|troisieme)|(derniere?))$")
+
+    def suite_de_question(self, qid, texte):
+        """Il répond à ce que Skynet vient de demander → (la demande entière, confirmée ou non) ; ("", False) : il n'en veut plus ; None : il parle d'autre chose."""
+        r = self.etat.get("reponse") or {}
+        m = r.get("maison") or {}
+        co = r.get("courses") or {}
+        if (co.get("mots") or co.get("retires")) and re.match(r"^(?:(?:non|ok|ah|finalement|euh|et|en fait) )*(?:annule[rz]?|laisse tomber|oublie|(?:enleve|retire|remets)[rz]?(?: le| la| les)?)(?: (?:ca|tout|merci|stp|finalement))*$", savoir.plat(phrases.nettoyer(texte))):
+            try:  # « annule », juste après un article ajouté (ou retiré) : l'inverse, sur la même liste
+                if (maintenant(self.tz) - dt.datetime.fromisoformat(r["le"])).total_seconds() < 600:
+                    ou = "la liste de courses" if co.get("liste") == "Maison" else f"la liste {co.get('liste')}"
+                    return (f"retire {' et '.join(co['mots'])} de {ou}" if co.get("mots") else f"ajoute {' et '.join(co['retires'])} à {ou}"), False
+            except (KeyError, TypeError, ValueError):
+                pass
+        d = max(self.differes(), key=lambda o: o.get("le") or "", default=None)
+        if not m.get("ordre_heure") and d and re.match(r"^(?:(?:non|finalement|en fait|et) )*plutot (?:a |vers )?\d{1,2} ?h", savoir.plat(texte)):  # « plutôt 22h30 », quelques phrases après
+            r, m = {"le": d["le"]}, {"genre": "preciser", "differe": d["id"], "ordre_heure": d["phrase"]}
+        if m.get("genre") not in ("absent", "preciser", "choix"):
+            return None
+        try:
+            if not 0 <= (maintenant(self.tz) - dt.datetime.fromisoformat(r["le"])).total_seconds() < 600:
+                return None
+        except (KeyError, TypeError, ValueError):
+            return None
+        t = savoir.plat(phrases.nettoyer(texte))
+        if not t or len(t.split()) > 6:
+            return None
+        if m.get("ordre_heure"):  # « À quelle heure ? » → « 22 h » ; « À 22:00, les volets se ferment » → « plutôt 22h30 »
+            h = re.sub(r"^(?:(?:non|plut[ôo]t|finalement|en fait|disons|mets|bah|euh|,)[\s,]+)+", "", phrases.nettoyer(texte), flags=re.I)
+            x = plus_tard.lire("ORDRE " + ("à " if re.match(r"\d{1,2}\s*(?:h|:)", h) else "") + h, maintenant(self.tz), self.coucher(h))
+            if x and x["phrase"] == "ORDRE" and (x.get("quand") or m.get("differe") and x.get("deux")):
+                q = x.get("quand")
+                if m.get("differe"):
+                    o = next((o for o in self.differes() if o["id"] == m["differe"]), None)
+                    if o and not re.search(r"\b(?:demain|aujourd hui|ce soir|cette nuit|ce matin|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|dans)\b", t):  # « plutôt 21 h » : le même jour
+                        a = dt.datetime.fromtimestamp(o["a"], self.tz)
+                        L = [dt.datetime.combine(a.date(), y.time(), self.tz) for y in (x.get("deux") or [q])]
+                        L = [y for y in L if y > maintenant(self.tz)] or [q or x["deux"][0]]
+                        q = min(L, key=lambda y: abs((y - a).total_seconds()))
+                    self._tenait = (o or {}).get("tient")
+                    self.oublier_differe([m["differe"]])
+                if q:
+                    return f"{m['ordre_heure']} {plus_tard.dire(q, maintenant(self.tz))}", False
+            z = [c for c in m.get("choix") or [] if c.get("phrase")]
+            if z and not m.get("differe") and re.match(r"^(?:plutot )?(?:ce soir|aujourd hui|demain)(?: matin| soir)?$", t):
+                k = next((c for c in z if ("demain" in savoir.plat(c["nom"])) == ("demain" in t)), None)
+                return (k["phrase"], False) if k else None
+        if m.get("differe"):
+            return (m["choix"][0]["phrase"], False) if self.NON.match(t) or self.STOP.match(t) else None
+        if (self.NON.match(t) or self.STOP.match(t)) and m.get("vu"):
+            L = [c["phrase"] for c in m.get("choix") or [] if str(c.get("phrase") or "").startswith("annule l'ordre de")]
+            if L and "annule" in t:  # après « quels ordres sont programmés ? »
+                return (L[0] if len(L) == 1 else "annule un ordre programmé", False)
+            return None  # une réponse avec une proposition dessous : « annule » vise l'ordre d'avant
+        if self.NON.match(t) or self.STOP.match(t):
+            return "", False
+        if m["genre"] == "absent":
+            h = re.match(r"^(?:non )?(?:plutot )?(?:pendant |pour )?(1|une|12|douze) ?h(?:eures?)?$", t)
+            if h and re.search(r"\b(?:alertes?|cameras?|notifications?)\b", savoir.plat(m["phrase"])):  # « Pendant 1 heure ? » → « 12 heures » : redemandé avec cette durée
+                return re.sub(r"\s+pendant .*$", "", m["phrase"]) + (" pendant 1 heure" if h[1] in ("1", "une") else " pendant 12 heures"), False
+            return (m["phrase"], True) if self.OUI.match(t) else None
+        C = [c for c in m.get("choix") or [] if isinstance(c, dict) and c.get("nom")]
+        entier = lambda c: (c.get("phrase") or f"joue la playlist {c['nom']}", False)
+        x = self.RANGS.match(t)
+        k = next((i for i, g in enumerate(x.groups()) if g), None) if x else 0 if self.OUI.match(t) and (len(C) == 1 or m.get("defaut") == 0) else None
+        if k is not None:
+            return entier(C[-1 if k == 3 else k]) if k == 3 or k < len(C) else None
+        sens = lambda s: {w for w in savoir.plat(s or "").split() if w not in savoir.PETITS}
+        mots = sens(t)
+        if savoir.ORDRE.match(t):  # un ordre entier (« mets le chauffage à 21 ») : c'est lui qui compte, pas une proposition qui en dit plus (« … demain à 8h01 »)
+            nu = lambda s: {w for w in savoir.plat(s or "").split() if w not in ("le", "la", "les", "l", "de", "du", "des", "d", "un", "une", "stp", "svp", "moi", "me", "a")}
+            L = [c for c in C if mots and nu(t) in (nu(c["nom"]), nu(c.get("phrase")))]
+        else:
+            L = [c for c in C if mots and mots <= set(savoir.plat(c["nom"] + " " + (c.get("phrase") or "")).split())]
+        if len(L) > 1:  # « les volets », après « Les deux · Allume la télé · Ferme les volets du bas »
+            L = [c for c in L if " et " not in (c.get("phrase") or "")]
+        if len(L) == 1:
+            return entier(L[0])
+        # « ferme le volet », « lequel ? », « de la cuisine » : la demande d'avant est complétée, si la maison comprend l'ensemble
+        try:
+            q = savoir.comprendre(texte, self.savoir.table())
+            if m["genre"] != "preciser" or savoir.ORDRE.match(t) or q and (q["marques"] or q["moments"]) or texte.strip().endswith("?"):
+                return None
+            avant = phrases.nettoyer(((self.etat.get("echanges") or [{}])[-1]).get("question") or "")
+            for ph in dict.fromkeys((f"{avant} {phrases.nettoyer(texte)}", f"{avant} à {phrases.nettoyer(texte)}")):
+                mz = self.maison.reconnaitre(ph) if avant else None
+                p = phrases.prevu((self.demander_maison(qid + "~s", mz, avant=True) or {}).get("dit")) if mz and mz.get("commande") and not mz["refus"] else None
+                if p and p.get("l"):
+                    return mz["phrase"], False
+        except Exception as ex:
+            log("suite de question : pas complétée :", ex)
+        return None
+
+    NE_PAS = re.compile(r"^(?:(?:non|ok|finalement|surtout|attends|stop) )*(?:ne |n )?(?:ferme|ouvre|eteins|allume|lance|touche|coupe|arrete|baisse|monte|aspire|nettoie|bouge|demarre|charge|remets|mets|joue|fais)[srz]? (?:surtout )?(?:pas|plus|(?:a )?rien)\b")
+
+    # de quoi parle « ne … pas » : seul l'ordre du même appareil est annulé
+    DE_QUOI = {"volet": r"\bvolets?\b|\bstores?\b|\b(?:ferme|ouvre)", "tele": r"\btele\b|\btv\b", "robot": r"\brobots?\b|\baspir|\bnettoie|\blave", "chauffage": r"\bchauffage\b|\bclim\b|\bchauffe",
+               "musique": r"\bmusique\b|\bson\b|\bjoue|\bchanson", "sapin": r"\bsapin\b", "recharge": r"\b(?:voiture|bmw|recharge|charge)\b", "minuteur": r"\bminuteurs?\b", "reveil": r"\breveil\b", "cameras": r"\bcameras?\b|\balertes?\b"}
+
+    @staticmethod
+    def contraire(t, ligne):
+        """« ne ferme pas » vise-t-il cet ordre qui attend de partir ? « n'éteins pas la télé » n'annule pas « allume la télé »."""
+        off = bool(re.search(r":(?:off|fermer|pause|base|stop|\d+h)$", str(ligne or "")))
+        x = re.search(r"\b(?:(eteins?|eteindre|coupe[rz]?|arrete[rz]?|ferme[rz]?|baisse[rz]?|laiss\w* .*(?:ouvert|allume)\w*|gard\w* .*(?:ouvert|allume)\w*)|(allum\w*|ouvr\w*|lance[rz]?|mets|mettre|monte[rz]?|demarre[rz]?|joue[rz]?|remets|aspire[rz]?|nettoie|nettoyer|passe[rz]?|laiss\w*|gard\w*))\b", t)
+        return not x or (off if x[1] else not off)
+
+    INVERSE = {"tele:on": ("off", "La télé s'éteint"), "tele:off": ("on", "La télé se rallume"), "sapin:on": ("off", "Le sapin s'éteint"), "sapin:off": ("on", "Le sapin se rallume"), "recharge:reprendre": ("pause", "La recharge se met en pause"),
+               "recharge:pause": ("reprendre", "La recharge reprend"), "reveil:on": ("off", "Le réveil est coupé"), "reveil:off": ("on", "Le réveil est remis"), "cameras:1h": ("reactiver", "Alertes des caméras remises"), "cameras:12h": ("reactiver", "Alertes des caméras remises"),
+               "auto:off": ("on", "Volets automatiques remis")}
+
+    def arreter_en_cours(self, qid, dicte=False):
+        """« stop », « arrête » : ce qui bouge ou joue en ce moment. Une seule chose : arrêtée tout de suite. Plusieurs : laquelle ? None : rien."""
+        if not self.opts.get("savoir_actif", True) or not self.compris_table():
+            return None
+        S, L = self.savoir, []
+        if any(S.s(v[3]) in ("opening", "closing") for v in S.t.get("volets") or []):
+            L.append(("Les volets", "arrête les volets"))
+        R = [x for x in S.t.get("robots") or [] if S.s(x[3]) == "cleaning"]
+        if R:
+            L.append(("Les robots" if len(R) > 1 else R[0][1][:1].upper() + R[0][1][1:], "arrête les robots"))
+        if S.s("reveil_sonne") == "on":
+            L.append(("Le réveil", "arrête le réveil"))
+        if S.s("tele") != "on" and any(S.s(ma) == "playing" for _, _, ma, _ in S.t.get("lecteurs") or []):
+            L.append(("La musique", "coupe la musique"))
+        if not L:
+            return None
+        if len(L) > 1:
+            return {"essentiel": "J'arrête quoi ?", "sous": "", "maison": {"genre": "preciser", "choix": [{"nom": a, "phrase": b, "mot": "Arrêter"} for a, b in L]}}
+        if self.essai:
+            return {"essentiel": f"Essai : {L[0][1]}", "sous": "", "maison": {"genre": "dit"}}
+        mz = self.phrase_maison(L[0][1])
+        return self.faire_maison(qid, mz, True, dicte) if mz else None
+
+    def annuler_depart(self, texte):
+        """L'ordre qui attend de partir (5 ou 10 s) ne part pas."""
+        d = self._depart
+        d["annule"] = True
+        self.oublier_differe([o["id"] for o in self.differes() if str(o["id"]).startswith(str(d["id"]))])
+        self.ordre = {"genre": "annule", "phrase": _court(texte, 60), "annule": d["id"], "l": "", "attente": 0}
+        return {"essentiel": "Annulé, rien n'est parti", "sous": "", "maison": {"genre": "dit"}}
+
+    def garder_chauffage(self, t):
+        """« ne coupe pas le chauffage ce soir » : la maison le coupe seule aux heures pleines ; dit quand, et propose de le rallumer juste après (un ordre à la main tient jusqu'à l'horaire suivant)."""
+        if not re.search(r"\bchauffage\b|\bclim\b", t) or not self.compris_table() or not re.search(r"\b(?:coupe|arrete|eteins?)[srz]? (?:surtout )?pas\b|\b(?:laisse|garde)[rz]?\b.*\b(?:allumee?|en marche)\b", t):
+            return None
+        n, P = maintenant(self.tz), ((self.savoir.table() or {}).get("chauffe") or {}).get("pleines") or []
+        F = sorted((dt.datetime.combine(n.date() + dt.timedelta(days=k), dt.time(*map(int, a.split(":"))), self.tz), dt.datetime.combine(n.date() + dt.timedelta(days=k), dt.time(*map(int, b.split(":"))), self.tz)) for k in (0, 1) for a, b in P)
+        F = [f for f in F if f[1] > n]
+        d = getattr(self, "_depart", None) or {}
+        lance = bool(d) and not d.get("annule") and re.match(r"chauffage::\d", str(d.get("l") or "")) and time.time() - d["jusqu"] < 600  # l'ordre vient d'être donné
+        if F and F[0][0] <= n and "demain" not in t and (lance or self.savoir.s("chauffage") not in (None, "off")):  # allumé à la main en heures pleines
+            return {"essentiel": "D'accord, il reste allumé", "sous": f"Jusqu'à {F[0][1]:%H:%M}, puis le mode auto reprend", "maison": {"genre": "dit"}}
+        if "demain" in t:
+            F = [f for f in F if f[0].date() > n.date()]
+        elif re.search(r"\b(?:ce soir|a 18 ?h)\b", t):
+            F = [f for f in F if f[0].hour >= 16 and f[0].date() == n.date()]
+        elif "nuit" in t or not F or F[0][0] > n + dt.timedelta(hours=12):
+            return None
+        if not F:
+            return None
+        a, b = F[0]
+        if a <= n:
+            return {"essentiel": f"Il est coupé jusqu'à {b:%H:%M}, heures pleines", "sous": "Je le rallume quand même ?", "maison": {"genre": "preciser", "choix": [{"nom": "Chauffage à 21", "phrase": "mets le chauffage à 21", "mot": "Allumer"}, {"nom": "Chauffage à 19", "phrase": "mets le chauffage à 19", "mot": "Allumer"}]}}
+        q = plus_tard.dire(a, n)
+        apres = f"{'demain ' if a.date() > n.date() else ''}à {a:%H}h{a.minute + 1:02d}"
+        return {"essentiel": f"Il se coupe seul {q}, heures pleines", "sous": f"Jusqu'à {b:%H:%M}. Je peux le rallumer juste après", "maison": {"genre": "preciser", "choix": [{"nom": f"Le rallumer {apres.replace('h', ':')}", "phrase": f"mets le chauffage à 21 {apres}", "mot": "Oui"}]}}
+
+    def rappel_tout_juste(self):
+        """Le rappel que Skynet vient de créer, si c'est la dernière chose de l'échange (10 min) et que la maison l'a bien créé."""
+        l = [x for x in lire_json("fil.json", []) if isinstance(x, dict) and not re.match(r"q[xt]", str(x.get("id")))]
+        x = l[-1] if l else {}
+        try:
+            neuf = (maintenant(self.tz) - dt.datetime.fromisoformat(x["le"])).total_seconds() < 600
+        except (KeyError, TypeError, ValueError):
+            return None
+        return x if neuf and x.get("genre") == "rappel" and x.get("sait") and x.get("uid") and "annul" not in str(x.get("fait") or "").lower() else None
+
+    def annule_ou_stop(self, texte, dicte=False, qid=""):
+        """« annule », « stop », « non laisse » après un ordre : la réponse, ou None. Un ordre qui attend de partir ne part pas ; déjà parti : il l'arrête, ou montre de quoi revenir en arrière."""
+        t = savoir.plat(phrases.nettoyer(texte))
+        pas = bool(self.NE_PAS.match(t)) and not re.search(r"\b(?:liste|courses|drive|biocoop|mails?|rappels?|fil|plus (?:fort|bas|haut|doucement|chaud))\b", t)
+        stop, non = bool(self.STOP.match(t)), bool(self.NON.match(t))
+        if pas:  # « ne ferme pas les volets » : jamais l'ordre contraire ; s'il attendait de partir, il ne part pas
+            d = getattr(self, "_depart", None) or {}
+            de = {m for m, x in self.DE_QUOI.items() if re.search(x, t)}
+            if not de and not re.search(r"\b(?:pas|plus|rien)(?: (?:ca|cela|celui la|celle la|maintenant|tout de suite|stp|merci|a rien|encore|non|la|du tout))*$", t):
+                return None  # « ne mets pas de piment dans les recettes » : ce n'est pas pour les appareils
+            if d and d["jusqu"] - time.time() > 0.8 and not d.get("annule") and (not de or de & set(d.get("mods") or ())) and self.contraire(t, d["l"]):
+                return self.annuler_depart(texte)
+            gc = self.garder_chauffage(t)
+            if gc:
+                return gc
+            if de & {"volet", "robot", "chauffage", "sapin", "reveil"} and re.search(r"\b(?:demain|ce soir|cette nuit|ce matin|cet apres midi|avant|jusqu|automatiques?|tout seuls?|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|week end|a \d{1,2} ?h)\b", t):
+                sait = bool((self.savoir.table() or {}).get("retenir"))  # rien n'a été mis en pause : le dire, la maison le ferait quand même
+                return {"essentiel": "Je n'ai rien mis en pause", "sous": "Dis par exemple « n'ouvre pas les volets demain matin » ou « pas d'aspirateur ce soir »" if sait else "La maison ne me répond pas là-dessus, redemande dans une minute", "maison": {"genre": "dit"}}
+            return {"essentiel": "D'accord, je ne touche à rien", "sous": "", "maison": {"genre": "dit"}}
+        gc = self.garder_chauffage(t) if re.match(r"^(?:(?:non|ok|et|euh) )*(?:laisse|garde)[rz]? ", t) else None
+        if gc:
+            return gc
+        if re.match(r"^(?:(?:non|ok|et|euh) )*(?:laisse[rz]?|garde[rz]?) (?:tourner |jouer )?(?:la |le |les |l )?(?:tele|tv|musique|son|robots?|aspirateur|chauffage|sapin|volets?)(?: (?:allumee?s?|en marche|tranquilles?|comme ca|ouverts?|fermes?|tourner|jouer|cette nuit|ce soir))*$", t):
+            return {"essentiel": "D'accord, je ne touche à rien", "sous": "", "maison": {"genre": "dit"}}
+        if not stop and not non:
+            return None
+        av = self.etat.get("reponse") or {}
+        if (stop or "annule" in t) and (av.get("maison") or {}).get("genre") == "musique" and qid:  # la musique qu'il vient de demander
+            mz = self.phrase_maison("coupe la musique")
+            r = self.faire_maison(qid, mz, True, dicte) if mz and not self.essai else None
+            if r:
+                return r
+        annule = "annule" in t
+        rp = self.rappel_tout_juste() if annule and not self.essai else None
+        if rp:  # le guichet ne retire qu'un rappel créé par Skynet
+            self.ordre = {"genre": "annule_rappel", "phrase": _court(texte, 60), "uid": rp["uid"], "de": rp["id"], "l": "", "attente": 0}
+            return {"essentiel": "Rappel annulé", "sous": str(rp.get("essentiel") or ""), "maison": {"genre": "dit"}}
+        d = getattr(self, "_depart", None) or {}
+        age = time.time() - d["le"] if d else 9e9
+        if d and d["jusqu"] - time.time() > 0.8 and not d.get("annule"):
+            return self.annuler_depart(texte)
+
+        def part(l, f, suite=()):
+            b = phrases.boutons(l, self.est_absent())
+            self.ordre = {"phrase": _court(texte, 60), "l": l, "attente": 0, "f": f, "s": "", "b": b, "notif": bool(dicte), **({"suite": [{"phrase": "", "l": x} for x in suite]} if suite else {})}
+            return {"essentiel": f, "sous": "", "maison": {"genre": "depart", "l": l, "a": 0, "f": f, "b": b}}
+        if d and age < 600 and annule:  # « … pendant 2 heures » : la fin prévue tombe avec
+            self.oublier_differe([o["id"] for o in self.differes() if str(o["id"]).startswith(str(d["id"])) and not o.get("tient")])
+        if d and age < 600 and not d.get("annule") and (stop or annule):
+            L = [x for x in [d["l"]] + list(d.get("suite") or []) if x.startswith("auto:") and not x.endswith(":on")]
+            if L and (annule or age < 60):  # une pause : levée
+                self.oublier_differe([o["id"] for o in self.differes() if o.get("tient") in L])
+                V = d.get("vieux") or {}
+                M = [V.get(x.split(":")[1]) or "auto:" + x.split(":")[1] + ":on" for x in L]
+                return dict(part(M[0], "Annulé, la pause d'avant reste" if any(not x.endswith(":on") for x in M) else "Annulé, tout reprend comme d'habitude", M[1:]), maison={"genre": "dit"})
+            mod, cible, ordre = d["l"].split(":")
+            if mod in ("volet", "robot") and ordre not in ("stop", "base") and (annule or age < 180):
+                return part(f"{mod}:{cible}:{'stop' if mod == 'volet' else 'base'}", "Volets arrêtés" if mod == "volet" else "Retour à la base")
+            inverse = self.INVERSE.get(f"{mod}:{ordre}")
+            if annule and inverse:
+                return part(f"{mod}:{cible}:{inverse[0]}", inverse[1])
+        if stop:  # « stop » tout court : ce qui bouge ou joue en ce moment
+            r = self.arreter_en_cours(qid, dicte)
+            if r:
+                return r
+        if d and age < 600 and not d.get("annule") and annule and not d["l"].startswith("auto:"):
+            return {"essentiel": "C'est déjà fait" if d["l"].split(":")[2] in ("stop", "base", "pause", "off") else "C'est déjà parti", "sous": d.get("f") or "", "maison": {"genre": "ligne", "l": d["l"], "b": phrases.boutons(d["l"], self.est_absent())}}
+        if annule and self.differes():
+            return self.differer(qid, "annule l'ordre programmé" if re.search(r"\b(?:ordres?|commandes?)\b", t) else "quels ordres sont programmés ?", dicte)
+        if stop or annule and len(t.split()) < 4:
+            return {"essentiel": "Rien à arrêter" if stop else "Rien à annuler", "sous": "Rien ne bouge en ce moment" if stop else "Aucun ordre n'attend", "maison": {"genre": "dit"}}
+        if non and "annule" not in t and not str(av.get("texte") or "").rstrip().endswith("?"):
+            return {"essentiel": "D'accord", "sous": "", "maison": {"genre": "dit"}}  # « non merci », sans question en attente
+        return None
+
+    def regle_du_fil(self, texte, oui):
+        """« ce type de mail, mets-le toujours dans mon fil » → la règle, notée au carnet par la maison après son oui."""
+        m = re.match(r"^À propos du mail de (.{2,80}?) « .{0,220}? » du \d\d/\d\d : (.*)$", texte, re.S)
+        t = savoir.plat(m[2] if m else texte)
+        if not re.search(r"\b(?:mon|le|ton) fil\b", t) or not re.search(r"\b(?:mets?|mettre|garder?|gardes|laisser?|range[rz]?|vont|va|faut|toujours|doit|doivent|veux)\b", t) \
+                or not re.search(r"\bmails?\b|\bce (?:type|genre)\b|\btoujours\b|\bexpediteur\b", t) or re.search(r"\b(?:enleve|retire|sors|arrete|ne (?:mets|veux))\b", t):
+            return None
+        de = m[1].strip() if m else ""
+        if not de:  # « mets toujours les mails d'Amazon dans mon fil » : l'expéditeur est cherché parmi ses mails récents
+            x = re.search(r"\bmails? (?:de |d |du |des )(?:la |le |l )?(.+?) (?:toujours |bien )?(?:dans|sur) (?:mon|le|ton) fil", t) or re.search(r"\bmails? (?:de |d |du |des )(?:la |le |l )?(.+)$", t)
+            if x:
+                lm = self.opts.get("liste_mails") or "todo.skynet_mails"
+                noms = {}
+                for i in (self.ha.lire("todo", "get_items", {"entity_id": lm, "status": ["needs_action", "completed"]}).get(lm) or {}).get("items", []):
+                    try:
+                        d = str(json.loads(i.get("description") or "{}").get("de") or "")
+                    except ValueError:
+                        continue
+                    if d and all(w in savoir.plat(d).split() for w in x[1].split()):
+                        noms[savoir.plat(d)] = d
+                if len(noms) == 1:
+                    de = next(iter(noms.values()))
+        if not de:
+            return None
+        lc = self.opts.get("liste_carnet") or "todo.skynet_carnet"
+        deja = any(savoir.plat(str(i.get("summary") or "").partition(":")[2]) == savoir.plat(de) for i in (self.ha.lire("todo", "get_items", {"entity_id": lc, "status": ["needs_action"]}).get(lc) or {}).get("items", [])
+                   if str(i.get("summary") or "").startswith("Toujours dans le fil"))
+        base = {"sait": True, "bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""}, "sources": [{"quoi": "Ton carnet", "detail": "Tri des mails"}]}
+        if deja:
+            r = {"essentiel": f"C'est déjà le cas pour {de}", "sous": "Pour changer d'avis : la ligne « Toujours dans le fil » du Carnet", "maison": {"genre": "dit"}}
+        elif oui:
+            self.ordre = {"genre": "regle_fil", "phrase": _court(texte, 120), "de": de, "l": "", "attente": 0}
+            r = {"essentiel": f"Les mails de {de} iront toujours dans ton fil", "sous": "Noté dans le Carnet, tu peux le retirer là", "maison": {"genre": "dit"}}
+        else:
+            r = {"essentiel": f"Toujours mettre les mails de {de} dans ton fil ?", "sous": "", "maison": {"genre": "absent", "phrase": texte, "oui": "Oui, toujours"}}
+        t = r["essentiel"] + ("" if r["essentiel"][-1:] == "?" else ".") + (" " + r["sous"] + "." if r["sous"] else "")
+        return dict(base, texte=t, texte_court=t, **r)
+
+    def noter_payee(self, texte, q):
+        """Une question sur la maison que Claude a dû traiter : la phrase et les mots pas expliqués, pour l'apprendre plus tard (revue du dimanche)."""
+        if str(texte).startswith("ESSAI") or not q:
+            return
+        try:
+            l = [x for x in lire_json("payees.json", []) if x.get("demande") != _court(texte, 160)]
+            ecrire_json("payees.json", (l + [{"le": maintenant(self.tz).isoformat(timespec="minutes"), "demande": _court(texte, 160), "sujets": q["sujets"], "mots": q["reste"][:8]}])[-40:])
+            self.publier_rates()
+        except Exception as ex:
+            log("question payée pas notée :", ex)
+
+    def publier_sait(self):
+        """Ce que la maison sait répondre, proposé pendant qu'il écrit (module d'entrée de l'app)."""
+        t = self.savoir.table()
+        try:
+            self.ha.publier(SAIT, str(len(savoir.EXEMPLES)) if t else "0", {"friendly_name": "Skynet · ce que la maison sait", "icon": "mdi:head-question-outline", "version": VERSION,
+                                                                            "phrases": list(savoir.EXEMPLES) if t else [], "jours_en_memoire": len(lire_json("jours.json", {}))})
+        except Exception as ex:
+            log("savoir : publication impossible :", ex)
+
+    def memoire_des_jours(self):
+        """Une fois par jour : les durées d'hier (télé, chauffage, robots, recharge, électricité…) entrent dans la mémoire."""
+        n = maintenant(self.tz)
+        if self.fait.get("jours") == n.date().isoformat() or not self.savoir.table() or (n.hour == 0 and n.minute < 10):
+            return
+        self.fait["jours"] = n.date().isoformat()
+        ecrire_json("fait.json", self.fait)
+        k = self.savoir.lire(n).memoriser(ecrire_json)
+        if k:
+            log(f"mémoire des jours : {k} jour(s) ajouté(s)")
+        self.publier_sait()
+
     def est_absent(self):
         p = self.opts.get("personne")
-        e = (self.ha.etat(p) or {}).get("state") if p else None
+        try:
+            e = (self.ha.etat(p) or {}).get("state") if p else None
+        except Exception as ex:  # la maison ne répond pas : une réponse ne tombe pas pour ça
+            log("présence illisible :", ex)
+            e = None
         return bool(e) and e not in ("home", "unknown", "unavailable")
+
+    # ces phrases-là ne font que répondre : une demande de contrôle (« ESSAI … ») peut les poser, les autres sont seulement reconnues
+    essai = False
+    DIT_SEUL = phrases.QUESTIONS | {"etat", "recap", "nuit", "statut"}
 
     def faire_maison(self, qid, mz, oui=False, dicte=False):
         """Publie la phrase, attend la réponse que la maison dépose, la met en forme. None : pas compris, la demande part en question."""
         self.ordre = None
         if mz["refus"]:
             r = phrases.refus(mz["refus"])
+        elif self.essai and not mz.get("commande") and mz["genre"] not in self.DIT_SEUL:
+            r = {"essentiel": f"Essai : la maison ferait « {mz['phrase']} »", "sous": mz["genre"], "maison": {"genre": "dit"}}
         elif mz.get("commande"):  # 0.34.0 : d'abord à blanc (rien n'est lancé), puis l'ordre, publié avec la réponse
             d = self.demander_maison(qid + "~a", mz, avant=True)
             p = phrases.prevu((d or {}).get("dit"))
-            if d and not p:
+            if d and not p or p and p.get("i") and p.get("r") and (len(mz["phrase"].split()) > 5 or re.match(r"lave[- ](?:vaisselle|linge)", mz["phrase"], re.I)):  # une longue phrase dont la maison ne reconnaît pas la pièce : ce n'était pas un ordre
+                return None
+            if mz.get("compris") and (not p or not p.get("l") or p.get("q")):  # 0.36.0 : un mot rapproché à l'oreille ne vaut que pour un ordre précis
                 return None
             if not p:
                 r = {"essentiel": "La maison ne m'a pas répondu", "sous": "Rien n'est lancé.", "sait": False, "maison": {"genre": "dit"}}
             else:
                 r, self.ordre = phrases.commande(mz["phrase"], p, self.est_absent(), oui, dicte)
-        elif mz["genre"] == "joue" and not oui and self.est_absent():
+                if mz.get("compris"):
+                    r["sous"] = phrases.compris(mz["compris"], r.get("sous"))
+        elif mz["genre"] in ("joue", "reprendre") and not oui and self.est_absent():
             r = phrases.absent(mz["phrase"])
         else:
             r = self.demander_maison(qid, mz)
@@ -7385,9 +7823,517 @@ class Cerveau:
                 "essentiel": "La maison ne m'a pas répondu", "sous": "Regarde si c'est fait avant de redemander.", "sait": False, "maison": {"genre": "dit"}}
             if r is None:
                 return None
+        return self.forme_maison(r)
+
+    @staticmethod
+    def forme_maison(r):
         t = r["essentiel"] + ("" if r["essentiel"][-1:] in "?.!" else ".") + (" " + r["sous"] if r.get("sous") else "")
         return dict({"sait": True, "bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""}, "texte": t, "texte_court": t,
                      "sources": [{"quoi": "La maison", "detail": "Sans appel à Claude"}]}, **r)
+
+    def musique_dite(self, texte):
+        """« mets du jazz dans le bureau » → la phrase « joue … » de la maison (voir maison.musique)."""
+        try:
+            L = [ma for _, _, ma, _ in (self.savoir.table() or {}).get("lecteurs") or []] if self.opts.get("savoir_actif", True) else []
+            E = {ma: str((self.ha.etat(ma) or {}).get("state") or "") for ma in L} if L and re.search(r"musique|autre|chan(?:ge|son)|morceau|titre", texte, re.I) else {}
+            return phrases.musique(texte, "paused" in E.values(), "playing" in E.values(), (self.savoir.table() or {}).get("prenoms") or [])
+        except Exception as ex:
+            log("musique : phrase pas lue :", ex)
+            return None
+
+    def faire_plusieurs(self, qid, texte, oui=False, dicte=False, liste=None, completer=True):
+        """0.36.0 : « ferme les volets et éteins la télé » : chaque ordre est dit à blanc, puis tout part ensemble. None si un morceau n'est pas clair."""
+        try:
+            L = self.maison._reconnues(liste) if liste else self.maison.plusieurs(texte, self.musique_dite, completer)
+        except Exception as ex:
+            log("plusieurs ordres : pas reconnus :", ex)
+            return None
+        L = [x for x in L or [] if x] if liste else L
+        if not L:
+            return None
+        P, dernier = [], None
+        for i, mz in enumerate(L):
+            p = phrases.prevu((self.demander_maison(f"{qid}~{i}", mz, avant=True) or {}).get("dit")) if mz["commande"] else phrases.annonce(mz)
+            if not p or p.get("q") or p.get("i") or not p.get("r") and not p.get("l") and not p.get("d"):
+                return None
+            if str(p.get("l") or "").startswith("robot:") and p.get("t") and any(q.get("l") == p["l"] and q.get("t") for _, q in P):
+                # deux pièces pour le même robot : un seul départ
+                k = next(k for k, (_, q) in enumerate(P) if q.get("l") == p["l"])
+                genres = [re.match(r"(?:\w+\s+)??(aspir|nettoi|nettoy|lav)", x["phrase"], re.I) for x in (P[k][0], mz)]
+                if genres[0] and genres[1] and (genres[0][1].lower() == "aspir") != (genres[1][1].lower() == "aspir"):
+                    lieux = " et ".join(re.sub(r"^\S+\s+", "", x["phrase"]) for x in (P[k][0], mz))
+                    return self.forme_maison({"essentiel": "Le même robot ne peut pas faire les deux", "sous": "Je fais quoi partout ?", "maison": {"genre": "preciser", "choix": [{"nom": "Aspirer", "phrase": f"aspire {lieux}"}, {"nom": "Aspirer et laver", "phrase": f"nettoie {lieux}"}]}})
+                ens = self.maison.reconnaitre(P[k][0]["phrase"] + " et " + re.sub(r"^\S+\s+", "", mz["phrase"]))
+                p2 = phrases.prevu((self.demander_maison(f"{qid}~{i}~e", ens, avant=True) or {}).get("dit")) if ens and ens["commande"] else None
+                if not p2 or p2.get("i") or not p2.get("l"):
+                    return None
+                P[k] = (ens, p2)
+                continue
+            P.append((mz, p))
+        if self.essai and not any(p.get("l") for _, p in P):
+            return self.forme_maison({"essentiel": "Essai : " + ", ".join(p.get("t") or p.get("r") for _, p in P), "sous": "", "maison": {"genre": "dit"}})
+        if not any(p.get("l") and p.get("t") for _, p in P) and any(p.get("t") for _, p in P):  # musique, son, minuteur : tout de suite, l'un après l'autre
+            if not oui and self.est_absent():
+                return self.forme_maison(phrases.absent(phrases.nettoyer(texte)))
+            D = [str(p["r"]) if p.get("r") else str((self.demander_maison(f"{qid}~d{i}", mz) or {}).get("dit") or "").strip() for i, (mz, p) in enumerate(P)]
+            D = [d.rstrip(".") + "." for d in D if d and not d.startswith("§") and d != "Terminé"]
+            return self.forme_maison({"essentiel": D[0].rstrip("."), "sous": " ".join(D[1:]), "maison": {"genre": "dit"}}) if D else None
+        r, self.ordre = phrases.ensemble(phrases.nettoyer(texte), P, self.est_absent(), oui, dicte)
+        return self.forme_maison(r)
+
+    # -- 0.36.0 : un ordre pour plus tard (plus_tard.py) : gardé ici, il survit à un redémarrage ; à l'heure dite, il est donné comme s'il venait d'être dicté
+    RETIENT = {"sapin": "Le sapin est", "volets": "Les volets automatiques sont", "chauffage": "Le chauffage automatique est", "robots": "Les robots sont", "robot_matin": "Le robot du matin est", "salle_de_bain": "La salle de bain de 19 h est", "repas": "La salle à manger de 20 h est"}
+
+    def retenir(self, qid, texte, oui=False, dicte=False):
+        """0.36.0 : ce que la maison fait toute seule, et qu'il ne veut pas cette fois (pauses.py) : « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »,
+        « pas de réveil demain », « demain, grasse matinée ». La pause est tenue par Home Assistant et se lève seule. None : ce n'est pas ce genre de demande."""
+        if not self.opts.get("savoir_actif", True):
+            return None
+        n = maintenant(self.tz)
+        x = pauses.lire(savoir.plat(phrases.nettoyer(texte)), n)
+        if not x or not self.savoir.table().get("retenir"):
+            return None
+        q, sens, d = x["quoi"], x["sens"], getattr(self, "_depart", None) or {}
+        if x["date"] is None and not x["toujours"] and d and d["jusqu"] - time.time() > 0.8 and not d.get("annule") and {"volets": "volet", "robots": "robot"}.get(q, q) in (d.get("mods") or ()) and self.contraire(savoir.plat(phrases.nettoyer(texte)), d["l"]):
+            return self.forme_maison(self.annuler_depart(texte))  # « ne ferme pas les volets », juste après l'ordre : c'est l'ordre qui est annulé
+        if not self.compris_table():
+            return None
+        S, court = self.savoir, _court(phrases.nettoyer(texte), 100)
+        choix = lambda ess, sous, *C: self.forme_maison({"essentiel": ess, "sous": sous, "maison": {"genre": "preciser", "choix": [{"nom": a, "phrase": b, **({"mot": c[0]} if c else {})} for a, b, *c in C][:3 if dicte else 5]}})
+        dit = lambda ess, sous="", l="": self.forme_maison({"essentiel": ess, "sous": sous, "maison": {"genre": "ligne", "l": l, "b": phrases.boutons(l, self.est_absent())} if l else {"genre": "dit"}})
+        j0, demain = n.date(), n.date() + dt.timedelta(days=0 if n.hour < 4 else 1)
+        dehors = [v for v in S._ouverts() if v[0] not in (S.t.get("jamais_seul") or [])]  # ceux que l'automatique ne ferme jamais
+        ferme = S._nuit() and len(dehors) <= 1
+        if x["toujours"]:
+            if q == "volets":
+                if S.s("volets_auto") == "off":
+                    return dit("Les volets automatiques sont déjà arrêtés", "", "auto:volets:off")
+                cette = ("Seulement demain matin", "n'ouvre pas les volets demain matin") if sens == "ouvrir" else ("Seulement ce soir", "ne ferme pas les volets ce soir")
+                return choix("Arrêter les volets automatiques ?", "Ils ne s'ouvriront ni ne se fermeront plus seuls", ("Oui, jusqu'à nouvel ordre", "arrête les volets automatiques jusqu'à nouvel ordre", "Arrêter"), cette + ("Choisir",))
+            if q == "reveil":
+                mz = self.phrase_maison("coupe le réveil")
+                return self.faire_maison(qid, mz, oui, dicte) if mz else None
+            if q == "chauffage":
+                return choix("Jusqu'à quand ?", "Chauffage automatique en pause", ("Cette nuit", "pas de chauffage cette nuit", "Choisir"), ("4 heures", "mets en pause le chauffage automatique pendant 4 heures", "Choisir"), ("Demain toute la journée", "pas de chauffage demain", "Choisir"))
+            if q == "robots":
+                return choix("Jusqu'à quand ?", "Les robots restent à leur base", ("Aujourd'hui", "pas d'aspirateur aujourd'hui", "Choisir"), ("Demain", "pas d'aspirateur demain", "Choisir"))
+        if x["date"] is None:  # rien de dit sur le moment
+            if q == "volets" and sens == "fermer":
+                if not 12 <= n.hour < 23:
+                    return None
+                x = dict(x, date=j0, part="soir")
+            elif q == "volets":
+                if 11 <= n.hour < 17:
+                    return None
+                x = dict(x, date=j0 if 4 <= n.hour < 11 else demain, part="matin")
+            elif q == "chauffage":
+                return choix("Jusqu'à quand ?", "Chauffage automatique en pause", ("Cette nuit", "pas de chauffage cette nuit", "Choisir"), ("4 heures", "mets en pause le chauffage automatique pendant 4 heures", "Choisir"), ("Demain toute la journée", "pas de chauffage demain", "Choisir"))
+            elif q == "robots" and not x["piece"]:
+                return None
+            elif q == "sapin":
+                x = dict(x, date=j0, part=x["part"] or "soir")
+            elif q in ("reveil", "grasse"):
+                x = dict(x, date=j0 if 0 <= n.hour < 10 and q == "grasse" else demain)
+            else:
+                x = dict(x, date=j0, part="soir")
+        quand = pauses.quel_moment(x, n)
+        if x["un"]:
+            return choix("Je retiens tous les volets, pas un seul", "", ("Tous les volets", ("n'ouvre pas les volets " if sens == "ouvrir" else "ne ferme pas les volets ") + quand, "Choisir"))
+        if q == "volets" and sens == "fermer" and x["date"] <= j0 and ferme:
+            return choix("Les volets sont déjà fermés", "", ("Ouvre tous les volets", "ouvre tous les volets"))
+        if x["date"] < j0 or q == "volets" and sens == "ouvrir" and x["date"] == j0 and n.hour >= 12:
+            return None
+        P, extra, dire, gene = [], None, [], []
+
+        def ajoute(y, k, ess, sous=""):
+            deb, fin = pauses.fenetre(y, n, ferme)
+            if fin <= n + dt.timedelta(minutes=2):
+                return
+            deb, fin, autre = self.fusion(k, deb, fin, n)
+            if autre:
+                gene.append((k, autre))
+                return
+            P.append(({"phrase": court, "commande": True, "genre": "retenir", "refus": ""}, {"t": ess, "s": sous or (self.RETIENT.get(k, "En pause") if k in self.RETIENT else "") + (f" en pause {'de ' + pauses.moment(deb, n) + ' à ' if deb else 'jusqu’à '}{pauses.moment(fin, n)}").replace("’", "'"), "l": pauses.ligne(k, deb, fin), "v": True, "f": ess}))
+        reveil_on = S.s("reveil") == "on" and x["date"] and S.s((S.t.get("reveil_jours") or [""] * 7)[x["date"].weekday()]) == "on"
+        h_reveil = (S.s("reveil_heure") or "")[:5]
+        if q == "volets":
+            if S.s("volets_auto") == "off":
+                return dit("Ils ne bougeront pas seuls", "Les volets automatiques sont arrêtés", "auto:volets:off")
+            av = x.get("avant")
+            if av:
+                h = dt.datetime.combine(x["date"], dt.time(*av), self.tz)
+                extra = {"phrase": "ferme tous les volets" if sens == "fermer" else "ouvre tous les volets", "a": h, "dit": "les volets se ferment" if sens == "fermer" else "les volets s'ouvrent"}
+                ajoute(dict(x, avant=None), "volets", f"Les volets {'se fermeront' if sens == 'fermer' else 's’ouvriront'} {plus_tard.dire(h, n)}".replace("’", "'"), "L'automatique est retenu cette fois")
+            else:
+                ajoute(x, "volets", f"Les volets resteront {'ouverts' if sens == 'fermer' else 'fermés'} {quand}")
+                if sens == "ouvrir" and reveil_on and P:
+                    P[0][1]["s"] += f". Mais le réveil de {h_reveil} les ouvre"
+        elif q == "robots":
+            k = x["piece"] or "robots"
+            ajoute(x, k, {"salle_de_bain": "Pas de salle de bain", "repas": "Pas de salle à manger", "robot_matin": "Pas de robot du matin"}.get(k, "Pas d'aspirateur") + f" {quand}")
+        elif q == "sapin" and sens == "allume":  # jamais en pause : la maison l'éteint aussi quand tout le monde est parti. Il est rallumé juste après l'heure où elle l'éteint
+            fin = next((y["q"] for y in seul.prevus(S, n, n + dt.timedelta(hours=20), ("sapin",)) if "éteint" in y["dit"]), None)
+            if x["date"] > j0 or n.hour < 5 or not fin:
+                return None
+            ju = x.get("jusqua")
+            stop = dt.datetime.combine(j0, dt.time(*ju), self.tz) if ju and ju != (0, 0) else None
+            if stop and stop <= n:
+                return None
+            N = []
+            if fin.date() == j0 and (not stop or stop > fin):
+                N.append({"id": qid, "phrase": "allume le sapin", "a": fin.timestamp() + 10, "dit": "le sapin se rallume", "le": n.isoformat(timespec="minutes")})
+            if stop:
+                N.append({"id": qid + "b", "phrase": "éteins le sapin", "a": stop.timestamp(), "dit": "le sapin s'éteint", "le": n.isoformat(timespec="minutes"), "avec": qid})
+            if x["part"] == "nuit" and not stop:  # « toute la nuit » : l'extinction de secours de minuit aussi
+                N.append({"id": qid + "c", "phrase": "allume le sapin", "a": dt.datetime.combine(j0 + dt.timedelta(days=1), dt.time(0, 0, 10), self.tz).timestamp(), "dit": "le sapin se rallume", "le": n.isoformat(timespec="minutes")})
+            finit = f"{stop:%H:%M}" if stop else "demain matin" if x["part"] == "nuit" else "minuit"
+            if N and not self.essai:
+                self._differes = [o for o in self.differes() if "sapin" not in o["phrase"]] + N
+                ecrire_json("differes.json", self._differes)
+            if S.s("sapin") != "on" and not self.essai:
+                r, self.ordre = phrases.commande("allume le sapin", {"t": "Le sapin s'allume", "s": "", "l": "sapin::on", "f": "Le sapin s'allume"}, self.est_absent(), oui, dicte)
+                if not self.ordre:
+                    return self.forme_maison(r)
+                r["sous"] = f"Il reste allumé {quand}, jusqu'à {finit}"
+                return self.forme_maison(r)
+            return self.forme_maison({"essentiel": f"Le sapin restera allumé {quand}", "sous": f"Jusqu'à {finit}", "maison": {"genre": "preciser", "vu": True, "differe": N[0]["id"], "choix": [{"nom": "Annuler", "mot": "Annuler", "ligne": "Si tu changes d'avis", "phrase": "annule les ordres du sapin"}]} if N else {"genre": "dit"}})
+        elif q == "sapin":
+            if S.s("sapin") == "on" and pauses.fenetre(x, n)[0] is None:
+                P.append(({"phrase": "éteins le sapin", "commande": True, "genre": "retenir", "refus": ""}, {"t": "Sapin éteint", "s": "", "l": "sapin::off", "v": True, "f": "Sapin éteint"}))
+            ajoute(x, "sapin", f"Pas de sapin {quand}", f"Il reprend ses horaires {pauses.moment(pauses.fenetre(x, n)[1], n)}")
+        elif q == "chauffage":
+            if S.s("chauffage") not in (None, "off") and pauses.fenetre(x, n)[0] is None:
+                P.append(({"phrase": "arrête le chauffage", "commande": True, "genre": "retenir", "refus": ""}, {"t": "Chauffage arrêté", "s": "", "l": "chauffage::off", "f": "Chauffage arrêté"}))
+            ajoute(x, "chauffage", f"Pas de chauffage {quand}")
+        elif q == "reveil":
+            if S.s("reveil") != "on":
+                return dit(f"Pas de réveil {quand}", "Il est déjà coupé", "reveil::off")
+            if not reveil_on:
+                r = S.r_reveil({"marques": set(), "moment": ""})
+                return dit(f"Pas de réveil {quand}", r["ess"])
+            ajoute(x, "reveil", f"Pas de réveil {quand}", f"Il se remet seul {'demain' if pauses.fenetre(x, n)[1].date() > j0 else 'aujourd’hui'} à 12:00".replace("’", "'"))
+        else:  # grasse matinée : les volets, les robots du matin et le réveil
+            y = {"date": x["date"], "part": "matin", "toujours": False, "un": False, "piece": "", "avant": x.get("avant"), "dit": x["dit"]}
+            f = pauses.fenetre(dict(y, quoi="volets", sens="ouvrir"), n, ferme)[1]
+            noms = (["les volets"] if S.s("volets_auto") != "off" else []) + ["les robots"] + ([f"le réveil de {h_reveil}"] if reveil_on else [])
+            if not sens and not oui:
+                return self.forme_maison({"essentiel": f"Je retiens {savoir.liste(noms)} ?", "sous": f"{quand[:1].upper() + quand[1:]}, jusqu'à {f:%H:%M}", "maison": {"genre": "absent", "phrase": f"laisse-nous dormir {quand}" + (f" avant {f:%H}h{f:%M}" if x.get("avant") else ""), "oui": "Oui, vas-y"}})
+            if S.s("volets_auto") != "off":
+                ajoute(dict(y, quoi="volets", sens="ouvrir"), "volets", f"Les volets resteront fermés {quand}")
+            ajoute(dict(y, quoi="robots", sens=""), "robots", "pas d'aspirateur")
+            if reveil_on:
+                ajoute(dict(y, quoi="reveil", sens=""), "reveil", "pas de réveil")
+            dire = [f"Grasse matinée {quand}", f"{savoir.liste(noms)[:1].upper() + savoir.liste(noms)[1:]} attendent jusqu'à {f:%H:%M}"]
+        if gene and not P:
+            return choix("Je ne tiens qu'une pause à la fois", f"{self.RETIENT.get(gene[0][0], 'Déjà')} déjà en pause {gene[0][1]}", ("Lever celle-là d'abord", "remets " + (S.t["retenir"].get(gene[0][0]) or ["les volets automatiques"])[0].replace("les robots", "les passages des robots"), "Lever"))
+        if not P:
+            return None
+        if self.essai:
+            return self.forme_maison({"essentiel": "Essai : " + P[-1][1]["t"], "sous": " ".join(p["l"] for _, p in P), "maison": {"genre": "dit"}})
+        if q == "sapin" and len(P) > 1:
+            dire = [P[1][1]["t"], P[1][1]["s"]]
+        if q == "chauffage" and len(P) > 1:
+            dire = [P[1][1]["t"], f"Je l'arrête, il reprend seul {pauses.moment(pauses.fenetre(x, n)[1], n)}"]
+        r, self.ordre = phrases.ensemble(court, P, self.est_absent(), oui, dicte)
+        if dire and not self.ordre:
+            r["sous"] = f"{dire[0]} ({dire[1][:1].lower() + dire[1][1:]}) : je le fais quand même ?"
+        if self.ordre:
+            for _, p in P:
+                if p["l"].startswith("auto:reveil:"):  # la maison ne dit pas quand il revient : retenu ici
+                    ecrire_json("retours.json", {"reveil": pauses.fenetre(dict(x, quoi="reveil"), n)[1].isoformat()})
+            if dire:
+                r["essentiel"], r["sous"] = dire
+                self.ordre["f"], self.ordre["s"] = dire
+                r["maison"]["f"] = dire[0]
+            if len(P) > 1 and P[0][1]["l"].startswith("auto:"):
+                r["maison"]["b"] = self.ordre["b"] = phrases.boutons(P[0][1]["l"], self.est_absent()) if len(P) == 1 else []
+            if extra:  # « avant 22 h » : à 22 h, l'ordre part
+                self._differes = [o for o in self.differes() if not (o["phrase"] == extra["phrase"] and abs(o["a"] - extra["a"].timestamp()) < 60)] + [{"id": qid, "phrase": extra["phrase"], "a": extra["a"].timestamp(), "dit": extra["dit"], "le": n.isoformat(timespec="minutes"), "tient": P[0][1]["l"]}]
+                ecrire_json("differes.json", self._differes)
+        return self.forme_maison(r)
+
+    # « … pendant 2 heures », « … jusqu'à 22 h » : l'ordre maintenant, et l'inverse à la fin
+    ENSUITE = (("tele::on", "éteins la télé", "la télé s'éteint"), ("tele::off", "allume la télé", "la télé se rallume"), ("sapin::on", "éteins le sapin", "le sapin s'éteint"), ("sapin::off", "allume le sapin", "le sapin se rallume"),
+               ("recharge::pause", "reprends la recharge", "la recharge reprend"), ("recharge::reprendre", "arrête la recharge", "la recharge se met en pause"), ("chauffage::", "remets le chauffage en automatique", "le chauffage repasse en automatique"))
+
+    def le_temps_de(self, qid, texte, oui=False, dicte=False):
+        """None : pas de durée dans la phrase, ou rien à inverser : la demande suit son chemin."""
+        n = maintenant(self.tz)
+        x = plus_tard.pendant(phrases.nettoyer(texte), n)
+        if not x or not x["phrase"]:
+            return None
+        ph = x["phrase"]
+        ch = re.match(r"^(?:laisse|garde|mets|met|passe)[rz]?\s+(?:le )?(?:chauffage|clim)\s+(?:à|a)\s+(\d{2})\b", ph, re.I)
+        if ch:
+            ph = f"mets le chauffage à {ch[1]}"
+        mu = self.musique_dite(ph)
+        mz = self.phrase_maison((mu[0] if mu and mu[0] and mu[0][0] != "?" and not mu[1] else "") or ph)
+        if not mz or mz["refus"]:
+            return None
+        l = ""
+        if mz["commande"]:
+            p = phrases.prevu((self.demander_maison(qid + "~p", mz, avant=True) or {}).get("dit"))
+            l = str((p or {}).get("l") or "")
+            if p and p.get("r") and (not l or l.endswith(":")):  # rien en route, impossible : dit tel quel
+                return self.forme_maison({"essentiel": str(p["r"]), "sous": str(p.get("s") or ""), "maison": {"genre": "dit"}})
+            if not p or p.get("i") or not l:
+                return None
+        if x["nuit"] and not x["fin"]:  # « chauffage à 21 toute la nuit » : l'ordre tient déjà jusqu'au prochain horaire
+            return self.faire_maison(qid, mz, oui, dicte) if l.startswith("chauffage::") and not l.endswith(":off") else None
+        if l == "sapin::on" and x["fin"] and x["fin"].date() == n.date():  # la maison l'éteint à son heure : c'est « laisse-le allumé jusqu'à … »
+            return self.retenir(qid, f"laisse le sapin allumé jusqu'à {x['fin']:%H}h{x['fin']:%M}", oui, dicte)
+        if l == "chauffage::off" and x["fin"] and self.compris_table():  # l'automatique le rallumerait avant : il attend aussi
+            _, f, _ = self.fusion("chauffage", None, x["fin"], n)
+            P = [({"phrase": "arrête le chauffage"}, {"t": "Chauffage arrêté", "s": "", "l": l, "f": "Chauffage arrêté"})] if self.savoir.s("chauffage") not in (None, "off") else []
+            t = f"Pas de chauffage jusqu'à {pauses.moment(f, n)}"
+            P.append(({"phrase": texte}, {"t": t, "s": "Il reprend seul", "l": pauses.ligne("chauffage", None, f), "v": True, "f": t}))
+            r, self.ordre = phrases.ensemble(_court(texte, 100), P, self.est_absent(), oui, dicte)
+            if self.ordre and len(P) > 1:
+                r["essentiel"], r["sous"] = t, "Je l'arrête, il reprend seul"
+                self.ordre["f"], self.ordre["s"], r["maison"]["f"] = t, "Il reprend seul", t
+            return self.forme_maison(r)
+        if l.startswith("chauffage::") and x["fin"]:  # un ordre à la main tient jusqu'au prochain horaire, pas plus : la réponse habituelle le dit
+            H = [dt.datetime.combine(n.date() + dt.timedelta(days=k), dt.time(int(h[:2]), int(h[3:5])), self.tz) for k in (0, 1) for h in ((self.savoir.table() or {}).get("chauffe") or {}).get("horaires") or []]
+            if any(n < h <= x["fin"] + dt.timedelta(minutes=5) for h in H):
+                return self.faire_maison(qid, mz, oui, dicte)
+        fin = next(((b, c) for a, b, c in self.ENSUITE if l == a or a.endswith("::") and l.startswith(a)), None)
+        v = re.match(r"^(ferme|ouvre)\b(.*)$", mz["phrase"], re.I)
+        if l.startswith("volet:") and v and l.split(":")[2] in ("ouvrir", "fermer"):
+            o = "ouvre" if v[1].lower() == "ferme" else "ferme"
+            fin = (o + v[2], f"« {o}{v[2]} »")
+        elif l.startswith("robot:") and l.endswith(":pause"):
+            q = {"rdc": "le robot du bas", "1er": "le robot de l'étage", "m1": "le robot du garage"}.get(l.split(":")[1])
+            fin = (f"reprends {q or 'les robots'}", f"{q} reprend" if q else "les robots reprennent")
+        elif mz["genre"] == "joue":
+            fin = ("coupe la musique", "la musique s'arrête")
+        elif mz["genre"] == "stop_musique":
+            fin = ("reprends la musique", "la musique reprend")
+        if not fin:
+            return None
+        if not x["fin"]:
+            return self.forme_maison({"essentiel": "Jusqu'à quelle heure ?", "sous": "Dis par exemple « pendant 2 heures » ou « jusqu'à 22 h »", "maison": {"genre": "preciser", "choix": [
+                {"nom": "Pendant 1 heure", "phrase": f"{ph} pendant 1 heure", "mot": "Choisir"}, {"nom": "Pendant 2 heures", "phrase": f"{ph} pendant 2 heures", "mot": "Choisir"}]}})
+        if x["fin"] <= n + dt.timedelta(seconds=30) or x["fin"] > n + dt.timedelta(hours=48):
+            return None
+        fait = self.faire_maison(qid, mz, oui, dicte)
+        g = ((fait or {}).get("maison") or {}).get("genre")
+        if not fait or g == "preciser":
+            return fait
+        if g == "absent":  # pas chez lui : la durée reste dans la demande à confirmer
+            fait["maison"]["phrase"] = texte
+            return fait
+        quand = plus_tard.dire(x["fin"], n)
+        dit_v = self.DIT_LIGNE.get(l.replace("fermer", "ouvrir") if l.endswith("fermer") else l.replace("ouvrir", "fermer")) if l.startswith("volet:") else None
+        fait["sous"] = f"Puis {dit_v or fin[1]} {quand}" + (f". {fait['sous']}" if fait.get("sous") and not l.startswith("chauffage::") else "")
+        if self.essai:
+            return self.forme_maison({k: fait[k] for k in ("essentiel", "sous", "maison")})
+        d = {"id": qid, "phrase": fin[0], "a": x["fin"].timestamp(), "dit": dit_v or fin[1], "le": n.isoformat(timespec="minutes")}
+        tient = self.tenir_volets({"l": "volet:tout:" + ("ouvrir" if l.endswith("fermer") else "fermer")}, x["fin"], n) if l.startswith("volet:tout:") else ""
+        if tient:
+            d["tient"] = tient
+            if self.ordre:
+                self.ordre["suite"] = list(self.ordre.get("suite") or []) + [{"phrase": "", "l": tient}]
+            else:
+                self.ordre = {"phrase": _court(texte, 60), "l": tient, "attente": 0, "f": "", "s": "", "b": [], "notif": False, "muet": True}
+        self._differes = [o for o in self.differes() if not (o["phrase"] == d["phrase"] and abs(o["a"] - d["a"]) < 60)] + [d]
+        ecrire_json("differes.json", self._differes)
+        if self.ordre and self.ordre.get("l") == l:
+            self.ordre["s"] = fait["sous"]
+        return self.forme_maison({k: fait[k] for k in ("essentiel", "sous", "maison")})
+
+    PROGRAMMES = re.compile(r"\b(?:ordres?|commandes?)\b.*\b(?:programmee?s?|en attente|prevue?s?)\b|\b(?:qu est ce qui est|qu est ce que tu as|qu as tu|tu as|quoi|rien|quelque chose|de|est) (?:quoi )?(?:deja )?programmee?s?\b(?! (?:de|du|des|pour|la|cette|demain|ce|au|tele)\b)|^(?:les |mes )?ordres?$")
+    DEPROGRAMME = re.compile(r"^(?:(?:ok|non|finalement|et|bon) )*(?:annule|supprime|enleve|retire|oublie|laisse tomber|deprogramme)[rz]?\b.*\b(?:ordres?|commandes?|programmee?s?|programmation|prevue?s?|\d{1,2} ?(?:h|\d\d))\b")
+
+    def differes(self):
+        if getattr(self, "_differes", None) is None:
+            self._differes = [d for d in lire_json("differes.json", []) if isinstance(d, dict) and d.get("phrase") and d.get("a")]
+        return self._differes
+
+    def oublier_differe(self, ids):
+        self._differes = [d for d in self.differes() if d["id"] not in ids]
+        ecrire_json("differes.json", self._differes)
+
+    def coucher(self, texte):
+        """L'heure du prochain coucher de soleil, lue seulement si la phrase en parle."""
+        if not re.search(r"nuit|soleil", texte, re.I):
+            return None
+        try:
+            return dt.datetime.fromisoformat(((self.ha.etat("sun.sun") or {}).get("attributes") or {})["next_setting"]).astimezone(self.tz)
+        except Exception:
+            return None
+
+    def dire_differe(self, d, n):
+        q = dt.datetime.fromtimestamp(d["a"], self.tz)
+        return f"{phrases._maj(plus_tard.dire(q, n))}, {d['dit']}"
+
+    def differer(self, qid, texte, dicte=False):
+        """« ferme les volets à 22 h » → l'ordre est gardé pour 22:00. Aussi « quels ordres sont programmés ? » et « annule l'ordre de 22:00 ». None : ce n'en est pas un."""
+        n = maintenant(self.tz)
+        t, L = savoir.plat(phrases.nettoyer(texte)), sorted(self.differes(), key=lambda d: d["a"])
+        heure = lambda d: dt.datetime.fromtimestamp(d["a"], self.tz).strftime("%H:%M")
+        annuler = lambda d: {"nom": f"Annuler {heure(d)}", "ligne": self.dire_differe(d, n), "mot": "Annuler", "phrase": f"annule l'ordre de {heure(d)}"}  # « nom » : dans la notification ; « ligne » et « mot » : à l'écran
+        if re.match(r"^annule les ordres du sapin$", t):
+            self._differes = [o for o in L if "sapin" not in o["phrase"]]
+            ecrire_json("differes.json", self._differes)
+            return {"essentiel": "Annulé, le sapin suit ses horaires", "sous": "", "maison": {"genre": "dit"}}
+        if self.DEPROGRAMME.match(t) and not re.search(r"rappel|minuteur|reveil|mission|commande (?:drive|amazon)", t):
+            if not L:
+                return {"essentiel": "Aucun ordre n'est programmé", "sous": "", "maison": {"genre": "dit"}} if re.search(r"ordre|programm", t) else None
+            x = re.search(r"\b(\d{1,2}) ?h? ?(\d{2})?\b", t)
+            K = [d for d in L if x and heure(d) == f"{int(x[1]):02d}:{x[2] or '00'}"] if x else L if len(L) == 1 or re.search(r"\btou[st]|\bles\b|\bmes\b", t) else []
+            if not K:
+                return {"essentiel": "Lequel ?", "sous": "", "maison": {"genre": "preciser", "choix": [annuler(d) for d in L[:3 if dicte else 6]]}}
+            self.oublier_differe([d["id"] for d in K])
+            T = [d["tient"] for d in K if d.get("tient")]
+            if T:
+                self.ordre = {"phrase": _court(texte, 60), "l": "auto:" + T[0].split(":")[1] + ":on", "attente": 0, "f": "Annulé, tout reprend comme d'habitude", "s": "", "b": [], "notif": bool(dicte)}
+            return {"essentiel": "Annulé, rien ne partira" + (f" à {heure(K[0])}" if len(K) == 1 else ""), "sous": "", "maison": {"genre": "dit"}}
+        if self.PROGRAMMES.search(t) and len(t.split()) < 12 and not re.search(r"\b(?:rappels?|reveil|minuteurs?|briefs?|missions?|mails?|recettes?|drive|amazon|tele)\b", t):
+            if not L:
+                return {"essentiel": "Aucun ordre n'est programmé", "sous": "Dis par exemple « éteins la télé dans 30 minutes »", "maison": {"genre": "dit"}}
+            un = len(L) == 1
+            return {"essentiel": self.dire_differe(L[0], n) if un else f"{len(L)} ordres programmés", "sous": ". ".join(self.dire_differe(d, n) for d in L[:4]) if dicte and not un else "",
+                    "maison": {"genre": "preciser", "vu": True, "choix": [dict(annuler(L[0]), ligne="Si tu changes d'avis")] if un else [annuler(d) for d in L[:3 if dicte else 6]]}}
+        x = plus_tard.lire(phrases.nettoyer(texte), n, self.coucher(texte))
+        if not x or not x["phrase"] or courses_direct(texte):
+            return None
+        ph = x["phrase"]
+        y = re.match(r"^(.*\b(?:chauffage|clim)\b)[^\d]*$", ph, re.I)
+        d19 = re.search(r"\b(?:à|a)\s+(1[89]|2[0-5])\s*h(?:eures?)?\b", texte, re.I)
+        if y and d19 and not re.search(r"arr[êe]t|coupe|[ée]tei|auto", ph, re.I):  # « mets le chauffage à 19h »
+            return {"essentiel": f"{d19[1]} degrés, ou {d19[1]} heures ?", "sous": "", "maison": {"genre": "preciser", "choix": [{"nom": f"{d19[1]} degrés", "mot": "Lancer", "phrase": f"chauffage à {d19[1]}"}, {"nom": f"À 21, à {d19[1]} h", "mot": "Programmer", "phrase": f"chauffage à 21 à {d19[1]}:00"}]}}
+        mu = self.musique_dite(ph)
+        ph = mu[0] if mu and mu[0] and mu[0][0] != "?" else ph
+        mz, dit, p = self.phrase_maison(ph), "", None
+        if mz and not mz["refus"] and mz["commande"]:
+            p = phrases.prevu((self.demander_maison(qid + "~p", mz, avant=True) or {}).get("dit"))
+            if not p or p.get("r") and not p.get("l"):  # pas compris, ou une pièce qu'il ne connaît pas
+                return None if not p else {"essentiel": str(p["r"]), "sous": str(p.get("s") or ""), "maison": {"genre": "dit"}}
+            dit = str(p.get("t") or "") + (f" ({str(p['s'])[:1].lower() + str(p['s'])[1:]})" if p.get("t") and p.get("s") and str(p.get("l") or "").startswith("robot:") else "")
+        elif mz and not mz["refus"] and mz["genre"] in phrases.DITS:
+            dit = phrases.annonce(mz)["t"]
+        elif not (mz is None and (self.TOUT_ETEINDRE.match(savoir.plat(ph)) or self.maison.plusieurs(ph, self.musique_dite))):
+            return None  # ce n'est pas un ordre à la maison : la demande suit son chemin
+        if p and not dit and p.get("l"):  # « déjà ouverts » maintenant, mais pas à l'heure dite
+            dit = self.DIT_LIGNE.get(p["l"], "")
+        if p and p.get("i") and p.get("t") and self.maison.plusieurs(ph, self.musique_dite):
+            dit = ""  # deux robots : la réponse à blanc n'en connaît qu'un
+        dit = (dit[:1].lower() + dit[1:]) if dit else "tout s'éteint" if self.TOUT_ETEINDRE.match(savoir.plat(ph)) else f"« {ph} »"
+        quand = lambda q: f"{ph} {plus_tard.dire(q, n)}"
+        if p and p.get("q"):  # « aspire tout à 18 h » : la même question, l'heure en plus
+            q = x.get("quand")
+            return {"essentiel": str(p["q"]), "sous": "", "maison": {"genre": "preciser", "choix": [{"nom": str(c.get("nom"))[:30], "phrase": str(c.get("phrase")) + (" " + plus_tard.dire(q, n) if q else "")} for c in p.get("choix") or [] if c.get("phrase")][:3]}}
+        if x.get("evenement"):
+            return {"essentiel": "Je ne sais pas encore attendre ce moment-là", "sous": "Je peux le faire à une heure précise", "maison": {"genre": "preciser", "ordre_heure": ph, "choix": [{"nom": "Maintenant", "phrase": ph}, {"nom": "Dans 1 h", "mot": "Programmer", "phrase": f"{ph} dans 1 heure"}]}}
+        if x.get("deux") or x.get("flou"):
+            C = x.get("deux") or plus_tard.heures(x["flou"], n)
+            return {"essentiel": "À quelle heure ?", "sous": dit[:1].upper() + dit[1:], "maison": {"genre": "preciser", "ordre_heure": ph, "choix": [{"nom": plus_tard.dire(q, n, True), "mot": "Programmer", "phrase": quand(q)} for q in C]}}
+        q = x["quand"]
+        if q > n + dt.timedelta(hours=48):
+            return {"essentiel": "Je programme sur deux jours, pas plus", "sous": "Je peux te le rappeler à ce moment-là", "maison": {"genre": "preciser", "choix": [{"nom": "Me le rappeler", "mot": "Créer", "phrase": f"rappelle-moi {plus_tard.dire(q, n)} : {ph}"}]}}
+        d = {"id": qid, "phrase": ph, "a": q.timestamp(), "dit": dit, "le": n.isoformat(timespec="minutes")}
+        tient = self.tenir_volets(p, q, n)
+        if tient:
+            d["tient"] = tient
+        if self.essai:
+            return {"essentiel": "Essai : " + self.dire_differe(d, n), "sous": "", "maison": {"genre": "dit"}}
+        if len(L) >= 10:
+            return {"essentiel": "Déjà 10 ordres programmés", "sous": "Annules-en un d'abord", "maison": {"genre": "dit"}}
+        self._differes = [o for o in self.differes() if not (o["phrase"] == ph and abs(o["a"] - d["a"]) < 60)] + [d]
+        ecrire_json("differes.json", self._differes)
+        log(f"ordre programmé pour {q.strftime('%d/%m %H:%M')}")
+        lache = getattr(self, "_tenait", None) if not tient else None
+        self._tenait = None
+        if tient or lache:
+            self.ordre = {"phrase": _court(texte, 60), "l": tient or "auto:volets:on", "attente": 0, "f": "", "s": "", "b": [], "notif": False, "muet": True}
+        return {"essentiel": self.dire_differe(d, n), "sous": ("Ils ne s'ouvriront pas seuls avant" if "ouvr" in dit else "Ils ne se fermeront pas seuls avant") if tient else "", "maison": {"genre": "preciser", "vu": True, "differe": qid, "ordre_heure": ph, "choix": [dict(annuler(d), nom="Annuler", ligne="Si tu changes d'avis")]}}
+
+    DIT_LIGNE = {"volet:tout:ouvrir": "les volets s'ouvrent", "volet:tout:fermer": "les volets se ferment", "volet:rdc:ouvrir": "les volets du bas s'ouvrent", "volet:rdc:fermer": "les volets du bas se ferment", "volet:etage:ouvrir": "les volets de l'étage s'ouvrent",
+                 "volet:etage:fermer": "les volets de l'étage se ferment", "tele::on": "la télé s'allume", "tele::off": "la télé s'éteint", "sapin::on": "le sapin s'allume", "sapin::off": "le sapin s'éteint", "chauffage::off": "le chauffage s'arrête", "chauffage::19": "chauffage à 19",
+                 "chauffage::21": "chauffage à 21", "chauffage::22": "chauffage à 22", "recharge::pause": "la recharge se met en pause", "recharge::reprendre": "la voiture charge"}
+
+    def fusion(self, k, deb, fin, n):
+        """Une seule pause par automatisme chez Home Assistant : celle qu'il demande et celle qui existe déjà n'en font qu'une si elles se touchent.
+        → (début ou None = tout de suite, fin, autre pause qui empêche ou "")."""
+        S, d0 = self.savoir, deb or n
+        autre = ""
+        for e in (S.t.get("retenir") or {}).get(k, ["", []])[1]:
+            p, c = (S.a("pauses", "paused") or {}).get(e), (S.a("pauses", "scheduled") or {}).get(e)
+            a, b = (n, S.q(p.get("resume_at"))) if p else (S.q(c.get("disable_at")), S.q(c.get("resume_at"))) if c else (None, None)
+            if not a or not b or b <= n:
+                continue
+            if a <= fin + dt.timedelta(hours=1) and d0 <= b + dt.timedelta(hours=1):
+                d0, fin = min(d0, a), max(fin, b)
+                self._vieux = dict(getattr(self, "_vieux", None) or {}, **{k: pauses.ligne(k, None if a <= n else a, b)})  # « annule » la remettra
+            else:
+                autre = ("" if a <= n else "de " + pauses.moment(a, n) + " à ") + ("jusqu'à " if a <= n else "") + pauses.moment(b, n)
+        return (None if d0 <= n + dt.timedelta(minutes=1) else d0), fin, autre
+
+    def tenir_volets(self, p, q, n):
+        """« ferme les volets à 22 h » : l'automatique les fermerait à la tombée de la nuit. Il est retenu cette fois-là : la ligne à publier, ou « »."""
+        m = re.match(r"volet:tout:(ouvrir|fermer)$", str((p or {}).get("l") or ""))
+        try:
+            if not m or self.essai or self.est_absent() or not self.compris_table() or self.savoir.s("volets_auto") == "off":
+                return ""
+            L = [x["q"] for x in seul.prevus(self.savoir, n, q, ("volets",)) if ("ouvr" in x["dit"]) == (m[1] == "ouvrir") and (not x["non"] or x["non"] == "pause" and getattr(self, "_tenait", None)) and (q - x["q"]).total_seconds() < 43200]
+            if not L:
+                return ""
+            y = {"quoi": "volets", "sens": m[1], "part": "matin" if m[1] == "ouvrir" else "soir", "date": L[-1].date(), "avant": None}
+            deb, fin = pauses.fenetre(y, n, self.savoir._nuit() and len(self.savoir._ouverts()) <= 1)
+            if not getattr(self, "_tenait", None):
+                deb, fin, autre = self.fusion("volets", deb, fin, n)
+                if autre:  # une autre pause est prévue, plus loin : elle reste
+                    return ""
+            return pauses.ligne("volets", deb, fin)
+        except Exception as ex:
+            log("volets automatiques : pas retenus :", ex)
+            return ""
+
+    DOUX = re.compile(r"^(?:volet:\w+:(?:fermer|stop)|robot:\w+:base|(?:tele|sapin|chauffage)::off|recharge::pause)$")  # jamais le silence des caméras : il demande toujours
+
+    def guetter_differes(self):
+        """À l'heure dite, l'ordre est donné comme une phrase dictée : la notification laisse 10 s pour annuler. Absent : seul ce qui ferme, coupe ou arrête part sans demander."""
+        n = time.time()
+        dus = [d for d in self.differes() if d["a"] <= n]
+        if dus and n - dus[0]["a"] <= 900:
+            try:
+                self.ha.config()
+            except Exception:  # Home Assistant redémarre : l'ordre attend, un quart d'heure au plus
+                return
+        for d in dus:
+            self.oublier_differe([d["id"]])
+            qid, m = "v" + str(int(n * 1000)), maintenant(self.tz)
+            if n - d["a"] > 900:  # le cerveau était arrêté à ce moment-là : rien ne part en retard sans son accord
+                log("ordre programmé manqué :", d["phrase"])
+                q = dt.datetime.fromtimestamp(d["a"], self.tz)
+                r = self.forme_maison({"essentiel": f"Pas fait à {q.strftime('%H:%M')} : « {d['phrase']} »", "sous": "Je redémarrais à ce moment-là", "maison": {"genre": "preciser", "choix": [{"nom": "Le faire maintenant", "phrase": d["phrase"]}]}})
+                self.etat["reponse"] = dict({k: v for k, v in r.items() if v not in (None, "", [], {})}, id=qid, le=m.isoformat(timespec="seconds"))
+                self.publier()
+                continue
+            doux = False
+            if self.est_absent():
+                try:
+                    mz = self.maison.reconnaitre(d["phrase"])
+                    p = phrases.prevu((self.demander_maison(qid + "~p", mz, avant=True) or {}).get("dit")) if mz and mz["commande"] else None
+                    doux = bool(p and self.DOUX.search(str(p.get("l") or ""))) or bool(mz and mz["genre"] in ("stop_musique",)) or bool(self.TOUT_ETEINDRE.match(savoir.plat(d["phrase"])))
+                except Exception as ex:
+                    log("ordre programmé : pas vérifié :", ex)
+            log("ordre programmé, à l'heure :", d["phrase"])
+            self.question(qid, d["phrase"], m, oui=doux)
+
+    TOUT_ETEINDRE = re.compile(r"^(?:(?:ok|bon|allez|et|tu peux|vas y) )*(?:eteins?|eteint|eteindre|coupe[rz]?) (?:moi )?tout(?: (?:dans|a) la maison| en bas| ce qui est allume| ce qui marche)?$|^tout (?:eteindre|couper)$")
+
+    def tout_eteindre(self, qid, texte, oui, dicte):
+        """« éteins tout » : la télé, le sapin et la musique, seulement ceux qui marchent. Un seul compte à rebours."""
+        if not self.TOUT_ETEINDRE.match(savoir.plat(phrases.nettoyer(texte))) or not self.compris_table():
+            return None
+        L = self.savoir._allumes()
+        if not L:
+            return self.forme_maison({"essentiel": "Tout est déjà éteint", "sous": "Télé, sapin et musique", "maison": {"genre": "dit"}})
+        if len(L) == 1:
+            mz = self.phrase_maison(L[0][1])
+            return self.faire_maison(qid, mz, oui, dicte) if mz else None
+        return self.faire_plusieurs(qid, texte, oui, dicte, [c for _, c, _ in L])
 
     def demander_maison(self, qid, mz, avant=False):
         """Publie la phrase et attend la réponse que la maison dépose (25 s au plus)."""
@@ -7441,15 +8387,166 @@ class Cerveau:
                 self.compter("question_simple")
                 log(f"question {qid} : ses rappels ({rp['rappels']['type']})")
                 raise _Simple()
-            mz = self.phrase_maison(texte)
-            fait = self.faire_maison(qid, mz, oui, notif or qid.startswith("v")) if mz else None
+            dicte = notif or qid.startswith("v")
+            if notif:
+                rep["notif"] = True
+            # 0.36.0 : « ESSAI ferme les volets » (contrôles) : tout est lu comme une vraie demande, mais aucun ordre ne part
+            self.essai = texte.startswith("ESSAI")
+            net = re.sub(r"^ESSAI[\s:,–-]*", "", texte) if self.essai else texte
+            sq, neuve = None, not oui
+            if neuve and self.opts.get("maison_actif", True):
+                sq = self.suite_de_question(qid, net)
+                if sq and sq[0]:
+                    texte = net = sq[0]
+                    oui = sq[1]
+            rf = None
+            if self.opts.get("maison_actif", True) and sq != ("", False) and not courses_direct(net):
+                try:
+                    rf = self.retenir(qid, net, oui, dicte) or self.le_temps_de(qid, net, oui, dicte)  # « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »
+                except Exception as ex:
+                    log("à retenir : pas lu :", ex)
+                    traceback.print_exc()
+            if rf:
+                rep.update(rf)
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("maison")
+                raise _Simple()
+            if neuve and self.opts.get("maison_actif", True):
+                rf = self.annule_ou_stop(net, dicte, qid) if not sq else None
+                if sq == ("", False):
+                    rf = {"essentiel": "D'accord, rien n'est lancé", "sous": "", "maison": {"genre": "dit"}}
+                elif not rf and self.MERCI.match(savoir.plat(net)):
+                    rf = {"essentiel": "Avec plaisir", "sous": "", "maison": {"genre": "dit"}}
+                elif not rf and not sq and self.OUI.match(savoir.plat(net)) and not str((self.etat.get("reponse") or {}).get("texte") or "").rstrip().endswith("?"):
+                    rf = {"essentiel": "D'accord", "sous": "", "maison": {"genre": "dit"}}  # « ok », sans question en attente
+                if rf:
+                    rep.update(self.forme_maison(rf))
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("question_simple")
+                    raise _Simple()
+            try:
+                rf = self.regle_du_fil(net, oui)  # 0.36.0 : « ce type de mail, toujours dans mon fil »
+            except Exception as ex:
+                log("règle du fil : illisible :", ex)
+                rf = None
+            if rf:
+                rep.update(rf)
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("question_simple")
+                raise _Simple()
+            if not oui and self.opts.get("maison_actif", True):  # « chauffage 21 », « télé off », « fermer volet cuisine »
+                tg = phrases.telegramme(net) if not courses_direct(net) else ""
+                if tg and tg.lower() != phrases.nettoyer(net).lower() and self.phrase_maison(tg):
+                    net = tg
+                elif not courses_direct(net) and not phrases.A_SKYNET.search(net.lower()):
+                    net = phrases.simplifier(net)  # « oui, tu peux me fermer les volets ? » → « ferme les volets »
+            if not oui and self.opts.get("maison_actif", True):  # « éteins la télé dans 30 minutes », « ferme les volets à 22 h »
+                try:
+                    rf = self.differer(qid, net, dicte)
+                except Exception as ex:
+                    log("ordre pour plus tard : pas lu :", ex)
+                    traceback.print_exc()
+                    rf = None
+                if rf:
+                    rep.update(self.forme_maison(rf))
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("maison")
+                    raise _Simple()
+            # 0.36.0 : ce que la maison sait, d'abord ; puis ses phrases ; puis les mots mal entendus. Claude ne vient qu'après.
+            pe = savoir.petite(net, n) if not oui and self.opts.get("savoir_actif", True) else None
+            if pe:  # l'heure, la date, une fête, « tu m'entends ? »
+                rep.update(self.forme_maison({"essentiel": pe[0], "sous": pe[1], "maison": {"genre": "dit"}}))
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("savoir")
+                raise _Simple()
+            mp = self.savoir.minuteur_plus(net) if not oui and self.opts.get("savoir_actif", True) and self.savoir.PLUS.search(savoir.plat(net)) and self.compris_table() else None
+            if mp:
+                rep.update(mp)
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("savoir")
+                raise _Simple()
+            ts = None
+            if not oui and self.opts.get("savoir_actif", True) and seul.parle(savoir.plat(net)) and self.compris_table():
+                try:  # « les volets se ferment à quelle heure ? », « pourquoi le chauffage est coupé ? » : ce que la maison fait toute seule
+                    ts = self.savoir.tout_seul(net)
+                except Exception as ex:
+                    log("ce que la maison fait seule : illisible :", ex)
+                    traceback.print_exc()
+            if ts:
+                if (ts.get("maison") or {}).get("l"):
+                    ts["maison"]["b"] = phrases.boutons(ts["maison"]["l"], self.est_absent())
+                rep.update(ts)
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("savoir")
+                raise _Simple()
+            be = self.savoir.besoin(net) if not oui and self.opts.get("savoir_actif", True) and self.savoir.parle_besoin(net) and self.compris_table() else None
+            if be:  # « j'ai froid », « bonne nuit », « on part » : les commandes utiles maintenant, à lui de choisir
+                rep.update(be)
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("savoir")
+                raise _Simple()
+            mq = self.compris_maison(net, n) if not oui else None
+            su = self.repond_maison(mq, n) if mq and not savoir.maison_dabord(mq) else None
+            mz = fait = None
+            if not su:
+                suite = self.savoir.ordre_suite(net, self.suite_en_cours()) if not oui and self.opts.get("savoir_actif", True) else ""
+                mu = self.musique_dite(net) if not suite and self.opts.get("maison_actif", True) and not courses_direct(net) else None
+                if mu and (mu[1] or mu[0][:1] == "?"):  # « mets du Nutella » : à écouter ou à acheter ? ; « … dans la salle de bain » : sur quelle enceinte ?
+                    rep.update(self.forme_maison(phrases.musique_ou(mu)))
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("maison")
+                    raise _Simple()
+                mz = self.phrase_maison(suite or (mu[0] if mu else "") or net)
+                plus = bool(re.search(r"\bet\b|\bpuis\b|,", net)) and self.opts.get("maison_actif", True) and not courses_direct(net)
+                if plus and not suite:  # deux vrais ordres (« … et ferme les volets ») d'abord : une phrase de la maison avalerait le deuxième sans le dire
+                    fait = self.faire_plusieurs(qid, net, oui, dicte, completer=False)
+                    if not fait and mz and mz.get("commande") and not mz["refus"]:  # « aspire la cuisine et la salle de bain » : deux robots, la maison n'en comprend qu'un
+                        p = phrases.prevu((self.demander_maison(qid + "~i", mz, avant=True) or {}).get("dit"))
+                        fait = self.faire_plusieurs(qid, net, oui, dicte) if p and p.get("i") else None
+                    if fait:
+                        mz = {"genre": "plusieurs", "refus": ""}
+                if not fait:
+                    fait = self.faire_maison(qid, mz, oui, dicte) if mz else None
+                if not fait and not mz and self.opts.get("maison_actif", True):
+                    fait = (self.faire_plusieurs(qid, net, oui, dicte) if plus else None) or self.tout_eteindre(qid, net, oui, dicte)
+                    mz = {"genre": "plusieurs", "refus": ""} if fait else None
+                if not fait and not mz and not oui and self.opts.get("maison_actif", True) and not courses_direct(net):
+                    try:  # « passe l'aspirateur dans l'entrée », « ferme la cuisine » : bien entendu, dit autrement
+                        mz = self.maison.reformulee(net, (self.savoir.table() or {}).get("volets") or [])
+                    except Exception as ex:
+                        log("autre façon de dire : pas lue :", ex)
+                        mz = None
+                    if mz and mz.get("question"):
+                        rep.update(self.forme_maison(mz["question"]))
+                        rep["ecrit_par"] = "la maison · gratuit"
+                        self.compter("maison")
+                        raise _Simple()
+                    fait = self.faire_maison(qid, mz, False, dicte) if mz else None
+                if not fait and not mz and not oui and self.opts.get("maison_actif", True) and not courses_direct(net):
+                    mz = self.mal_entendu(net)
+                    fait = self.faire_maison(qid, mz, False, dicte) if mz else None
+                if not fait and mq:
+                    su = self.repond_maison(mq, n)
+            if mq and mq["sujets"]:
+                self._avant_neuf = mq
+            if fait and self.essai and self.ordre:
+                self.ordre = None
+                fait.update(essentiel="Essai : " + fait["essentiel"], maison={"genre": "dit"})
             if fait:
                 rep.update(fait)
                 rep["ecrit_par"] = "la maison · gratuit"
-                if notif:
-                    rep["notif"] = True
                 self.compter("maison")
-                log(f"question {qid} : phrase de la maison ({mz['genre'] or 'question'}{', refusée' if mz['refus'] else ''})")
+                log(f"question {qid} : phrase de la maison ({mz['genre'] or 'question'}{', refusée' if mz['refus'] else ''}{', rapprochée' if mz.get('compris') else ''})")
+                raise _Simple()
+            if su:
+                if dicte and (su.get("maison") or {}).get("choix"):
+                    su["maison"]["choix"] = su["maison"]["choix"][:3]  # trois boutons au plus dans une notification
+                if (su.get("maison") or {}).get("l"):
+                    su["maison"]["b"] = phrases.boutons(su["maison"]["l"], self.est_absent())
+                rep.update(su)
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("savoir")
+                log(f"question {qid} : la maison sait ({', '.join(mq['sujets'])})")
                 raise _Simple()
             faits = rassembler(self.ha, self.opts, self.tz)
             faits["dossiers"] = self.etat.get("dossiers", [])
@@ -7521,16 +8618,35 @@ class Cerveau:
                 self.compter("courses_direct")
                 log(f"question {qid} : ajout direct aux courses ({len(mots)} article(s))")
                 raise _Simple()
-            simple = (reponse_simple(texte, faits, n) or self.affaires.repondre(texte, n)) if self.opts.get("questions_simples", True) else None
+            simple = (reponse_simple(dit_autrement(texte), faits, n) or self.affaires.repondre(texte, n)) if self.opts.get("questions_simples", True) else None
             if simple:
                 rep.update(simple)
                 rep["ecrit_par"] = "réponse toute faite · gratuit"
                 self.compter("question_simple")
                 log(f"question {qid} : réponse toute faite")
                 raise _Simple()
+            pr = self.savoir.proches(texte, mq) if mq else None  # 0.36.0 : un ordre à la maison que personne n'a compris : les commandes proches, sans Claude
+            if pr:
+                rep.update(pr)
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("savoir")
+                self.noter_rate("ordre", texte, "Commande de la maison pas comprise", qid)
+                raise _Simple()
             prenom = (self.opts.get("prenom") or "l'utilisateur").strip()
             faits.update(self.produits(n))
+            de_maison = bool(mq and mq["sujets"] and set(mq["sujets"]) <= savoir.DE_LA_MAISON and not savoir.PERSO.search(mq["texte"]))
+            if self.savoir.t:  # 0.36.0 : le grand contexte de la maison, en clair, à la place des états bruts
+                try:
+                    faits["maison_en_clair"] = self.savoir.lire(n).contexte()
+                    faits["regles_maison"] = self.savoir.regles(mq["sujets"]) if mq else []
+                    if self.differes():
+                        faits["maison_en_clair"]["ordres programmés"] = " ; ".join(self.dire_differe(d, n) for d in self.differes()[:6])
+                except Exception as ex:
+                    log("savoir : contexte incomplet :", ex)
             legers = faits_question(faits)
+            if legers.get("maison_en_clair"):
+                for k in ("entites", "maison", "personnes", "home_assistant"):
+                    legers.pop(k, None)
             large = bool(_Q_SAVOIR.match(nu(texte)))
             if large:  # la maison commence, Claude complète dessous
                 base = a_savoir(faits, n, [x.get("titre") for x in self.pret.d["recos"].values() if x.get("statut") == "montre" and not x.get("plus_tard")
@@ -7539,17 +8655,22 @@ class Cerveau:
                     k = len(base)
                     self.en_cours(essentiel=f"{en_lettres(k)} chose{'s' if k > 1 else ''} à savoir, et je cherche encore", lignes=base, dit="Je parcours tes mails", src="mail")
                     legers["deja_affiche"] = [f"{x.get('quand')} {x['quoi']}".strip() for x in base]
-            if not base:
+            if de_maison and not base:
+                self.en_cours(dit="Je regarde la maison", src="maison")
+                self.noter_payee(texte, mq)
+            elif not base:
                 self.en_cours(dit="Je regarde tes mails et tes rappels", src="mail")
             ouverts, blocs, jetons, usd_mails = [], [], 0, 0.0
             try:
-                if not large:  # une question générale se répond sur les résumés : pas de premier appel pour choisir des mails
+                if not large and not de_maison:  # une question générale ou sur la maison : pas de premier appel pour choisir des mails
                     ouverts, blocs, jetons, usd_mails = self.mails_ouverts(texte, n)
             except PlafondAtteint:
                 raise
             except Exception as e:  # la question garde sa réponse, d'après les résumés du tri
                 log("question : choix des mails impossible :", e)
-            if self.opts.get("questions_themes", True):
+            if de_maison:
+                legers = {k: v for k, v in legers.items() if k in ("maintenant", "calendrier", "meteo", "maison_en_clair", "regles_maison", "carnet", "echange_precedent")}
+            elif self.opts.get("questions_themes", True):
                 legers = alleger_themes(legers, ["mails", "rappels", "carnet", "dossiers"] if large else self.themes)
                 if large:
                     legers.pop("mails_plus_anciens", None)
@@ -7602,6 +8723,11 @@ class Cerveau:
                         "sait": bool(r.get("sait", True)),
                         "sources": (r.get("sources") or [])[:4], "bouton": r.get("bouton", ""),
                         "action": r.get("action"), "cout_eur": round(self.dep.eur(usd), 3)})
+            if MODULES.get(r.get("module")) and (rep["action"] or {}).get("type") in (None, "", "aucune"):  # 0.36.0 : les boutons de l'appareil, sous la réponse
+                rep["module"] = MODULES[r["module"]]
+                if dicte:  # la notification lit les boutons dans « maison » ; à l'écran, la réponse entière et sa rangée (« module »)
+                    rep["maison"] = {"genre": "ligne", "l": rep["module"], "b": phrases.boutons(rep["module"], self.est_absent())}
+                    rep["sous"], rep["sous_ecran"] = rep["texte_court"], rep.get("sous") or ""
         except _Simple:
             pass
         except PlafondAtteint:
@@ -7629,6 +8755,9 @@ class Cerveau:
         self._fin_question(rep, qid, texte, n, debut)
 
     def _fin_question(self, rep, qid, texte, n, debut):
+        neuf, self._avant_neuf = getattr(self, "_avant_neuf", None), None
+        vieux, self._vieux = getattr(self, "_vieux", None) or {}, None
+        self._avant = (time.time(), neuf) if neuf else None  # ce dont on parle, pour la demande suivante
         rep["le"] = maintenant(self.tz).isoformat(timespec="seconds")
         rep["voix"] = qid.startswith("v")
         rep["dire"], rep["confirmer"] = self.pour_la_voix(rep)
@@ -7637,8 +8766,13 @@ class Cerveau:
         self.etat["echanges"] = ((self.etat.get("echanges") or []) + [
             {"id": qid, "question": texte, "texte": rep.get("texte", ""), "le": n.isoformat(timespec="seconds")}])[-5:]
         ordre, self.ordre = getattr(self, "ordre", None), None
+        if ordre and ordre.get("genre", "ordre") == "ordre" and ordre.get("l"):  # 0.36.0 : « annule », « stop », ou un autre ordre au même appareil avant le départ
+            d, mods = getattr(self, "_depart", None) or {}, {x["l"].split(":")[0] for x in [ordre] + (ordre.get("suite") or [])}
+            if d and not d.get("annule") and d["jusqu"] - time.time() > 0.3 and mods & d["mods"]:
+                ordre["remplace"] = d["id"]
+            self._depart = {"id": qid, "l": ordre["l"], "mods": mods, "le": time.time(), "jusqu": time.time() + int(ordre.get("attente") or 0), "f": ordre.get("f"), "suite": [x["l"] for x in ordre.get("suite") or []], "vieux": vieux}
         if ordre:  # 0.34.0 : l'ordre part avec la réponse, jamais avant qu'il puisse l'annuler
-            self.etat["maison"] = dict(ordre, id=qid, genre="ordre", le=maintenant(self.tz).isoformat(timespec="seconds"))
+            self.etat["maison"] = dict({"genre": "ordre"}, **ordre, id=qid, le=maintenant(self.tz).isoformat(timespec="seconds"))
         self.noter_fil(self.entree_fil(rep, n))
         self.fin_en_cours()
         log(f"question {qid} : réponse publiée en {time.time() - debut:.1f} s")
@@ -7648,7 +8782,12 @@ class Cerveau:
     @staticmethod
     def entree_fil(rep, n):
         e = {k: rep[k] for k in ("id", "question", "le", "sait", "essentiel", "sous", "lignes", "a_copier", "alertes", "suite", "jours", "geste", "semaine", "sources",
-                                 "bouton", "action", "mission", "maison", "rappels", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+                                 "bouton", "action", "mission", "maison", "module", "rappels", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+        if "sous_ecran" in rep:  # 0.36.0 : ce qui n'est là que pour la notification ne va pas à l'écran
+            e.pop("maison", None)
+            e.pop("sous", None)
+            if rep["sous_ecran"]:
+                e["sous"] = rep["sous_ecran"]
         e.update({"pose": n.isoformat(timespec="seconds"), "voix": rep.get("voix", False), "sait": bool(rep.get("sait", True))})
         if (e.get("action") or {}).get("type") == "aucune":
             e.pop("action")
@@ -8211,11 +9350,18 @@ class Cerveau:
         dernier_essai_claude, claude_vu = time.time() - 240, ""
         dernier_courses = 0.0
         dernier_envoi = 0.0
+        dernier_jour = 0.0
+        self.publier_sait()
         derniere_verif_gmail = 0.0
         dernier_pret = 0.0
         dernier_suivi_pret = 0.0
         self.fin_en_cours()
         while True:
+            try:
+                self.guetter_differes()
+            except Exception as e:
+                log("ordre programmé impossible :", e)
+                traceback.print_exc()
             try:
                 self.guetter_question()
             except Exception as e:
@@ -8233,6 +9379,13 @@ class Cerveau:
             if CLAUDE_ETAT["depuis"] != claude_vu:  # le fil dit si Claude répond
                 claude_vu = CLAUDE_ETAT["depuis"]
                 self.publier_fil()
+            if time.time() - dernier_jour >= 60 and time.time() - depart > 20:  # 0.36.0 : la mémoire des jours, une fois par jour
+                dernier_jour = time.time()
+                try:
+                    self.memoire_des_jours()
+                except Exception as e:
+                    log("mémoire des jours impossible :", e)
+                    self.fait["jours"] = maintenant(self.tz).date().isoformat()  # pas deux fois dans la même journée
             if time.time() - dernier_retour >= 20:
                 dernier_retour = time.time()
                 try:
