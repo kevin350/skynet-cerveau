@@ -1,3 +1,9 @@
+# 0.33.0
+- Les phrases de la maison (musique, son, minuteurs, températures, four, état de la maison…) se disent aussi à Skynet, à l'écrit et au raccourci, sans appel à Claude. L'app ne tient aucune liste : elle demande à Home Assistant si la phrase est une de celles de l'assistant vocal (reconnaissance seule, rien n'est lancé) et de quelle automatisation elle vient.
+- L'app ne lance toujours rien elle-même : elle publie la phrase (`maison`), une automatisation de la maison la fait et dépose sa réponse dans la liste des demandes.
+- Musique demandée loin de la maison : elle demande avant. Titre introuvable : les playlists les plus proches. Robots, volets, chauffage, télé, recharge, caméras : rien n'est lancé, renvoi vers l'autre assistant.
+- Une phrase reconnue mais pas comprise (« il fait combien à Lyon ») part en question, comme avant. Réglage facultatif `maison_actif`, vrai par défaut.
+
 # 0.32.2
 - Les anciennes réponses gardent leurs lignes plus longtemps : ce qui ne s'affiche pas (sources, coût) part en premier quand la place manque, et les demandes de contrôle ne sont plus publiées au-delà de 2 minutes.
 

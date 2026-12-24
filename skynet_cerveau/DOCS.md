@@ -43,6 +43,7 @@ Un mail depuis le Gmail de l'utilisateur, **seulement** quand un appui de sa par
 - `modele_*`, `effort_*` : le modèle et l'effort de chaque tâche.
 - `liste_rappels`, `liste_mails`, `liste_carnet`, `script_etat`, `meteo`, `entites`.
 - Courses : `courses_actif`, `jour_courses` (0 = lundi … 6 = dimanche), `heure_courses`, `modele_courses`, `effort_courses`, `modele_pourquoi`, `effort_pourquoi`, `liste_bring`, `liste_journal_courses`, `liste_courses_carnet`, `liste_courses_ub`, `liste_commandes`, `liste_prix_biocoop`, `liste_appuis`, `liste_promos`. Propositions Drive / Biocoop le jour réglé, « pourquoi ? » après une commande Drive validée ; tout passe par un appui (guichet).
+- `maison_actif` (0.33.0, vrai par défaut) : les phrases de la maison (musique, son, minuteurs, questions) sont reconnues sans appel à Claude ; une automatisation de la maison les fait.
 - `courses_direct` (0.12.0) : « ajoute … à la liste de courses » est reconnu sans appel à Claude ; l'app publie `reponse.courses` et c'est une automatisation de la maison qui ajoute les articles (l'app n'écrit toujours que son capteur).
 
 - Missions (0.16.0) et recettes (0.17.0) : `missions_actif`, `missions_max_jour`, `modele_mission`, `effort_mission`, `mission_recherches` ; `recettes_actif`, `modele_recettes`, `effort_recettes`, `recettes_recherches_web`. Les idées de dîners partent le jour et à l'heure des propositions de courses ; les consignes du foyer se règlent dans l'onglet Recettes de la maison (`input_text.skynet_consignes_foyer`).

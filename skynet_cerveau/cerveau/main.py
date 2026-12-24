@@ -29,9 +29,10 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
+import maison as phrases
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.32.2"
+VERSION = "0.33.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1947,7 +1948,7 @@ def alleger(a, auj=None):
         # l'affichage ne montre que les briefs écrits aujourd'hui
         a["briefs"] = {k: b for k, b in (a.get("briefs") or {}).items() if (b.get("le") or "")[:10] == auj}
         hier = (dt.date.fromisoformat(auj) - dt.timedelta(days=1)).isoformat()
-        for k in ("reponse", "rappel_voix", "brouillon"):
+        for k in ("reponse", "rappel_voix", "brouillon", "maison"):
             if a.get(k) and (a[k].get("le") or "")[:10] < hier:
                 a[k] = None
     if (a.get("reponse") or {}).get("jours"):  # 0.24.1 : l'affichage lit les cartes, pas le texte complet
@@ -6348,6 +6349,7 @@ class Cerveau:
         self.prepares = RappelsPrets(self)
         self.affaires = Affaires(self)
         self.recettes = Recettes(self)
+        self.maison = phrases.Maison(HA_URL, HA_TOKEN, log)
         if not self.propositions_actives():
             # 0.15.0 : plus de propositions « je te mets un rappel » ; celles qui restaient quittent le bandeau
             if self.etat.get("propositions"):
@@ -6498,6 +6500,7 @@ class Cerveau:
             "erreur": e.get("erreur"),
             "question": e.get("question"),
             "reponse": e.get("reponse"),
+            "maison": e.get("maison"),  # 0.33.0 : la phrase à faire faire par la maison, lue par une automatisation
             "rappel_voix": e.get("rappel_voix"),
             "en_attente": [{"sujet": a["p"].get("sujet"), "titre": a["p"].get("titre"),
                             "a_partir_de": a.get("a_partir_de")} for a in lire_json("attente.json", [])][:6],
@@ -7320,7 +7323,57 @@ class Cerveau:
             log("question : productions illisibles :", ex)
         return {k: v for k, v in out.items() if v}
 
-    def question(self, qid, texte, n):
+    # -- 0.33.0 : une phrase de la maison (musique, son, minuteurs, questions), faite par la maison et sans appel à Claude
+    def phrase_maison(self, texte):
+        if not self.opts.get("maison_actif", True) or _Q_SAVOIR.match(nu(texte)) or courses_direct(texte):
+            return None
+        try:
+            return self.maison.reconnaitre(texte)
+        except Exception as ex:  # la reconnaissance ne bloque jamais une demande : elle part en question
+            log("phrases de la maison illisibles :", ex)
+            return None
+
+    def est_absent(self):
+        p = self.opts.get("personne")
+        e = (self.ha.etat(p) or {}).get("state") if p else None
+        return bool(e) and e not in ("home", "unknown", "unavailable")
+
+    def faire_maison(self, qid, mz, oui=False):
+        """Publie la phrase, attend la réponse que la maison dépose, la met en forme. None : pas compris, la demande part en question."""
+        if mz["refus"]:
+            r = phrases.refus(mz["refus"])
+        elif mz["genre"] == "joue" and not oui and self.est_absent():
+            r = phrases.absent(mz["phrase"])
+        else:
+            self.en_cours(dit=phrases.ETAPES.get(mz["genre"], "Je regarde la maison"), src="maison")
+            self.etat["maison"] = {"id": qid, "phrase": mz["phrase"], "genre": mz["genre"], "le": maintenant(self.tz).isoformat(timespec="seconds")}
+            self.publier()
+            r, fin = None, time.time() + 25
+            while time.time() < fin and r is None:
+                time.sleep(0.2)
+                r = self.lire_maison(qid)
+            r = phrases.mettre_en_forme(mz["genre"], mz["phrase"], r) if r else {
+                "essentiel": "La maison ne m'a pas répondu", "sous": "Regarde si c'est fait avant de redemander.", "sait": False, "maison": {"genre": "dit"}}
+            if r is None:
+                return None
+        t = r["essentiel"] + ("" if r["essentiel"][-1:] in "?.!" else ".") + (" " + r["sous"] if r.get("sous") else "")
+        return dict({"sait": True, "bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""}, "texte": t, "texte_court": t,
+                     "sources": [{"quoi": "La maison", "detail": "Sans appel à Claude"}]}, **r)
+
+    def lire_maison(self, qid):
+        liste = self.opts.get("liste_demandes") or "todo.skynet_demandes"
+        r = self.ha.lire("todo", "get_items", {"entity_id": liste, "status": ["needs_action"]})
+        for it in (r or {}).get(liste, {}).get("items", []):
+            if it.get("summary") == qid:
+                try:
+                    d = json.loads(it.get("description") or "{}")
+                except ValueError:
+                    continue
+                if isinstance(d.get("maison"), dict):
+                    return d["maison"]
+        return None
+
+    def question(self, qid, texte, n, oui=False, notif=False):
         auj = n.date().isoformat()
         modele = self.opts.get("modele_questions", "claude-sonnet-5-6")
         effort = self.opts.get("effort_questions", "low")
@@ -7339,6 +7392,16 @@ class Cerveau:
                 rep["ecrit_par"] = "réponse toute faite · gratuit"
                 self.compter("question_simple")
                 log(f"question {qid} : réponse toute faite")
+                raise _Simple()
+            mz = self.phrase_maison(texte)
+            fait = self.faire_maison(qid, mz, oui) if mz else None
+            if fait:
+                rep.update(fait)
+                rep["ecrit_par"] = "la maison · gratuit"
+                if notif:
+                    rep["notif"] = True
+                self.compter("maison")
+                log(f"question {qid} : phrase de la maison ({mz['genre'] or 'question'}{', refusée' if mz['refus'] else ''})")
                 raise _Simple()
             faits = rassembler(self.ha, self.opts, self.tz)
             faits["dossiers"] = self.etat.get("dossiers", [])
@@ -7534,7 +7597,7 @@ class Cerveau:
     @staticmethod
     def entree_fil(rep, n):
         e = {k: rep[k] for k in ("id", "question", "le", "sait", "essentiel", "sous", "lignes", "a_copier", "alertes", "suite", "jours", "geste", "semaine", "sources",
-                                 "bouton", "action", "mission", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+                                 "bouton", "action", "mission", "maison", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
         e.update({"pose": n.isoformat(timespec="seconds"), "voix": rep.get("voix", False), "sait": bool(rep.get("sait", True))})
         if (e.get("action") or {}).get("type") == "aucune":
             e.pop("action")
@@ -7653,7 +7716,7 @@ class Cerveau:
                 continue
             if est_rappel_ecrit(texte) and self.opts.get("rappels_voix_actif", True) and self.rappel_voix(qid, texte, n, ecrit=True):
                 continue
-            self.question(qid, texte, n)
+            self.question(qid, texte, n, oui=bool(d.get("oui")), notif=bool(d.get("notif")))
         self._dem_sig = sig
 
     def guetter_question(self):
