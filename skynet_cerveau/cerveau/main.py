@@ -29,10 +29,11 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
+import demandes_rappels
 import maison as phrases
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.34.0"
+VERSION = "0.35.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -7300,6 +7301,30 @@ class Cerveau:
                     "sources": [{"quoi": "Rappels préparés", "detail": f"{len(lignes)}"}]}
         return None
 
+    # -- 0.35.0 : ouvrir, dater, cocher, dire une absence : compris sans Claude. Ici on lit seulement ; la maison coche, Kevin déplace.
+    def sur_ses_rappels(self, qid, texte, n):
+        try:
+            d = demandes_rappels.comprendre(texte, n)
+            lr = self.opts.get("liste_rappels")
+            if not d or not lr:
+                return None
+            self.en_cours(dit="Je regarde tes rappels", src="")
+            items = (self.ha.lire("todo", "get_items", {"entity_id": lr, "status": ["needs_action"]}).get(lr) or {}).get("items", [])
+            evs, vac = [], []
+            if d["type"] in ("quand", "cocher"):
+                cal, cv = self.opts.get("calendrier_routines") or "calendar.skynet_routines", self.opts.get("calendrier_vacances") or "calendar.vacances_scolaires_zone_a"
+                for c, l in ((cal, evs), (cv, vac)):
+                    try:
+                        l += (self.ha.lire("calendar", "get_events", {"entity_id": c, "duration": {"days": 100}}).get(c) or {}).get("events", [])
+                    except Exception as ex:  # sans calendrier, la date du rappel ouvert suffit
+                        log("rappels demandés : calendrier illisible :", c, ex)
+            essai = re.match(r"q[xt]", qid)
+            fil = [x for x in lire_json("fil.json", []) if bool(re.match(r"q[xt]", str(x.get("id")))) == bool(essai)]
+            return demandes_rappels.repondre(d, n, demandes_rappels.lignes_ouvertes(items, self.tz), evs, vac, fil)
+        except Exception as ex:  # jamais bloquant : la demande part en question
+            log("rappels demandés :", ex)
+            return None
+
     def produits(self, n):
         """0.32.0 : ce que Skynet a préparé ou suivi, en court, pour qu'une question à Claude ne passe pas à côté."""
         out = {}
@@ -7408,6 +7433,13 @@ class Cerveau:
                 rep["ecrit_par"] = "réponse toute faite · gratuit"
                 self.compter("question_simple")
                 log(f"question {qid} : réponse toute faite")
+                raise _Simple()
+            rp = self.sur_ses_rappels(qid, texte, n) if self.opts.get("questions_simples", True) else None
+            if rp:
+                rep.update(rp)
+                rep["ecrit_par"] = "réponse toute faite · gratuit"
+                self.compter("question_simple")
+                log(f"question {qid} : ses rappels ({rp['rappels']['type']})")
                 raise _Simple()
             mz = self.phrase_maison(texte)
             fait = self.faire_maison(qid, mz, oui, notif or qid.startswith("v")) if mz else None
@@ -7616,7 +7648,7 @@ class Cerveau:
     @staticmethod
     def entree_fil(rep, n):
         e = {k: rep[k] for k in ("id", "question", "le", "sait", "essentiel", "sous", "lignes", "a_copier", "alertes", "suite", "jours", "geste", "semaine", "sources",
-                                 "bouton", "action", "mission", "maison", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+                                 "bouton", "action", "mission", "maison", "rappels", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
         e.update({"pose": n.isoformat(timespec="seconds"), "voix": rep.get("voix", False), "sait": bool(rep.get("sait", True))})
         if (e.get("action") or {}).get("type") == "aucune":
             e.pop("action")

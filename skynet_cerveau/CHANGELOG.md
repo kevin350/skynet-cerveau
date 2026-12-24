@@ -1,3 +1,9 @@
+# 0.35.0
+- Ce qu'il demande sur ses rappels est compris sans appel à Claude : « ouvre mes rappels », « c'est quand le prochain … ? », « c'est fait, coche celui-ci », « je suis absent samedi » (jour, week-end, dates, matin, après-midi ou soir).
+- « Celui-ci » garde le rappel dont on vient de parler (10 minutes). La date d'une routine et la suivante viennent de son calendrier, vacances comprises. Plusieurs rappels possibles, ou un nom mal entendu : une question avec les choix, rien n'est coché.
+- L'app ne coche et ne déplace toujours rien : la réponse porte `rappels` (type, uid, dates), une automatisation de la maison coche, et l'écran propose quoi faire d'une absence.
+- Une phrase pas reconnue part en question, comme avant. Réglages facultatifs `calendrier_routines` et `calendrier_vacances`.
+
 # 0.34.0
 - Robots, volets, chauffage, télé, recharge et silence des caméras se commandent aussi à Skynet, avec les mêmes phrases que l'assistant vocal et sans appel à Claude.
 - La phrase est d'abord posée « à blanc » : la maison dit ce qu'elle ferait, sans rien lancer. Skynet l'écrit, laisse 5 s pour annuler (10 s si c'est dicté), puis une automatisation de la maison lance l'ordre. Arrêter se fait tout de suite.
