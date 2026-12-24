@@ -1,3 +1,6 @@
+# 0.33.1
+- « Nettoie ma boîte mail » n'est plus pris pour un ordre de robot : une phrase qui parle de mails, de rappels, de colis ou de missions reste une demande à Skynet.
+
 # 0.33.0
 - Les phrases de la maison (musique, son, minuteurs, températures, four, état de la maison…) se disent aussi à Skynet, à l'écrit et au raccourci, sans appel à Claude. L'app ne tient aucune liste : elle demande à Home Assistant si la phrase est une de celles de l'assistant vocal (reconnaissance seule, rien n'est lancé) et de quelle automatisation elle vient.
 - L'app ne lance toujours rien elle-même : elle publie la phrase (`maison`), une automatisation de la maison la fait et dépose sa réponse dans la liste des demandes.

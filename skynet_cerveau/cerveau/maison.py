@@ -31,6 +31,8 @@ PHRASES = {
     "automation.voix_cameras_tele_et_voiture": "les caméras, la télé et la recharge",
 }
 INCONNU = "§inconnu"  # réponse d'une phrase maison qui n'a pas compris le détail (« il fait combien à Lyon ») : la demande part en question
+# « nettoie ma boîte mail » ressemble à un ordre de robot : ces mots-là restent des demandes à Skynet
+A_SKYNET = re.compile(r"\b(mails?|e-?mails?|messages?|rappels?|agenda|colis|missions?|dossiers?|factures?|recettes?|courses)\b")
 ETAPES = {"joue": "Je lance la musique", "stop_musique": "Je coupe la musique", "son_niveau": "Je règle le son",
           "son_relatif": "Je règle le son", "suivant": "Je passe au suivant", "lancer": "Je lance le minuteur"}
 
@@ -176,6 +178,8 @@ class Maison:
         if p not in self.table:
             return None
         nom, genre = self.table[p]
+        if PHRASES[nom] and A_SKYNET.search(phrase.lower()):
+            return None
         return {"phrase": phrase, "genre": genre, "refus": PHRASES[nom]}
 
 
