@@ -1,3 +1,6 @@
+# 0.38.1
+- Trajets : « combien de minutes en voiture pour … ».
+
 # 0.38.0
 - Les trajets et le trafic ont une réponse sans appel à Claude, dits comme on veut : « pour rentrer, la route c'est comment ? », « le trajet pour rentrer, tout est OK ? », « il y a du trafic ? », « pour 16h, le temps de trajet jusqu'à mon domicile », « combien de temps pour aller à … ? ». Temps, heure d'arrivée, bouchon par rapport à d'habitude, et `lien` pour ouvrir le trajet. « Et demain à 8h ? » garde le même trajet.
 - Le temps est demandé à un script de la maison (réglage facultatif `script_trajet`, lecture seule). Lecture de la phrase dans `trajets.py`, même règle que le reste : un mot inexpliqué, et la demande suit le chemin d'avant ; Claude reçoit alors aussi le trafic du retour.

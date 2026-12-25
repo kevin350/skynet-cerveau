@@ -65,13 +65,14 @@ def lire(texte, n, avant=False):
             heure = "" if (n - d).total_seconds() < 3600 else heure
     elif not jour and re.search(r"\bce soir\b", t):
         jour = "ce soir"
+    en_voiture = bool(re.search(r"\b(?:en|de) voiture\b", p))  # 0.38.1
     t = re.sub(r"\b(?:pour |d')?aujourd'hui\b|\b(?:ce soir|ce matin|cet après-midi|tout de suite|maintenant|là maintenant|en ce moment|en (?:partant|voiture)|actuellement|s'il te plaît|s'il te plait|stp|svp|merci|avec le trafic|avec les bouchons|avec waze|sur waze|dans waze|via waze|par waze)\b", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
     p = plat(t)
     suite = re.match(r"^(?:et |ok |du coup |sinon )+(?:(?:pour|vers|jusqu'à|à|au|aux|en) .+|chez .+)$", t) if avant else None
     if avant and re.fullmatch(r"(?:(?:et|ok|du coup|sinon|si je pars|en|a|pour|vers|la) ?)*", p) and (jour or heure):
         return {"genre": "trajet", "suite": True, "jour": jour, "heure": heure}
-    sujet = bool(SUJET.search(p))
+    sujet = bool(SUJET.search(p)) or en_voiture and bool(DUREE.search(p))
     if not sujet and not (DUREE.search(p) and ALLER.search(p)) and not suite:
         if not (avant and re.fullmatch(r"(?:et )?(?:pour )?rentrer(?: (?:chez moi|a la maison))?", p)):
             return None
