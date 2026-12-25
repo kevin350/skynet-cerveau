@@ -35,9 +35,10 @@ import savoir
 import plus_tard
 import pauses
 import seul
+import trajets
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.37.1"
+VERSION = "0.38.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -6375,7 +6376,8 @@ class Recettes:
 class Cerveau:
     def __init__(self):
         self.opts = options()
-        self.ha = HA(HA_URL, HA_TOKEN, self.opts.get("script_etat", ""), self.opts.get("script_savoir") or "script.skynet_savoir", self.opts.get("script_passages") or "script.skynet_passages")
+        self.ha = HA(HA_URL, HA_TOKEN, self.opts.get("script_etat", ""), self.opts.get("script_savoir") or "script.skynet_savoir", self.opts.get("script_passages") or "script.skynet_passages",
+                     self.opts.get("script_trajet") or "script.skynet_trajet")
         self.dep = Depense(self.opts)
         self.etat = lire_json("etat.json", {"propositions": [], "ecartes": [], "briefs": {},
                                             "derniere_passe": None, "erreur": None})
@@ -7827,6 +7829,37 @@ class Cerveau:
             log("mémoire des jours : statistiques illisibles :", ex)
         self.publier_sait()
 
+    def trajet(self, qid, texte, n, dicte=False):
+        """0.38.0 : les trajets et le trafic, demandés à la maison (script `script_trajet`, lecture seule). None si la phrase parle d'autre chose."""
+        try:
+            if trajets.ECHANGES.match(savoir.plat(texte)):
+                return {"essentiel": "Ils sont dans Skynet" if dicte else "Ils sont juste au-dessus", "sous": "Ouvre-le, puis « Échanges » au-dessus du clavier" if dicte else "Remonte du doigt pour les relire", "maison": {"genre": "dit"}}
+            av, der = getattr(self, "_trajet", None), (self.etat.get("echanges") or [{}])[-1].get("id")
+            suit = bool(av and av[0] == der and time.time() - av[1] < 600)
+            x = trajets.lire(texte, n, suit)
+            if not x:
+                return None
+            idees = [{"nom": "Pour rentrer", "phrase": "Combien de temps pour rentrer ?", "mot": "Voir"}] if self.est_absent() else []
+            idees += [{"nom": "Pour aller au travail", "phrase": "Combien de temps pour aller au travail ?", "mot": "Voir"}, {"nom": "Pour aller au Drive", "phrase": "Combien de temps pour aller au Drive ?", "mot": "Voir"}]
+            if x["genre"] == "waze":
+                return {"essentiel": "Oui, je demande à Waze", "sous": "Trafic du moment et heure d'arrivée, depuis là où tu es. Une ville ou une adresse marche aussi.", "maison": {"genre": "preciser", "vu": True, "choix": idees[:3]}}
+            if x["genre"] == "ou":
+                if not self.est_absent():
+                    return {"essentiel": "Pour aller où ?", "sous": "", "maison": {"genre": "preciser", "choix": idees[:3]}}
+                x = dict(x, genre="trajet", maison=True, vers="")  # sorti, sans destination : c'est le retour
+            if x.get("suite"):  # « et demain à 8 h ? » : le même trajet, à un autre moment
+                x = dict(av[2], jour=x["jour"], heure=x["heure"])
+            self.en_cours(qid, dit="Je demande à Waze", src="")
+            r = self.ha.lire("script", (self.opts.get("script_trajet") or "script.skynet_trajet").split(".", 1)[-1], {"texte": trajets.demande(x)}) or {}
+            if not r.get("dit"):
+                return {"essentiel": "Waze ne répond pas", "sous": "Réessaie dans un moment", "sait": False, "maison": {"genre": "dit"}}
+            self._trajet = (qid, time.time(), x)
+            return dict(trajets.dire(x, r, maintenant(self.tz)), maison={"genre": "question"})
+        except Exception as ex:
+            log("trajet : pas de réponse :", ex)
+            traceback.print_exc()
+            return None
+
     def est_absent(self):
         p = self.opts.get("personne")
         try:
@@ -8438,6 +8471,13 @@ class Cerveau:
             # 0.36.0 : « ESSAI ferme les volets » (contrôles) : tout est lu comme une vraie demande, mais aucun ordre ne part
             self.essai = texte.startswith("ESSAI")
             net = re.sub(r"^ESSAI[\s:,–-]*", "", texte) if self.essai else texte
+            tr = self.trajet(qid, net, n, dicte) if not oui else None  # 0.38.0 : « la route est comment pour rentrer ? », « combien de temps pour aller à … ? »
+            if tr:
+                rep.update(self.forme_maison(tr))
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("trajet")
+                log(f"question {qid} : trajet")
+                raise _Simple()
             sq, neuve = None, not oui
             if neuve and self.opts.get("maison_actif", True):
                 sq = self.suite_de_question(qid, net)
@@ -8686,6 +8726,10 @@ class Cerveau:
                     faits["regles_maison"] = self.savoir.regles(mq["sujets"]) if mq else []
                     if self.differes():
                         faits["maison_en_clair"]["ordres programmés"] = " ; ".join(self.dire_differe(d, n) for d in self.differes()[:6])
+                    if trajets.SUJET.search(savoir.plat(net)):  # 0.38.0 : la phrase parle de route mais dit autre chose : Claude a aussi le trafic
+                        tr = self.trajet(qid, "combien de temps pour rentrer", n) if self.est_absent() else None
+                        faits["maison_en_clair"]["Trajets en voiture"] = ("Skynet est relié à Waze (trafic du moment, depuis son téléphone) ; pour un lieu : « combien de temps pour aller à … ? »."
+                                                                          + (f" Retour à la maison maintenant : {tr['essentiel']}. {tr['sous']}" if tr else ""))
                 except Exception as ex:
                     log("savoir : contexte incomplet :", ex)
             legers = faits_question(faits)
@@ -8827,7 +8871,7 @@ class Cerveau:
     @staticmethod
     def entree_fil(rep, n):
         e = {k: rep[k] for k in ("id", "question", "le", "sait", "essentiel", "sous", "lignes", "a_copier", "alertes", "suite", "jours", "geste", "semaine", "sources",
-                                 "bouton", "action", "mission", "maison", "module", "rappels", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+                                 "bouton", "action", "mission", "maison", "module", "rappels", "lien", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
         if "sous_ecran" in rep:  # 0.36.0 : ce qui n'est là que pour la notification ne va pas à l'écran
             e.pop("maison", None)
             e.pop("sous", None)
