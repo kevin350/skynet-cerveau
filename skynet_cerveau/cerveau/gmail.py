@@ -541,6 +541,53 @@ class Gmail:
             except Exception:
                 pass
 
+    def mes_reponses(self, mids):
+        """0.39.0 : pour chaque Message-ID, le dernier mail envoyé par l'utilisateur dans la même conversation, après ce mail :
+        {mid: {"date", "texte"} ou None}. Une seule connexion, lecture seule (BODY.PEEK) : rien n'est marqué lu."""
+        m, out, moi = self._imap(), {}, self.adresse.lower()
+        try:
+            m.select(self._dossier(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
+            for mid in list(dict.fromkeys(mids))[:20]:
+                if not re.fullmatch(r"[^\s\"<>(){}]{5,250}", str(mid or "")):
+                    continue
+                m.literal = f"rfc822msgid:{mid}".encode("utf-8")
+                typ, data = m.uid("SEARCH", "CHARSET", "UTF-8", "X-GM-RAW")
+                uid = (data[0].split() if typ == "OK" and data and data[0] else [])[-1:]
+                if not uid:
+                    continue
+                typ, rep = m.uid("FETCH", uid[0].decode(), "(X-GM-THRID)")
+                fil = re.search(rb"X-GM-THRID (\d+)", b" ".join(x[0] if isinstance(x, tuple) else x for x in rep or [] if x))
+                if not fil:
+                    continue
+                typ, data = m.uid("SEARCH", "X-GM-THRID", fil.group(1).decode())
+                out[mid] = None
+                for u in reversed([x for x in (data[0].split() if typ == "OK" and data and data[0] else []) if int(x) > int(uid[0])][-12:]):
+                    typ, rep = m.uid("FETCH", u.decode(), "(X-GM-LABELS BODY.PEEK[HEADER.FIELDS (FROM DATE)])")
+                    meta, tete = b"", b""
+                    for x in rep or []:
+                        if isinstance(x, tuple):
+                            meta, tete = meta + x[0], x[1]
+                        elif isinstance(x, bytes):
+                            meta += x
+                    h = email.message_from_bytes(tete, policy=email.policy.default)
+                    if b"Draft" in meta or (email.utils.parseaddr(str(h.get("From", "")))[1] or "").lower() != moi:
+                        continue
+                    c = self._lire_uid(m, u.decode())
+                    if c is None:
+                        continue
+                    try:
+                        quand = email.utils.parsedate_to_datetime(str(h.get("Date", "")))
+                    except Exception:
+                        quand = None
+                    out[mid] = {"date": quand, "texte": sans_citation(texte_de(c, 4000))}
+                    break
+            return out
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+
     def derniers(self, affaires):
         """0.27.0 : pour chaque affaire {id: (requetes, fils)}, l'identifiant de ses mails les plus récents (7 jours). Une connexion."""
         m, out = self._imap(), {}

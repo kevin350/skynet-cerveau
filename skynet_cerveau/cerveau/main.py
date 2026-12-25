@@ -36,9 +36,10 @@ import plus_tard
 import pauses
 import seul
 import trajets
+import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.38.1"
+VERSION = "0.39.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -3870,8 +3871,8 @@ class Missions:
     def commande(self, kid, texte, n):
         p = (texte or "").strip().split(" ", 2)
         verbe, mid, reste = (p + ["", "", ""])[:3]
-        if verbe in ("prepare", "decoupe", "veille"):  # 0.26.0 : un appui sur un rappel, pas sur une mission
-            self.c.prepares.commande(verbe, mid, n)
+        if verbe in ("prepare", "decoupe", "veille", "faux"):  # 0.26.0 : un appui sur un rappel, pas sur une mission
+            self.c.prepares.commande(verbe, mid, n, reste)
             return
         if verbe.startswith("af"):  # 0.27.0 : un appui sur une affaire
             self.c.affaires.commande(verbe, mid, reste, n)
@@ -4532,9 +4533,10 @@ class RappelsPrets:
     def __init__(self, c):
         self.c = c
         self.d = lire_json("rappels_prets.json", {})
-        for k, v in (("liens", {}), ("jour", {}), ("veille_vue", ""), ("fait", "")):
+        for k, v in (("liens", {}), ("jour", {}), ("veille_vue", ""), ("fait", ""), ("verite", {})):
             self.d.setdefault(k, v)
         self.verrou = threading.RLock()
+        self.lecture_reponses, self._t_reponses = False, 0.0
         self.reports = {}
         self.items = {}
         self.tri_en_cours = False
@@ -4607,7 +4609,60 @@ class RappelsPrets:
             self.sauver()
             self.tri_en_cours = True
             threading.Thread(target=self._tri_fil, args=(n,), name="rappels-prets", daemon=True).start()
+        try:
+            self.verifier(items)
+        except Exception as ex:  # jamais bloquant : l'écran montre alors le mail, comme avant
+            log("rappels, déjà répondu : contrôle impossible :", ex)
         self.publier()
+
+    # -- 0.39.0 : ce qu'il a déjà répondu sur le mail d'un rappel (à Skynet, ou dans la conversation), sans Claude
+    def verifier(self, items):
+        if not self.o("verite_actif", True):
+            return
+        L = {}
+        for u, x in items.items():
+            ml = None if x["auto"] else rappel_note(x["note"])[1]
+            if ml:
+                L[u] = (x, ml)
+        fil = lire_json("fil.json", [])
+        with self.verrou:
+            V, avant = self.d["verite"], json.dumps(self.d["verite"], sort_keys=True)
+            for u in [k for k in V if k not in items]:
+                del V[u]
+            for u, (x, ml) in L.items():
+                v = V.setdefault(u, {})
+                d = verite.ce_qu_il_a_dit(fil, x["titre"], ml)
+                if d:  # gardé même quand la demande sort des 7 jours du fil
+                    v["dit"] = d
+            chg = json.dumps(V, sort_keys=True) != avant
+        if chg:
+            self.sauver()
+        neuf = any("lu" not in self.d["verite"].get(u, {}) for u in L)
+        if L and self.c.gmail.pret() and not self.lecture_reponses and time.time() - self._t_reponses >= (120 if neuf else 1800):
+            self.lecture_reponses, self._t_reponses = True, time.time()
+            threading.Thread(target=self._reponses_fil, args=({u: verite.message_id(ml) for u, (_x, ml) in L.items()},), name="deja-repondu", daemon=True).start()
+
+    def _reponses_fil(self, mids):
+        try:
+            R = self.c.gmail.mes_reponses([m for m in mids.values() if m])
+            with self.verrou:
+                for u, mid in mids.items():
+                    v = self.d["verite"].get(u)
+                    if v is None:
+                        continue
+                    v["lu"] = 1
+                    s = verite.sa_reponse(R.get(mid), self.c.tz, verite.cree_le(u)) if mid else None
+                    if s:
+                        v["suite"] = s
+                    elif mid in R:
+                        v.pop("suite", None)
+                self.sauver()
+            log(f"rappels, déjà répondu : {len(mids)} mail(s) contrôlé(s), {sum(1 for u in mids if (self.d['verite'].get(u) or {}).get('suite'))} avec une réponse")
+        except Exception as ex:
+            log("rappels, déjà répondu : Gmail illisible :", ex)
+        finally:
+            self.lecture_reponses = False
+            self.publier()
 
     def _tri_fil(self, n):
         try:
@@ -4732,10 +4787,18 @@ class RappelsPrets:
         return True
 
     # -- les appuis de Kevin (guichet « question », identifiant « k… »)
-    def commande(self, verbe, cible, n):
+    def commande(self, verbe, cible, n, reste=""):
         if verbe == "veille":  # la ligne du soir mise de côté ; les rappels reviennent à leur heure
             self.d["veille_vue"] = str(cible or "")[:10]
             self.sauver()
+        elif verbe == "faux":  # 0.39.0 : « C'est faux » sous une réponse : plus rien n'est affirmé sur ce rappel, et la revue du dimanche le relit
+            x = self.items.get(cible)
+            if not x:
+                return
+            with self.verrou:
+                self.d["verite"].setdefault(cible, {})["faux"] = n.isoformat(timespec="minutes")
+                self.sauver()
+            self.c.noter_rate("faux", x["titre"], "Affiché, et faux : " + (reste or "réponse non précisée"))
         else:
             try:
                 x = self.lire().get(cible)
@@ -4782,6 +4845,7 @@ class RappelsPrets:
             miss.sort(key=lambda m: (self.items.get(m["rappel"]) or {}).get("q") or loin)
             liste = json.loads(json.dumps([{k: m.get(k) for k in garde if m.get(k) not in (None, "", [])} for m in miss[:12]], ensure_ascii=False))
         a = {"friendly_name": "Skynet · rappels préparés", "icon": "mdi:bell-check-outline", "version": VERSION, "liens": liens,
+             "verite": {u: {k: z for k, z in v.items() if k in ("suite", "dit", "faux")} for u, v in self.d["verite"].items() if set(v) & {"suite", "dit", "faux"}},
              "reports": self.reports, "veille_vue": self.d.get("veille_vue") or "", "tri": self.tri_en_cours, "fait": self.d.get("fait") or "",
              "missions": liste}
 

@@ -1,3 +1,7 @@
+# 0.39.0
+- Sur un rappel qui porte un mail, Skynet dit ce qui a déjà été répondu, avec la date : ce qui lui a été écrit sur ce mail (« Paiement automatique »), ou la réponse envoyée dans la même conversation après la création du rappel. Rien n'en est conclu, l'écran la cite et demande. Lecture seule, sans appel à Claude, Gmail regardé toutes les 30 minutes. Attribut `verite` de `sensor.skynet_cerveau_rappels`, code dans `verite.py`, réglage facultatif `verite_actif`.
+- « C'est faux » sous une réponse (commande `faux <rappel> <ce qui était affiché>`) : gardé avec le rappel et ajouté aux ratés (genre `faux`), relus chaque semaine.
+
 # 0.38.1
 - Trajets : « combien de minutes en voiture pour … ».
 
