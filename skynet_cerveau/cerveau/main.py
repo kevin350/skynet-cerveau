@@ -37,7 +37,7 @@ import pauses
 import seul
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.36.1"
+VERSION = "0.37.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -95,7 +95,7 @@ MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août
         "septembre", "octobre", "novembre", "décembre"]
 
 # Appels de service autorisés en lecture (domaine, service).
-LECTURES = {("weather", "get_forecasts"), ("todo", "get_items"), ("calendar", "get_events")}
+LECTURES = {("recorder", "get_statistics"), ("weather", "get_forecasts"), ("todo", "get_items"), ("calendar", "get_events")}
 
 ACTIONS_BASE = ["rappel_creer", "rappel_cocher", "mail_corbeille", "mail_lu",
                 "ouvrir_mail", "ouvrir_rappels"]
@@ -7800,13 +7800,22 @@ class Cerveau:
     def memoire_des_jours(self):
         """Une fois par jour : les durées d'hier (télé, chauffage, robots, recharge, électricité…) entrent dans la mémoire."""
         n = maintenant(self.tz)
-        if self.fait.get("jours") == n.date().isoformat() or not self.savoir.table() or (n.hour == 0 and n.minute < 10):
+        cle = n.date().isoformat() + " h2"  # h2 : 0.37.0, reprise des jours d'avant
+        if self.fait.get("jours") == cle or not self.savoir.table() or (n.hour == 0 and n.minute < 10):
             return
-        self.fait["jours"] = n.date().isoformat()
+        self.fait["jours"] = cle
         ecrire_json("fait.json", self.fait)
         k = self.savoir.lire(n).memoriser(ecrire_json)
         if k:
             log(f"mémoire des jours : {k} jour(s) ajouté(s)")
+        try:
+            k = self.savoir.reprendre(ecrire_json, 40 if self.fait.get("reprise") else 400)
+            self.fait["reprise"] = 1
+            ecrire_json("fait.json", self.fait)
+            if k:
+                log(f"mémoire des jours : {k} jour(s) d'avant repris des statistiques")
+        except Exception as ex:  # les statistiques sont un plus, jamais un blocage ; nouvel essai demain
+            log("mémoire des jours : statistiques illisibles :", ex)
         self.publier_sait()
 
     def est_absent(self):

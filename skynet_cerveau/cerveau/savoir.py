@@ -19,6 +19,8 @@ import seul
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 VIDE = ("unknown", "unavailable", "none", "", None)
+LONG = re.compile(r"d\d+")  # un moment « d30 » : les 30 derniers jours
+LONG_OK = {"electricite", "tele", "chauffage", "sapin", "four", "voiture", "robots"}
 HISTO_JOURS = 9  # la maison garde 10 jours d'historique ; au-delà, la mémoire des jours (jours.json)
 
 
@@ -94,7 +96,7 @@ svp merci plait hein euh ah oh eh dis dit dire donne donner redonne montre montr
 pourrais as ai avons ont avait etait ete etre sont suis sera soit fait faire fais encore toujours deja actuellement maintenant moment instant tout toute
 exactement precisement environ juste petit petite chercher cherche recherche va vas aller regarde regarder verifie verifier controle controler vois voir lis
 lire skynet assistant home ha maison chez nous reel vrai voila super parfait cool top sinon coup tiens ci la mon ma mes ton ta tes notre nos nom t il
-comme cote avoir mis mise y niveau info infos information informations question savoir etat situation resume point bilan quoi neuf rapidement vite combien si possible
+virgule comme cote avoir mis mise y niveau info infos information informations question savoir etat situation resume point bilan quoi neuf rapidement vite combien si possible
 tu sais moi besoin direct ici bas dure dures durer duree dure t derniers dernieres dernier derniere fois""".split())
 
 def _paques(a):
@@ -256,6 +258,15 @@ def _trouver(t, entrees, k):
     return list(dict.fromkeys(i for _, i in sorted(out))), re.sub(r"\s+", " ", t).strip()
 
 
+NOMBRES = {"un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "quinze": 15, "vingt": 20, "trente": 30, "soixante": 60, "quatre vingt dix": 90, "cent": 100}
+DUREE_JOURS = re.compile(r"\b(?:(?:les|ces|des|sur|en|pour|pendant|depuis|au cours|dans) )+(?:des |les |ces )?(\d{1,3}|" + "|".join(sorted(NOMBRES, key=len, reverse=True)) + r") (?:derniers? |dernieres? )?(jours?|semaines?|mois)(?: derniers| dernieres| passes)?\b")
+
+
+def _en_jours(n, u):
+    k = int(n) if n.isdigit() else NOMBRES.get(n, 0)
+    return k * (7 if u.startswith("semaine") else 30 if u == "mois" else 1)
+
+
 def comprendre(texte, table, avant=None):
     """Ce que demande la phrase : {"sujets", "marques", "moment", "lieux", "volets", "robots", "gens", "reste", "suite"} ; None si ce n'est pas pour la maison.
     « reste » : les mots pas expliqués ; vide = la maison peut répondre seule. « ordre » : la phrase commande (« ferme les volets »), elle ne demande rien. `avant` : ce qui avait été compris de la demande précédente (10 min)."""
@@ -268,10 +279,18 @@ def comprendre(texte, table, avant=None):
     parle_gens = [i for i in qui if i > 0]  # la première personne est celle qui parle : « je », « moi » restent des petits mots
     if parle_gens:
         q["gens"], t = parle_gens, sans
+    ou = {}  # l'ordre dans la phrase : « hier, sur 7 jours, sur 30 jours »
+    for x in [] if q["ordre"] or re.match(r"(?:ne|n|pas|plus|sans|mets?|laisse|garde|coupe|arrete|rappell?e)\b", t0) else list(DUREE_JOURS.finditer(t)):
+        k = _en_jours(x[1], x[2])
+        if k and k != 7 and k <= 400:
+            ou[f"d{k}"] = x.start()
+            t = t[:x.start()] + " " * (x.end() - x.start()) + t[x.end():]
     for nom, r in MOMENTS:
-        if r.search(t):
-            q["moments"].append(nom)
-            t = r.sub(" ", t)
+        x = r.search(t)
+        if x:
+            ou[nom] = x.start()
+            t = r.sub(lambda y: " " * len(y[0]), t)
+    q["moments"] = [m for m in ou if not LONG.fullmatch(m)] + [m for m in ou if LONG.fullmatch(m)]
     q["moment"] = q["moments"][0] if q["moments"] else ""
     t = re.sub(r"\s+", " ", t).strip()
     for nom, r in MARQUES:
@@ -376,6 +395,11 @@ def comprendre(texte, table, avant=None):
     if trouves == ["drive"] and mots and re.search(r"\b(?:est|sont|mis|y a|reste|bien)\b", t0) and not q["marques"] & {"quand"}:
         trouves = ["courses"]  # « la purée est bien au Drive ? »
     q["sujets"] = trouves
+    if trouves == ["electricite"] and len(ou) > 1:  # une réponse par période, dans l'ordre où il les dit
+        q["moments"] = sorted(ou, key=ou.get)
+        q["moment"] = q["moments"][0]
+    if any(LONG.fullmatch(m) for m in q["moments"]) and not set(trouves) <= LONG_OK:
+        mots = mots + ["jours"]  # une durée que ce sujet ne sait pas compter : ne pas répondre à côté
     if trouves == ["courses"] and mots and len(mots) <= 5 and re.search(r"\b(?:liste|drive|biocoop|bring)\b", t0) and not PAS_ARTICLE.search(t0):
         # « contrôle d'avoir sac poubelle à la liste du Drive » : les mots qui restent sont l'article, repris tel qu'il l'a dit
         M = re.findall(r"[^\W_]+(?:-[^\W_]+)*", str(texte))
@@ -542,17 +566,20 @@ class Savoir:
     def jours_gardes(self, cle, m):
         """La mémoire des jours pour « ce mois », « cette année » : [(jour, valeur)]."""
         d = (self._lire_json("jours.json", {}) if self._lire_json else {}) or {}
+        if LONG.fullmatch(m):  # les N derniers jours finis
+            deb, auj = (self.n.date() - dt.timedelta(days=int(m[1:]))).isoformat(), self.n.date().isoformat()
+            return sorted((j, v[cle]) for j, v in d.items() if deb <= j < auj and v.get(cle) is not None)
         pref = f"{self.n:%Y-%m}" if m == "mois" else f"{self.n:%Y}"
         return sorted((j, v[cle]) for j, v in d.items() if j.startswith(pref) and v.get(cle) is not None)
 
     @staticmethod
     def duree_voulue(q):
         """Une durée est demandée : dite, ou parce que le moment est passé (« la télé hier », « les robots cette semaine »)."""
-        return bool(q["marques"] & {"duree", "total", "moyenne"}) or q["moment"] in ("hier", "avanthier", "semaine", "mois", "annee", "nuit", "matin") or bool(re.fullmatch(r"j\d", q["moment"])) and not q["marques"] & {"quand"}
+        return bool(q["marques"] & {"duree", "total", "moyenne"}) or q["moment"] in ("hier", "avanthier", "semaine", "mois", "annee", "nuit", "matin") or bool(LONG.fullmatch(q["moment"])) or bool(re.fullmatch(r"j\d", q["moment"])) and not q["marques"] & {"quand"}
 
     def temps(self, eid, etats, m, cle, nom, trou=180):
         """La durée d'un appareil sur un moment → (secondes, plages, dit) ou une réponse toute prête quand la maison ne l'a pas."""
-        if m in ("mois", "annee"):
+        if m in ("mois", "annee") or LONG.fullmatch(m):
             g = self.jours_gardes(cle, m)
             f = self.fenetre("auj")
             auj = self.somme(self.segs(eid, etats, f[0], f[1], trou))
@@ -887,9 +914,41 @@ class Savoir:
             g.append((c, "le chauffage"))
         return sorted(g, reverse=True)
 
+    def conso(self, m):
+        """Une période → (comment la dire, kWh, euros ou None, jours comptés, « premier jour » si la mémoire ne va pas assez loin) ; None si inconnue."""
+        d = (self._lire_json("jours.json", {}) if self._lire_json else {}) or {}
+        auj = self.n.date()
+        if m == "auj":
+            k = self.f("kwh_jour")
+            return ("aujourd'hui", k, None, 1, "") if k is not None else None
+        if m in ("hier", "avanthier"):
+            v = d.get((auj - dt.timedelta(days=1 if m == "hier" else 2)).isoformat()) or {}
+            return ("hier" if m == "hier" else "avant-hier", v["kwh"], v.get("eur"), 1, "") if v.get("kwh") else None
+        k = 7 if m == "semaine" else int(m[1:]) if LONG.fullmatch(m) else (auj - (auj.replace(day=1) if m == "mois" else auj.replace(month=1, day=1))).days
+        G = [(j, d[j]) for i in range(k, 0, -1) for j in [(auj - dt.timedelta(days=i)).isoformat()] if (d.get(j) or {}).get("kwh")]
+        if not G:
+            return None
+        nom = {"mois": "ce mois-ci", "annee": "cette année"}.get(m) or f"sur {k} jours"
+        p = dt.date.fromisoformat(G[0][0])
+        court = len(G) < k  # des jours manquent : le dire, jamais les inventer
+        eur = sum(v["eur"] for _, v in G) if all(v.get("eur") for _, v in G) else None
+        return nom, sum(v["kwh"] for _, v in G), eur, len(G), f"{'1er' if p.day == 1 else p.day} {MOIS[p.month - 1]}" + (f", {len(G)} jours connus" if court else "") if court else ""
+
     def r_electricite(self, q):
         t = q["texte"]
         f, m = self.f("facture"), self.f("facture_fin")
+        euros = bool(re.search(r"\bfacture\b|\bnote\b|\bpayer?\b" + (r"|\bcout\w*|\beuros\b" if q["moments"] == ["mois"] else ""), t))
+        M = [x for x in q["moments"] or [q["moment"]] if x in ("auj", "hier", "avanthier", "semaine", "mois", "annee") or LONG.fullmatch(x)]
+        if not euros and (len(M) > 1 or len(M) == 1 and (M[0] in ("semaine", "mois", "annee") or LONG.fullmatch(M[0]))):
+            L = [x for x in map(self.conso, M) if x]
+            if len(L) < len(M):
+                return None
+            if len(L) == 1:
+                nom, k, e, n, prem = L[0]
+                return {"ess": f"{nb(k, 0)} kWh {nom}" + (f", {nb(e, 0)} €" if e else ""), "sous": f"{nb(k / n)} kWh par jour en moyenne" + (f", {nb(e / n, 2)} €, hors abonnement" if e else "") + (f". Compté depuis le {prem}" if prem else "") if n else ""}
+            pr = next((x[4] for x in L if x[4]), "")
+            return {"ess": liste([f"{nb(k, 1 if k < 100 else 0)} kWh {nom}" for nom, k, *_ in L]), "sous": "Hors abonnement" + (f". Compté depuis le {pr}" if pr else ""),
+                    "lignes": [{"quand": re.sub(r"^(?:sur|en|depuis le début de) ", "", nom), "quoi": f"{nb(k, 1 if k < 100 else 0)} kWh" + (f", {nb(e, 2 if e < 100 else 0)} €" if e else "") + (f", soit {nb(k / n)} par jour" if n > 1 else "")} for nom, k, e, n, _ in L]}
         if q["moment"] in ("mois",) or re.search(r"\bfacture\b|\bnote\b|\bcout|\bcoute|\beuros\b|\bpayer?\b", t) and q["moment"] not in ("hier", "avanthier"):
             return {"ess": f"{nb(f, 0)} € ce mois-ci à ce jour", "sous": f"Environ {nb(m, 0)} € à la fin du mois, abonnement compris" if m else ""} if f is not None else None
         if q["moment"] in ("hier", "avanthier") or re.fullmatch(r"j\d", q["moment"]):
@@ -1091,7 +1150,7 @@ class Savoir:
             return {"ess": f"À faire : {liste(bas)}" if bas else "Aucun entretien urgent", "lignes": [{"quand": f"{nb(v, 0)} %", "quoi": n} for v, n in L[:5]]} if L else None
         if "batterie" in t:
             return {"ess": ", ".join(f"{R[i][1]} : {nb(self.f(R[i][4] + 'battery_level') or 0, 0)} %" for i in idx).replace("robot", "Robot", 1)}
-        if q["moment"] in ("mois", "annee"):
+        if q["moment"] in ("mois", "annee") or LONG.fullmatch(q["moment"]):
             g = self.jours_gardes("robots", q["moment"])
             return {"ess": f"{duree(sum(sum(v.values()) for _, v in g))} de ménage en {pl(len(g), 'jour')}", "l": l} if g else None
         if self.duree_voulue(q) or "combien" in q["marques"] and re.search(r"passages?|tourne", t):
@@ -1839,6 +1898,9 @@ class Savoir:
             j = self.jour_compte(self.n.replace(hour=0, minute=0, second=0, microsecond=0), self.n, False)
             out["Durées d'aujourd'hui"] = self.dit_jour(j)
             g = sorted(((self._lire_json("jours.json", {}) if self._lire_json else {}) or {}).items())[-8:]
+            tot = [x for x in map(self.conso, ("semaine", "d30", "mois", "annee")) if x]
+            if tot:
+                out["Électricité, totaux (jours finis, hors abonnement)"] = " ; ".join(f"{nb(k, 0)} kWh {nom}" + (f", {nb(e, 0)} €" if e else "") + (f" (compté depuis le {p})" if p else "") for nom, k, e, _, p in tot)
             out["Jours d'avant"] = " | ".join(f"{JOURS[dt.date.fromisoformat(d).weekday()][:3]} {d[8:10]}/{d[5:7]} : {self.dit_jour(v)}" for d, v in reversed(g))
         except Exception as ex:
             self.log("savoir : durées illisibles :", ex)
@@ -1941,6 +2003,39 @@ class Savoir:
                     j["eur"] = round((j["kwh"] - j["hp"]) * hc + j["hp"] * hp, 2)
         return j
 
+    def reprendre(self, ecrire, jours=400):
+        """0.37.0 : les jours d'avant la mémoire. Home Assistant garde le compteur heure par heure sans limite de temps (statistiques) : kWh, heures pleines, euros, et le froid et le chaud de dehors."""
+        d = (self._lire_json("jours.json", {}) if self._lire_json else {}) or {}
+        j0 = self.n.replace(hour=0, minute=0, second=0, microsecond=0)
+        lu = lambda role, genre, types: ((self.ha.lire("recorder", "get_statistics", {"statistic_ids": [self.id(role)], "start_time": (j0 - dt.timedelta(days=jours)).isoformat(), "end_time": j0.isoformat(), "period": genre, "types": types}) or {}).get("statistics") or {}).get(self.id(role)) or []
+        H, neuf = {}, 0
+        for x in lu("kwh_jour", "hour", ["change"]):
+            a = self.q(x.get("start"))
+            if a and x.get("change") is not None and x["change"] >= 0:
+                H.setdefault(a.date().isoformat(), {})[a.hour] = x["change"]
+        T = {self.q(x.get("start")).date().isoformat(): x for x in lu("dehors", "day", ["min", "max"]) if self.q(x.get("start"))}
+        C = self.a("edf_histo", "history") or {}
+        deb = str(self.s("edf_tarifs_du") or "")[:10]
+        for j, h in H.items():
+            v, edf = d.setdefault(j, {}), (C.get(j) or {}).get("status") or ""
+            juste = not edf or v.get("edf") == edf  # 22/12/2026 : jour Sobriété gardé sans couleur (EDF en panne ce jour-là), donc compté trop peu cher
+            if v.get("kwh") and juste or len(h) < 23 or sum(h.values()) <= 0:  # un jour entamé ne compte pas ; ce qui est déjà connu ne bouge pas
+                if not v:
+                    d.pop(j)
+                continue
+            v["kwh"], v["hp"] = round(sum(h.values()), 2), round(sum(h.get(i, 0) for i in (8, 9, 10, 11, 12, 18, 19)), 2)
+            v["edf"] = edf
+            k = "sobriete" if v["edf"] == "sobriete" else "eco"
+            hc, hp = self.f(f"tarif_{k}_hc"), self.f(f"tarif_{k}_hp")
+            if hc and hp and v["edf"] in self.JOUR_EDF and v["edf"] != "bonus" and deb and j >= deb:
+                v["eur"] = round((v["kwh"] - v["hp"]) * hc + v["hp"] * hp, 2)
+            if j in T and T[j].get("min") is not None and not v.get("dehors"):
+                v["dehors"] = [T[j]["min"], T[j]["max"]]
+            neuf += 1
+        if neuf:
+            ecrire("jours.json", dict(sorted(d.items())[-400:]))
+        return neuf
+
     def memoriser(self, ecrire):
         """Une fois par jour (et au premier démarrage) : les jours finis que la mémoire n'a pas encore, 400 jours gardés."""
         d = (self._lire_json("jours.json", {}) if self._lire_json else {}) or {}
@@ -1959,7 +2054,7 @@ class Savoir:
 EXEMPLES = ("La télé a tourné combien de temps aujourd'hui ?", "La télé hier", "Le chauffage a tourné combien de temps aujourd'hui ?", "Le chauffage cette semaine", "Toutes les températures", "La pièce la plus froide",
             "Il fait combien dehors ?", "Humidité de la salle de bain", "Quel temps demain ?", "Il pleut quand ?", "La météo de la semaine", "Le soleil se couche à quelle heure ?", "Une vigilance météo ?",
             "Où en sont les robots ?", "Les robots ont tourné combien de temps aujourd'hui ?", "L'entretien des robots", "Quels volets sont ouverts ?", "La voiture est à combien ?", "La voiture finit de charger quand ?",
-            "Autonomie de la voiture", "La voiture est verrouillée ?", "Pression des pneus", "Combien on a consommé aujourd'hui ?", "Combien on a consommé hier ?", "La facture d'électricité du mois", "Qu'est-ce qui consomme en ce moment ?",
+            "Autonomie de la voiture", "La voiture est verrouillée ?", "Pression des pneus", "Combien on a consommé aujourd'hui ?", "Combien on a consommé hier ?", "La consommation hier, sur 7 jours, sur 30 jours", "La facture d'électricité du mois", "Qu'est-ce qui consomme en ce moment ?",
             "On est quel jour EDF ?", "Demain c'est un jour Sobriété ?", "On est en heures creuses ?", "Qui est à la maison ?", "Il s'est passé quoi aujourd'hui à la maison ?", "Le four est allumé ?", "Combien de lessives cette semaine ?",
             "Le sapin est allumé ?", "Le réveil est à quelle heure ?", "Quelle musique passe ?", "Le son est à combien ?", "Les caméras sont en silence ?", "Mes colis arrivent quand ?", "Le Drive est à quelle heure ?",
             "Il y a quoi dans la liste de courses ?", "Il y a quoi à Biocoop ?", "L'imprimante a encore de l'encre ?", "Les piles à changer", "Internet marche ?", "La dernière sauvegarde", "Les prochains anniversaires",
