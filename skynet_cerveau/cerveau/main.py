@@ -39,7 +39,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.39.0"
+VERSION = "0.39.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1759,7 +1759,7 @@ def garder_preuves(traites, n, jours=60):
 # ---------------------------------------------------------------- relecture en code
 
 def _norm(t):
-    t = (t or "").lower()
+    t = str(t or "").lower()  # un expéditeur qui ne s'écrit qu'en chiffres arrive comme un nombre
     t = re.sub(r"[^a-zàâäéèêëîïôöùûüç0-9 ]", " ", t)
     return " ".join(t.split())
 
