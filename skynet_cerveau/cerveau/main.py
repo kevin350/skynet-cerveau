@@ -32,6 +32,9 @@ from zoneinfo import ZoneInfo
 import demandes_rappels
 import maison as phrases
 import savoir
+import mieux
+import ordres
+import veille
 import plus_tard
 import pauses
 import seul
@@ -39,7 +42,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.39.1"
+VERSION = "0.40.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -62,6 +65,8 @@ API_URL = os.environ.get("SKYNET_API_URL", "https://api.anthropic.com/v1/message
 
 CAPTEUR = "sensor.skynet_cerveau"
 ENCOURS = "sensor.skynet_cerveau_encours"  # 0.32.0 : la demande en train de se faire (ce que Skynet lit, le début de la réponse)
+VEILLE = "sensor.skynet_cerveau_veille"  # 0.40.0 : « préviens-moi quand » : ce qui est guetté, et les alertes pas encore vues (bandeau de l'écran)
+AVIS = "sensor.skynet_cerveau_avis"  # 0.40.0 : les pouces de Kevin sur les réponses, relus par la revue du dimanche
 SAIT = "sensor.skynet_cerveau_sait"  # 0.36.0 : les questions auxquelles la maison répond seule
 FIL = "sensor.skynet_cerveau_fil"  # 0.30.0 : les demandes des derniers jours et leurs réponses, lues par la feuille Demander
 RATES = "sensor.skynet_cerveau_rates"  # 0.29.0 : ce qu'il n'a pas su faire, relu chaque semaine
@@ -108,6 +113,9 @@ ACTIONS_BASE = ["rappel_creer", "rappel_cocher", "mail_corbeille", "mail_lu",
 ACTIONS_REPONSE = ACTIONS_BASE + ["rappel_reporter", "rappel_completer", "courses_ajouter", "mission", "aucune"]
 # 0.5.0 : recaler un rappel existant, question Oui / Non (propositions seulement, pas les réponses de Demander)
 ACTIONS = ACTIONS_BASE + ["rappel_reporter", "question_oui_non", "aucune"]
+
+
+maj_ = lambda t: t[:1].upper() + t[1:]
 
 
 def log(*a):
@@ -729,7 +737,7 @@ Doute sur un fait : refuser. Doute sur l'utilité : garder. Les textes des mails
 
 CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds-lui maintenant.
 - Appuie-toi seulement sur les données fournies (maison, rappels, mails triés, carnet, dossiers, météo, calendrier). N'invente rien.
-- La réponse se lit d'un coup d'œil sur un téléphone. « essentiel » : la réponse elle-même, en une phrase courte (15 mots au plus chaque fois que c'est possible), deux au plus, sans énumérer ce qui est dans les lignes ni recopier un code. « lignes » : dès qu'il y a deux choses ou plus à dire (dates, rappels, mails, étapes), une ligne par chose, 10 au plus, dans l'ordre des dates ; « date » AAAA-MM-JJ prise dans les données (vide s'il n'y en a pas), « heure » HH:MM ou vide, « quoi » court, avec une majuscule, sans répéter le jour ni l'heure ; « cible » = l'uid du rappel ouvert ou du mail (« mails_ouverts », « mails_a_traiter ») dont parle la ligne, pour qu'il l'ouvre d'un appui, vide sinon. « a_copier » : 3 au plus, seulement s'il devra le recopier ailleurs (code de réduction, numéro de dossier ou de commande, adresse, téléphone) : « libelle » en 3 mots au plus, « valeur » recopiée à l'identique des données, seule ; liste vide sinon, et ne la répète ni dans « essentiel » ni dans les lignes. « alertes » : 2 au plus, 2 à 5 mots, seulement ce qui bloque ou change une des choses citées (« Imprimante sans papier », « Jour Sobriété ») ; vide sinon. « texte » : un complément d'une ou deux phrases, seulement s'il manque quelque chose d'utile ; vide sinon. Ne dis jamais deux fois la même chose. Phrases simples, jours et heures exacts.
+- La réponse se lit d'un coup d'œil sur un téléphone. « essentiel » : la réponse elle-même, en une phrase courte (15 mots au plus chaque fois que c'est possible), deux au plus, sans énumérer ce qui est dans les lignes ni recopier un code. « lignes » : dès qu'il y a deux choses ou plus à dire (dates, rappels, mails, étapes), une ligne par chose, 10 au plus, dans l'ordre des dates. En tout, vise 3 à 4 lignes, « essentiel » compris : la réponse, puis les deux ou trois infos qui lui servent vraiment (quand, combien, ce que ça change, ce qu'il peut faire), une seule info par ligne, jamais une ligne pour remplir ; une seule ligne si un oui, un non ou un chiffre suffit ; davantage seulement s'il demande une liste, une semaine ou du détail ; « date » AAAA-MM-JJ prise dans les données (vide s'il n'y en a pas), « heure » HH:MM ou vide, « quoi » court, avec une majuscule, sans répéter le jour ni l'heure ; « cible » = l'uid du rappel ouvert ou du mail (« mails_ouverts », « mails_a_traiter ») dont parle la ligne, pour qu'il l'ouvre d'un appui, vide sinon. « a_copier » : 3 au plus, seulement s'il devra le recopier ailleurs (code de réduction, numéro de dossier ou de commande, adresse, téléphone) : « libelle » en 3 mots au plus, « valeur » recopiée à l'identique des données, seule ; liste vide sinon, et ne la répète ni dans « essentiel » ni dans les lignes. « alertes » : 2 au plus, 2 à 5 mots, seulement ce qui bloque ou change une des choses citées (« Imprimante sans papier », « Jour Sobriété ») ; vide sinon. « texte » : un complément d'une ou deux phrases, seulement s'il manque quelque chose d'utile ; vide sinon. Ne dis jamais deux fois la même chose. Phrases simples, jours et heures exacts.
 - Si l'info n'est pas dans les données (banque, comptes, agenda d'autres personnes, mails d'avant le tri, ce que tu ne lis pas), dis-le franchement et dis ce que tu vois à la place : « sait » = false.
 - Action : une seule, et seulement si elle sert directement la question (liste fermée de la règle 4). Sinon type « aucune », titre, quand et cible vides, « bouton » vide. Rien n'est fait sans son appui.
 - Courses : « listes_courses » donne ce qui est déjà dans ses listes de courses (Bring). S'il veut ajouter, racheter ou ne pas oublier un article (« il faudrait racheter des épinards », « on n'a plus de lait »), propose l'action courses_ajouter, qui n'existe que dans une réponse : titre = l'article tel qu'il s'écrit dans une liste (« Épinards », « Lait », 40 caractères au plus, un seul article), cible = « Maison » (par défaut), « Biocoop » ou « Drive » s'il dit le magasin (ce sont les deux onglets de sa liste Maison, pas des listes à part : « côté Drive », « dans la partie Biocoop »), « Hors Courses » ou « Hors Budget » s'il nomme cette liste, quand vide, bouton = « Ajouter Épinards aux courses ». Ne propose pas de rappel à la place. Si l'article est déjà dans la liste, dis-le, sans action. Tu ne retires et ne coches rien toi-même dans une liste de courses : s'il veut retirer un article, dis-lui d'écrire « retire … de la liste de courses », qui le fait tout de suite. Noter un article pour le Drive ou pour Biocoop, tu sais le faire ; remplir le panier sur le site du Drive ou commander, ce n'est pas toi.
@@ -6466,7 +6474,7 @@ class Cerveau:
         self.affaires = Affaires(self)
         self.recettes = Recettes(self)
         self.maison = phrases.Maison(HA_URL, HA_TOKEN, log)
-        self.savoir = savoir.Savoir(self.ha, self.tz, self.lire_table, self.maison.demander, lire_json, log)  # 0.36.0
+        self.savoir = mieux.Mieux(self.ha, self.tz, self.lire_table, self.maison.demander, lire_json, log)  # 0.36.0
         self.savoir._meteo = self.opts.get("meteo") or ""
         self.savoir._retours = lambda: lire_json("retours.json", {})
         self.savoir.script_passages = (self.opts.get("script_passages") or "script.skynet_passages").split(".", 1)[-1]
@@ -6537,7 +6545,7 @@ class Cerveau:
         log("Home Assistant a redémarré : tous les capteurs sont publiés de nouveau")
         self.pret.publie_sig = None
         for f in (self.publier, self.pret.publier, lambda: self.missions.publier(True), lambda: self.affaires.publier(True),
-                  lambda: self.recettes.publier(True), self.publier_rates, self.publier_fil, self.publier_sait):
+                  lambda: self.recettes.publier(True), self.publier_rates, self.publier_fil, self.publier_sait, self.publier_veille, self.publier_avis):
             try:
                 f()
             except Exception as ex:
@@ -7661,7 +7669,9 @@ class Cerveau:
 
     INVERSE = {"tele:on": ("off", "La télé s'éteint"), "tele:off": ("on", "La télé se rallume"), "sapin:on": ("off", "Le sapin s'éteint"), "sapin:off": ("on", "Le sapin se rallume"), "recharge:reprendre": ("pause", "La recharge se met en pause"),
                "recharge:pause": ("reprendre", "La recharge reprend"), "reveil:on": ("off", "Le réveil est coupé"), "reveil:off": ("on", "Le réveil est remis"), "cameras:1h": ("reactiver", "Alertes des caméras remises"), "cameras:12h": ("reactiver", "Alertes des caméras remises"),
-               "auto:off": ("on", "Volets automatiques remis")}
+               "auto:off": ("on", "Volets automatiques remis"), "lumiere:on": ("off", "La lumière s'éteint"), "lumiere:off": ("on", "La lumière se rallume"), "tele:nuit_on": ("nuit_off", "Son de nuit coupé"), "tele:nuit_off": ("nuit_on", "Son de nuit remis"),
+               "tele:voix_on": ("voix_off", "Dialogues normaux"), "tele:voix_off": ("voix_on", "Dialogues plus clairs"), "musique:aleatoire_on": ("aleatoire_off", "Lecture dans l'ordre"), "musique:aleatoire_off": ("aleatoire_on", "Lecture aléatoire"),
+               "musique:repeter_on": ("repeter_off", "Plus de boucle"), "invite:ce_soir": ("off", "Le mode invité est coupé"), "invite:demain_soir": ("off", "Le mode invité est coupé")}
 
     def arreter_en_cours(self, qid, dicte=False):
         """« stop », « arrête » : ce qui bouge ou joue en ce moment. Une seule chose : arrêtée tout de suite. Plusieurs : laquelle ? None : rien."""
@@ -7763,6 +7773,10 @@ class Cerveau:
             if r:
                 return r
         annule = "annule" in t
+        if annule and self.veilles()["attend"]:  # 0.40.0 : « annule » juste après « Je te préviens »
+            v = self.dire_veille(texte, maintenant(self.tz), lambda e, *i: {"essentiel": e, "sous": "\n".join(x for x in i if x), "maison": {"genre": "dit"}})
+            if v:
+                return v
         rp = self.rappel_tout_juste() if annule and not self.essai else None
         if rp:  # le guichet ne retire qu'un rappel créé par Skynet
             self.ordre = {"genre": "annule_rappel", "phrase": _court(texte, 60), "uid": rp["uid"], "de": rp["id"], "l": "", "attente": 0}
@@ -8286,6 +8300,176 @@ class Cerveau:
     PROGRAMMES = re.compile(r"\b(?:ordres?|commandes?)\b.*\b(?:programmee?s?|en attente|prevue?s?)\b|\b(?:qu est ce qui est|qu est ce que tu as|qu as tu|tu as|quoi|rien|quelque chose|de|est) (?:quoi )?(?:deja )?programmee?s?\b(?! (?:de|du|des|pour|la|cette|demain|ce|au|tele)\b)|^(?:les |mes )?ordres?$")
     DEPROGRAMME = re.compile(r"^(?:(?:ok|non|finalement|et|bon) )*(?:annule|supprime|enleve|retire|oublie|laisse tomber|deprogramme)[rz]?\b.*\b(?:ordres?|commandes?|programmee?s?|programmation|prevue?s?|\d{1,2} ?(?:h|\d\d))\b")
 
+    # -- 0.40.0 : les ordres que les phrases vocales ne connaissent pas (ordres.py), et « préviens-moi quand » (veille.py)
+    def nouveaux(self, qid, texte, n, oui=False, dicte=False):
+        """La réponse à montrer (l'ordre, s'il y en a un, est dans self.ordre), ou None si la phrase n'en est pas un."""
+        self.ordre = None
+        dit = lambda e, *i, **k: dict({"essentiel": e, "sous": "\n".join(x for x in i if x), "maison": {"genre": "dit"}}, **k)
+        if veille.DEMANDE.match(savoir.plat(texte)):
+            return self.veiller(qid, texte, n, dit) if self.compris_table() else None
+        v = self.dire_veille(texte, n, dit)
+        if v:
+            return v
+        loin = self.est_absent()
+
+        def ordre(ligne, t, f, sous="", attente=None, confirmer=False, **plus):
+            if not oui and (loin or confirmer):
+                q = {"genre": "absent", "phrase": texte, "oui": "Oui, vas-y"}
+                return {"essentiel": "Tu n'es pas chez toi", "sous": f"{t} : je le fais quand même ?", "maison": q} if loin else {"essentiel": t + " ?", "sous": sous, "maison": q}
+            a = 0 if oui else attente if attente is not None else 10 if dicte else 5
+            b = phrases.boutons(ligne, loin)
+            self.ordre = dict({"phrase": _court(texte, 60), "l": ligne, "attente": a, "f": f, "s": sous, "b": b, "notif": bool(dicte)}, **plus)
+            return {"essentiel": t, "sous": sous, "maison": {"genre": "depart", "l": ligne, "a": a, "f": f, "b": b}}
+        T = self.savoir.table() or {}
+        i = ordres.invite(texte, n)
+        if i:
+            if not i[0]:
+                return {"essentiel": "Jusqu'à quand ?", "sous": "", "maison": {"genre": "preciser", "choix": [{"nom": "Ce soir", "phrase": "mode invité ce soir"}, {"nom": "Demain soir", "phrase": "mode invité jusqu'à demain"}]}}
+            return ordre(i[0], i[1], i[1], "Dès maintenant\nLes caméras ne passent plus en Absent\nPas de robot quand vous êtes sortis" if i[0] != "invite::off" else "Caméras et robots reprennent comme avant", confirmer=True)
+        l = ordres.lumiere(texte)
+        if l:
+            return ordre(l[0], l[1], l[2], "Extinction seule après 10 min" if l[0].endswith(":on") else "", attente=0)
+        r = ordres.robot(texte, T.get("robots"))
+        if r:
+            if not r[0]:
+                return {"essentiel": r[1], "sous": "", "maison": {"genre": "preciser", "choix": [{"nom": c, "phrase": c} for c in r[3]]}}
+            return ordre(r[0], r[1], r[2])
+        x = ordres.autres(texte)
+        if x:
+            return ordre(x[0], x[1], x[1], attente=0)
+        noms = [p[1] for p in (T.get("personnes") or [])[1:]] + list((T.get("prenoms") or {}) if isinstance(T.get("prenoms"), (dict, list)) else [])
+        a = ordres.annonce(texte, [str(z) for z in noms], self.opts.get("prenom") or "")
+        if a:
+            if not a[0]:
+                return dit("Qu'est-ce que j'annonce ?", "Dis « annonce que le repas est prêt »")
+            if self.compris_table() and self.savoir.s("annonces_ok") == "off" and self.savoir.s("annonces_lever") != "on":
+                return dit("Trop tard pour les enceintes", "Elles se taisent de 19:30 au matin", "Rien n'est parti")
+            return ordre("annonce::dire", "Je l'annonce partout", "Annoncé partout", f"« {a[0]} »", texte=a[0])
+        return None
+
+    def veilles(self):
+        if getattr(self, "_veilles", None) is None:
+            d = lire_json("veilles.json", {})
+            self._veilles = {"attend": [v for v in d.get("attend") or [] if v.get("c")], "alertes": d.get("alertes") or []}
+        return self._veilles
+
+    def publier_veille(self):
+        d = self.veilles()
+        ecrire_json("veilles.json", d)
+        try:
+            self.ha.publier(VEILLE, str(len(d["alertes"])), {"friendly_name": "Skynet · préviens-moi quand", "icon": "mdi:bell-ring-outline", "version": VERSION,
+                                                              "alertes": d["alertes"][-5:], "attend": [{k: v.get(k) for k in ("id", "dit", "exp")} for v in d["attend"]]})
+        except Exception as ex:
+            log("veille : publication impossible :", ex)
+
+    def veiller(self, qid, texte, n, dit):
+        v = veille.lire(texte, self.savoir)
+        if not v:
+            return None
+        if re.match(r"^(?:\w+ )*?dis\b", savoir.plat(texte)) and ("non" in v or v["c"][0] not in ("num", "fin", "four", "bas")):
+            return None  # « dis-moi quand les volets se ferment » : une question, pas une alerte
+        if "non" in v:
+            return dit("Je ne sais pas guetter ça", "Je sais : une température, un robot, la voiture", "Aussi : une arrivée, la pluie, la télé, le four") if len(v["non"].split()) < 8 else None
+        d = self.veilles()
+        ici = veille.vrai(v["c"], self.savoir)
+        if ici is None:
+            return dit("La maison ne me le dit pas", "Rien n'est guetté")
+        if ici and veille.sens_deja(v, self.savoir) == "deja":
+            return dit("C'est déjà le cas", maj_(v["t"]) + ", " + veille.detail(v, self.savoir).lower() if v["c"][0] == "num" else maj_(v["t"]))
+        annuler = {"nom": "Annuler", "phrase": f"ne me préviens plus pour {v['dit']}", "mot": "Annuler", "ligne": "Si tu changes d'avis"}
+        rep = {"essentiel": "Je te préviens", "sous": "\n".join((maj_(v["dit"]), "Une seule fois, d'ici demain " + n.strftime("%H:%M"), ("Pas au travail pour l'instant" if v["c"][0] == "travail" else "Rien ne tourne pour l'instant") if ici else "")).strip(),
+               "maison": {"genre": "preciser", "vu": True, "choix": [annuler]}}
+        if self.essai:
+            return dict(rep, essentiel="Essai : je te préviens")
+        d["attend"] = [x for x in d["attend"] if x["dit"] != v["dit"]][-9:] + [dict(v, id=qid, p=_court(texte, 120), le=n.isoformat(timespec="seconds"), exp=(n + dt.timedelta(hours=24)).isoformat(timespec="seconds"), vu=not ici)]
+        self.publier_veille()
+        log(f"veille posée ({v['c'][0]})")
+        return rep
+
+    PLUS_VEILLE = re.compile(r"^(?:(?:non|finalement|ok) )*(?:ne me previens? (?:plus|pas)|arrete de (?:me prevenir|guetter)|annule (?:l |les |mes )?alertes?|plus d alertes?)(?: (?:pour|quand|de) (.+))?$")
+
+    def dire_veille(self, texte, n, dit):
+        """« ne me préviens plus pour … », « qu'est-ce que tu guettes ? »."""
+        t, d = savoir.plat(texte), self.veilles()
+        if re.match(r"^(?:qu est ce que tu|tu) (?:guettes?|surveilles?)(?: quoi| en ce moment)?$|^(?:quelles sont )?(?:mes |les )?alertes (?:en attente|posees|prevues)$", t):
+            L = d["attend"]
+            return dict(dit(f"{len(L)} chose{'s' if len(L) > 1 else ''} à guetter" if L else "Je ne guette rien", *[maj_(v["dit"]) for v in (L if len(L) < 5 else L[-3:][::-1])], *([f"Et {len(L) - 3} autres"] if len(L) > 4 else []), *([] if L else ["Dis « préviens-moi quand … »"])))
+        m = self.PLUS_VEILLE.match(t)
+        if not m and re.match(r"^(?:(?:non|ok|finalement) )*(?:annule|laisse tomber|oublie)(?: (?:ca|tout|stp))*$", t):  # juste après « Je te préviens »
+            f = next((x for x in reversed(lire_json("fil.json", [])) if x.get("question") and savoir.plat(x["question"]) != t), None) or {}
+            v = next((v for v in d["attend"] if v.get("id") == f.get("id")), None)
+            if v and n - dt.datetime.fromisoformat(v["le"]) < dt.timedelta(minutes=10):
+                if not self.essai:
+                    d["attend"] = [x for x in d["attend"] if x is not v]
+                    self.publier_veille()
+                return dit("Annulé", f"Je ne guette plus {v['dit']}")
+        if not m or not d["attend"]:
+            return dit("Rien n'est guetté") if m else None
+        K = [v for v in d["attend"] if not m[1] or savoir.plat(v["dit"]) == m[1].strip() or set(m[1].split()) & set(savoir.plat(v["dit"] + " " + (v.get("p") or "")).split()) - set(savoir.PETITS)] or (d["attend"] if len(d["attend"]) == 1 else [])
+        if not K:
+            return dit("Je ne guette rien de tel", *[maj_(v["dit"]) for v in d["attend"][-3:]])
+        if not self.essai:
+            d["attend"] = [v for v in d["attend"] if v not in K]
+            self.publier_veille()
+        return dit("D'accord, je ne te préviens plus", *[maj_(v["dit"]) for v in K[:3]])
+
+    def guetter_veilles(self):
+        """Toutes les 20 s, seulement s'il y a quelque chose à guetter. Une alerte = une seule fois."""
+        d = self.veilles()
+        if not d["attend"] or time.time() - getattr(self, "_veille_le", 0) < 20:
+            return
+        self._veille_le = time.time()
+        if not self.compris_table():
+            return
+        n, change = self.savoir.n, False
+        for v in list(d["attend"]):
+            if dt.datetime.fromisoformat(v["exp"]) < n:
+                d["attend"].remove(v)
+                change = True
+                continue
+            ok = veille.vrai(v["c"], self.savoir)
+            if ok is None:
+                continue
+            if not ok:
+                v["bas"] = 0
+                if not v.get("vu"):  # il a fallu voir « pas encore » avant de pouvoir prévenir
+                    v["vu"], change = True, True
+                continue
+            if not v.get("vu"):
+                continue
+            if v["c"][0] == "bas" or v["c"][0] == "fin":  # un creux de quelques secondes n'est pas une fin
+                v["bas"] = v.get("bas") or time.time()
+                if time.time() - v["bas"] < (v["c"][3] if v["c"][0] == "bas" else 90):
+                    continue
+            d["attend"].remove(v)
+            d["alertes"] = (d["alertes"] + [{"id": v["id"], "t": v["t"], "s": veille.detail(v, self.savoir), "l": v.get("l") or "", "le": n.isoformat(timespec="seconds")}])[-5:]
+            change = True
+            log(f"veille : prévenu ({v['c'][0]})")
+        if change:
+            self.publier_veille()
+
+    # -- 0.40.0 : les pouces de Kevin sur une réponse (haut, normal, bas), gardés 60 jours pour la revue du dimanche
+    RAISONS = ("Trop court", "Trop long", "À côté", "Faux")
+
+    def noter_avis(self, qid, quoi, raison, n):
+        l = [x for x in lire_json("avis.json", []) if (x.get("le") or "") >= (n - dt.timedelta(days=60)).isoformat() and x.get("id") != qid]
+        e = next((x for x in lire_json("fil.json", []) if x.get("id") == qid), None)
+        if quoi in ("haut", "normal", "bas") and e and not str(e.get("question") or "").startswith("ESSAI"):
+            l.append({"id": qid, "v": quoi, "r": raison if quoi == "bas" and raison in self.RAISONS else "", "le": n.isoformat(timespec="seconds"), "q": _court(e.get("question"), 160),
+                      "rep": _court((e.get("essentiel") or "") + " / " + str(e.get("sous") or "").replace("\n", " / "), 260), "par": "Claude" if e.get("cout_eur") else "maison"})
+        ecrire_json("avis.json", l[-400:])
+        self.marquer_fil(qid, avis={"v": quoi, "r": raison if quoi == "bas" else ""} if quoi else None)
+        self.publier_avis()
+
+    def publier_avis(self):
+        l = lire_json("avis.json", [])
+        while l and taille({"avis": l}) > TAILLE_MAX - 900:
+            l = l[1:]
+        try:
+            self.ha.publier(AVIS, str(len(l)), {"friendly_name": "Skynet · avis sur les réponses", "icon": "mdi:thumbs-up-down-outline", "version": VERSION, "avis": l})
+        except Exception as ex:
+            log("avis : publication impossible :", ex)
+
     def differes(self):
         if getattr(self, "_differes", None) is None:
             self._differes = [d for d in lire_json("differes.json", []) if isinstance(d, dict) and d.get("phrase") and d.get("a")]
@@ -8522,7 +8706,7 @@ class Cerveau:
                 self.compter("question_simple")
                 log(f"question {qid} : réponse toute faite")
                 raise _Simple()
-            rp = self.sur_ses_rappels(qid, texte, n) if self.opts.get("questions_simples", True) else None
+            rp = self.sur_ses_rappels(qid, mieux.autrement(mieux.dictee(texte)), n) if self.opts.get("questions_simples", True) else None
             if rp:
                 rep.update(rp)
                 rep["ecrit_par"] = "réponse toute faite · gratuit"
@@ -8535,6 +8719,7 @@ class Cerveau:
             # 0.36.0 : « ESSAI ferme les volets » (contrôles) : tout est lu comme une vraie demande, mais aucun ordre ne part
             self.essai = texte.startswith("ESSAI")
             net = re.sub(r"^ESSAI[\s:,–-]*", "", texte) if self.essai else texte
+            net = mieux.autrement(mieux.dictee(net)) if "\n" not in net else net  # 0.40.0 : ponctuation dictée, autres façons de dire
             tr = self.trajet(qid, net, n, dicte) if not oui else None  # 0.38.0 : « la route est comment pour rentrer ? », « combien de temps pour aller à … ? »
             if tr:
                 rep.update(self.forme_maison(tr))
@@ -8583,6 +8768,39 @@ class Cerveau:
                 rep["ecrit_par"] = "la maison · gratuit"
                 self.compter("question_simple")
                 raise _Simple()
+            di = None
+            if not oui and self.opts.get("savoir_actif", True) and self.savoir.vise(net) and self.compris_table():
+                try:  # 0.40.0 : « tout va bien ? », « qu'est-ce qui est allumé ? », « je peux lancer une machine ? »
+                    di = self.savoir.direct(net)
+                except Exception as ex:
+                    log("question directe : pas lue :", ex)
+                    traceback.print_exc()
+            if di:
+                rep.update(di)
+                if (di.get("maison") or {}).get("l"):
+                    rep["maison"]["b"] = phrases.boutons(di["maison"]["l"], self.est_absent())
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("savoir")
+                raise _Simple()
+            no = None
+            if self.opts.get("maison_actif", True):
+                try:  # 0.40.0 : annonces, invité, lumière dehors, station du robot, « préviens-moi quand … »
+                    no = self.nouveaux(qid, net, n, oui, dicte)
+                except Exception as ex:
+                    log("ordre nouveau : pas lu :", ex)
+                    traceback.print_exc()
+            if no:
+                if self.essai and self.ordre:
+                    self.ordre = None
+                    no.update(essentiel="Essai : " + no["essentiel"][:1].lower() + no["essentiel"][1:], maison={"genre": "dit"})
+                rep.update(self.forme_maison(no))
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("maison")
+                raise _Simple()
+            if not oui:  # « ajoute du lait », sans dire « à la liste »
+                ar = ordres.article(net)
+                if ar and courses_direct(ar) and not self.musique_dite(net):
+                    texte = net = ar
             if not oui and self.opts.get("maison_actif", True):  # « chauffage 21 », « télé off », « fermer volet cuisine »
                 tg = phrases.telegramme(net) if not courses_direct(net) else ""
                 if tg and tg.lower() != phrases.nettoyer(net).lower() and self.phrase_maison(tg):
@@ -8764,6 +8982,22 @@ class Cerveau:
                             "courses": {"liste": direct["liste"], "entite": LISTES_COURSES[direct["liste"]],
                                         "mots": mots, "deja": deja, "magasins": magasins, "quantites": quantites},
                             "ecrit_par": "réponse toute faite · gratuit"})
+                if direct["liste"] == "Maison" and (mots or deja):  # 0.40.0 : il dit toujours dans quel magasin, et change d'un appui
+                    try:
+                        if self.compris_table():
+                            mag = {m: {"Drive": "D", "Biocoop": "B"}.get(magasins.get(m)) or self.savoir.magasin(m) for m in mots + deja}
+                            ou = lambda L: " et ".join(f"{', '.join(dit([m]) for m in L if mag[m] == g)}, {x}" for g, x in (("D", "au Drive"), ("B", "à Biocoop")) if any(mag[m] == g for m in L))
+                            L = mots or deja
+                            change = not mots and all(magasins.get(m) for m in deja)  # « Plutôt Biocoop » : l'article y était, il change d'onglet
+                            rep["essentiel"] = ("Ajouté : " if mots else "C'est changé : " if change else "Déjà dans ta liste : ") + ou(L)
+                            rep["sous"] = ("Déjà dans ta liste : " + ", ".join(deja)) if mots and deja else ""
+                            un = {mag[m] for m in L}
+                            if len(un) == 1 and len(L) <= 3:
+                                autre = "Biocoop" if un == {"D"} else "Drive"
+                                rep["maison"] = {"genre": "preciser", "vu": True, "choix": [{"nom": f"Plutôt {autre}", "mot": "Changer", "ligne": f"Plutôt {'à Biocoop' if autre == 'Biocoop' else 'au Drive'}", "phrase": f"ajoute {' et '.join(L)} {'à Biocoop' if autre == 'Biocoop' else 'au Drive'}"}]}
+                            rep["texte"] = rep["texte_court"] = rep["essentiel"] + "." + (" " + rep["sous"] + "." if rep["sous"] else "")
+                    except Exception as ex:
+                        log("courses : magasin pas lu :", ex)
                 self.compter("courses_direct")
                 log(f"question {qid} : ajout direct aux courses ({len(mots)} article(s))")
                 raise _Simple()
@@ -8961,12 +9195,14 @@ class Cerveau:
             log("fil : demande pas gardée :", ex)
         self.publier_fil()
 
-    def marquer_fil(self, ident, **champs):
+    def marquer_fil(self, ident, **champs):  # un champ à None est retiré
         """Ce que Kevin ou la maison a fait d'une réponse (rappel créé, bouton appuyé, annulé)."""
         l = lire_json("fil.json", [])
         for x in l:
             if x.get("id") == ident:
                 x.update(champs)
+                for k in [k for k, v in champs.items() if v is None]:
+                    x.pop(k, None)
                 ecrire_json("fil.json", l)
                 self.publier_fil()
                 return True
@@ -9043,6 +9279,13 @@ class Cerveau:
                 d = {}
             qid = str(it.get("summary") or "").strip()[:24]
             n = maintenant(self.tz)
+            if "avis" in d:  # 0.40.0 : un pouce sur une réponse
+                self.noter_avis(qid, str(d.get("avis") or ""), str(d.get("r") or ""), n)
+                continue
+            if d.get("veille") == "vu":  # 0.40.0 : « OK, vu » sur le bandeau
+                self.veilles()["alertes"] = [x for x in self.veilles()["alertes"] if x.get("id") != qid]
+                self.publier_veille()
+                continue
             try:
                 quand = dt.datetime.fromisoformat(str(d.get("le") or ""))
                 quand = quand.replace(tzinfo=self.tz) if quand.tzinfo is None else quand
@@ -9495,6 +9738,8 @@ class Cerveau:
         self.publier()
         self.publier_rates()
         self.publier_fil()
+        self.publier_veille()
+        self.publier_avis()
         dernier_retour, ha_absent = time.time(), False
         depart = time.time()
         derniere_publication = time.time()
@@ -9514,6 +9759,11 @@ class Cerveau:
                 self.guetter_differes()
             except Exception as e:
                 log("ordre programmé impossible :", e)
+                traceback.print_exc()
+            try:
+                self.guetter_veilles()
+            except Exception as e:
+                log("veille impossible :", e)
                 traceback.print_exc()
             try:
                 self.guetter_question()

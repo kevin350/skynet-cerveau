@@ -729,6 +729,10 @@ def boutons(ligne, loin=False):
         b = [("Éteindre", "off")] if ordre == "on" else [("Allumer", "on")]
     elif mod == "reveil":
         b = [("Remettre", "on")] if ordre in ("off", "stop") else [("Couper", "off")]
+    elif mod == "lumiere":
+        b = [("Éteindre", "off")] if ordre == "on" else [("Allumer", "on")]
+    elif mod == "invite":
+        b = [("Arrêter", "off")] if ordre != "off" else []
     return [{"nom": n, "l": va(o)} for n, o in b if not loin or o in ("stop", "off", "base", "pause", "reactiver") or mod == "auto"]
 
 

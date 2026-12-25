@@ -77,6 +77,9 @@ MARQUES = [(m, re.compile(r"\b(?:" + r + r")\b")) for m, r in (
 )]
 MOMENTS = [(m, re.compile(r"\b(?:" + r + r")\b")) for m, r in (
     ("avanthier", r"avant hier"),
+    ("semder", r"(?:(?:de |sur |pendant )?la )?semaine (?:derniere|passee|d avant|precedente)"),
+    ("moisder", r"(?:(?:le |du |au |sur le |de )+)?mois (?:dernier|passe|d avant|precedent)"),
+    ("anneeder", r"(?:(?:l |de l )?annee (?:derniere|passee|d avant)|(?:l |de l )?an (?:dernier|passe))"),
     ("nuit", r"(?:cette|la|de la|pendant la) nuit(?: derniere| passee)?"),
     ("hier", r"(?:la journee |de la journee )?(?:d |de )?hier(?: soir| matin| apres midi)?|la veille"),
     ("apresdemain", r"apres demain"),
@@ -88,7 +91,9 @@ MOMENTS = [(m, re.compile(r"\b(?:" + r + r")\b")) for m, r in (
     ("mois", r"(?:ce|du|le|de ce|sur le|dans le) mois(?: ci| en cours)?"),
     ("annee", r"(?:cette|de l|l|depuis le debut de l) annee"),
     ("auj", r"(?:d |pour |de )?aujourd ?hui|(?:de |dans |pour |sur )*(?:la |toute la |cette |l ensemble de la )?journee(?: d aujourd ?hui| en cours)?|(?:du|ce) jour|depuis ce matin|depuis minuit"),
-)] + [(f"j{i}", re.compile(r"\b(?:de |le |ce )?" + j + r"(?: dernier| passe| prochain)?\b")) for i, j in enumerate(JOURS)]
+)] + [(f"j{i}", re.compile(r"\b(?:de |le |ce )?" + j + r"(?: dernier| passe| prochain)?\b")) for i, j in enumerate(JOURS)] + [
+    (f"mm{i + 1}", re.compile(r"(?<!\d )\b(?:en |au mois de |au mois d |du mois de |du mois d |le mois de |mois de |de |d |pour )?" + plat_ + r"(?: dernier| passe)?\b(?! prochain)")) for i, plat_ in enumerate(
+        ("janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"))]
 
 PETITS = set("""je j tu t il elle on nous vous ils elles moi toi lui me m te se s y en ne n pas the le la les l un une des de du d a au aux dans sur pour par
 avec chez ce cet cette ces c ca cela celui celle ceux qu que qui quoi quel quelle quels quelles est es et ou donc car mais oui non ok bon bien alors voila stp
@@ -163,19 +168,22 @@ SUJETS = {
     "soleil": (r"(?:le )?(?:coucher|lever)(?: du| de)?(?: soleil)?|(?:le )?soleil (?:se )?(?:couche|leve)|(?:la )?nuit tombe|(?:il )?fait (?:nuit|jour)|(?:le )?jour se leve", "soleil prochain"),
     "vigilance": (r"vigilances?|alertes? meteo", "meteo jaune orange rouge en cours departement"),
     "meteo": (r"meteos?|previsions?|quel temps|temps (?:qu )?(?:il )?(?:fait|fera)|pluies?|pleut|pleuvoir|pleuvra|averses?|neiges?|neiger|neigera|gelees?|gelera|geler|gele|gel|verglas|vent|orages?|parapluie|brouillard|soleil",
-              "fait fera faire prevu prevue prevoit prevus annonce annoncee risque va aura prendre faut gros beaucoup dehors week temps il bientot prochaine heures heure"),
+              "prends prend prendre sortir fait fera faire prevu prevue prevoit prevus annonce annoncee risque va aura prendre faut gros beaucoup dehors week temps il bientot prochaine heures heure"),
     "edf": (r"(?:jours? )?(?:edf|zen flex|sobriete|tempo)|jours? (?:eco|rouges?|bleus?|chers?|bonus)|(?:la |quelle )?couleur(?: du jour| edf)?|heures? (?:creuses?|pleines?)|(?:prix|tarif)s?(?: du| de l| de)?(?: kwh| electricite| courant)?",
             "jour jours reste restants restant couleur creuses pleines kwh electricite type sobriete eco cher chere"),
     "electricite": (r"electricite|electriques?|consos?|consommations?|consomm(?:e|es|er|ee?s?)|kwh|kilowatts?(?: heures?)?|watts?|linky|courant|(?:facture|note)(?: d)?(?: electricite| edf| du mois)?|depense(?:e?s?)? (?:en |d )?electricite",
-                    "facture mois maison tire tirer puissance compteur prevue estimee estime cout coute euros actuelle paye payer fin cher"),
-    "voiture": (r"voitures?|bmw|vehicule|bagnole|(?:la |ma )?(?:recharge|charge)(?: de)?(?: la)?(?: voiture| bmw)?|autonomie|kilometrages?|pneus?",
+                    "couter va facture mois maison tire tirer puissance compteur prevue estimee estime cout coute euros actuelle paye payer fin cher"),
+    "voiture": (r"km|kilometres?|(?:re)?charges|voitures?|bmw|vehicule|bagnole|(?:la |ma )?(?:recharge|charge)(?: de)?(?: la)?(?: voiture| bmw)?|autonomie|kilometrages?|pneus?",
                 "chargee charge charger chargera chargement batterie pourcent pourcentage finie fini finit termine terminee branchee branche debranchee cable autonomie kilometres km compteur pression pneus verrouillee verrouille fermee ferme ouverte cle garage bientot complete pleine rechargee recharge combien roule parcouru rester attendez borne prise route coute couter cout prix payer paye euros derniere cette"),
     "robots": (r"robots?|aspirateurs?|aspis?|(?:l |le )?menage|nettoyages?",
                "tourne tournent tournee tourner nettoie nettoye nettoyer passe passes passage passages fini finit finissent termine terminera fin avance route pause base station travaille marche filtre filtres brosse brosses usure entretien sac eau plein pleine vide vider rempli serpilliere serpillieres batterie nettoyee aspire aspiree lavee lave faite fait marchent bosse attendez pourcent pourcentage changer nettoyage"),
     "volets": (r"volets?|stores?|persiennes?", "ouvert ouverts ouverte ferme fermes fermee baisse baisses leve leves position moitie automatiques auto se ferment ouvrent ouvre combien monte descendu descendus"),
-    "four": (r"(?:le )?four", "allume eteint chaud prechauffe chauffe marche temperature degres fini finit termine cuisson route reste"),
+    "four": (r"(?:le )?four", "tourne tournee fois allume eteint chaud prechauffe chauffe marche temperature degres fini finit termine cuisson route reste"),
     "linge": (r"lave linge|machine a laver|(?:la |une |des |ma |nos )?(?:lessives?|machines?)|(?:le )?linge",
-              "fini finie finit termine terminee tourne lave cycle cycles programme tambour nettoyage nettoyer marche essorage faites fait vider combien route laver"),
+              "reste manque assez adoucissant produit lessive il fini finie finit termine terminee tourne lave cycle cycles programme tambour nettoyage nettoyer marche essorage faites fait vider combien route laver"),
+    "lave_vaisselle": (r"lave vaisselle", "tourne fini finie termine marche route lance vaisselle"),
+    "plaques": (r"plaques?(?: de cuisson| de la cuisine)?|table de cuisson|taques?", "allumees allumee allume eteintes eteinte eteint laisse laissees oubliees cuisson"),
+    "seche_serviettes": (r"seche serviettes?", "allume eteint chauffe marche tourne"),
     "chauffe_eau": (r"chauffe eau|ballon(?: d eau chaude)?|cumulus|eau chaude", "tourne marche chauffe allume eteint consomme consommation route heures creuses fini assez reste kwh watts"),
     "passages": (r"(?:qui|quelqu un|personne|du monde|(?:un |le |mon )?(?:livreur|facteur|factrice)) (?:est |a |n est |etait )?(?:deja |bien |pas )?(?:passee?s?|venue?s?|sonne)|(?:y a t il|il y a|y a) (?:eu )?(?:quelqu un|du monde|du passage|un livreur|des passages)(?: devant)?|passages?(?: aux cameras| devant la maison)|cameras? (?:ont |a )?(?:vu|filme|detecte|repere)s?(?: quoi)?|(?:ont |a )?(?:vu|filme|detecte)s? (?:quoi )?(?:les |la |aux |sur les )?cameras?",
                  "cameras camera porte maison devant passe venu quoi quelque chose personne entree"),
@@ -184,18 +192,18 @@ SUJETS = {
     "minuteur": (r"minuteurs?|timers?|compte a rebours|chrono", "reste tourne cours lance fini"),
     "musique": (r"musiques?|chansons?|morceaux?|titres?|(?:qu est ce qui|qui) (?:passe|joue|chante)|son|volume|sonos|enceintes?|playlists?",
                 "passe joue jouent ecoute cours actuelle chante artiste volume fort tourne marche appelle album salon bureau"),
-    "cameras": (r"cameras?|alarme(?! (?:du|de|pour|demain)\b)|(?:alertes?|notifs?|notifications?|detections?) (?:des |de |aux )?cameras?|surveillance|reolink", "silence mise mis armee enclenchee alertes actives active actif coupees coupe coupees notifications detections detection marchent enregistrent mode scene jusqu vu repere rien signaler"),
+    "cameras": (r"cameras?|alarme(?! (?:du|de|pour|demain)\b)|(?:alertes?|notifs?|notifications?|detections?) (?:des |de |aux )?cameras?|surveillance|reolink", "disque stockage plein pleine enregistre silence mise mis armee enclenchee alertes actives active actif coupees coupe coupees notifications detections detection marchent enregistrent mode scene jusqu vu repere rien signaler"),
     "detecteurs": (r"detecteurs?(?: de)?(?: fumee| co| monoxyde| gaz)?|monoxyde(?: de carbone)?|fumees?|co2?", "ok vont marchent fonctionnent bien piles pile fumee co etat"),
-    "colis": (r"colis|livraisons?|paquets?|commandes? amazon|amazon", "arrive arrivent arriver prevu prevus prevue livre livres attend attente route recevoir recuperer retirer prochain prochaine cours combien livraison"),
+    "colis": (r"colis|livraisons?|paquets?|commandes? amazon|amazon", "attends quoi comme arrive arrivent arriver prevu prevus prevue livre livres attend attente route recevoir recuperer retirer prochain prochaine cours combien livraison"),
     "drive": (r"(?:le |mon |la )?(?:recup(?:eration)? (?:du )?)?drive|retrait(?: du drive)?|creneau(?: du drive)?", "recuperer recupere recuperes recup chercher creneau heure prevu commande prochain retrait courses"),
     "courses": (r"(?:la |ma |notre )?liste(?: de| des)?(?: courses| commissions)?|courses|commissions|bring|biocoop", "liste reste article articles y a dedans drive biocoop acheter prendre contient manque dans prevu"),
-    "imprimante": (r"imprimantes?|encres?|cartouches?|(?:feuilles?|papier)", "papier encre reste marche noir noire couleur niveau vide feuilles pages imprime imprimees cartouche dans plein assez il y a"),
+    "imprimante": (r"pages?(?: imprimees?)?|imprimantes?|encres?|cartouches?|(?:feuilles?|papier)", "papier encre reste marche noir noire couleur niveau vide feuilles pages imprime imprimees cartouche dans plein assez il y a"),
     "piles": (r"piles?|batteries?", "faible faibles changer remplacer telephone montre capteurs capteur sondes sonde niveau basse basses vides vide appareils pourcent pourcentage charge reste combien"),
     "internet": (r"internet|wifi|wi fi|reseau|connexion|deco|box", "marche fonctionne coupure coupures coupe coupee tombe panne etat bien derniere dernieres ok lent"),
     "systeme": (r"(?:home assistant|raspberry|serveur|systeme|le pi|memoire|disque|sauvegardes?|processeur|swap)", "derniere dernieres faite etat plein pleine reste utilise utilisee temperature espace place version sante va marche backup bien libre sauvegarde memoire disque"),
     "anniversaires": (r"anniv(?:ersaire)?s?", "prochain prochains prochaine fete bientot arrive arrivent noter prevus"),
     "vacances": (r"vacances?(?: scolaires)?|ecole", "prochaines prochaine scolaires commencent commence finissent finit fin debut reprennent reprend reprise rentree ecole enfants filles jusqu bientot"),
-    "tondeuse": (r"tondeuse|tonte|pelouse|gazon", "tond tondu tourne derniere robot hiver rangee"),
+    "tondeuse": (r"tondeuse|tonte|pelouse|gazon", "tond tondu tourne derniere robot hiver rangee ressort sort ressortir printemps"),
     "invite": (r"(?:mode )?invites?", "mode actif active allume coupe quelqu un maison jusqu"),
     "pauses": (r"(?:les |mes )?automatismes?|automatisations?|en pause", "pause pauses coupe coupes actifs desactives desactive arretes quels lesquels"),
     "presence": (r"(?:je|on) (?:suis|est) (?:rentree?s?|partie?s?|arrivee?s?|sortie?s?)|(?:qui est|y a t il|il y a|on est) (?=.*\b(?:quelqu un|monde|personne|a la maison|la)\b)|quelqu un|du monde|(?:a la )?maison (?:est )?vide",
@@ -304,8 +312,14 @@ def comprendre(texte, table, avant=None):
             trouves.append(nom)
     # un sujet précis efface le sujet vague qui partage ses mots
     pour = lambda a, *b: [trouves.remove(x) for x in b if a in trouves and x in trouves]
+    if "passages" in trouves and re.search(r"\ba la maison\b|\bchez (?:nous|moi)\b", t0) and not re.search(r"\bdevant\b|\bcameras?\b|\bpass|\bvenu|\bsonne|\blivreur|\bfacteur", t0):
+        trouves[trouves.index("passages")] = "presence"
+        trouves = list(dict.fromkeys(trouves))
+    pour("cameras", "systeme")
     pour("vigilance", "meteo"), pour("soleil", "meteo")
     pour("four", "temperature"), pour("chauffage", "temperature"), pour("systeme", "temperature", "piles"), pour("humidite", "temperature"), pour("detecteurs", "piles")
+    if "chauffe_eau" in trouves and "electricite" in trouves:
+        q["marques"].add("conso")
     pour("chauffe_eau", "electricite", "chauffage"), pour("passages", "cameras", "presence", "journee", "colis"), pour("fermeture", "volets")
     if "temperature" in trouves and re.search(r"\bfera\b|\bva faire\b|\bprevue?s?\b", t0):  # « il fera froid cette nuit ? » : la météo, pas les sondes
         trouves[trouves.index("temperature")] = "meteo"
@@ -320,12 +334,12 @@ def comprendre(texte, table, avant=None):
         return None
     if "robots" in trouves and "piles" in trouves:
         trouves.remove("piles")
-    if "linge" in trouves and re.search(r"\blave vaisselle\b", t0):
-        return None
+    if "lave_vaisselle" in trouves and "linge" in trouves:
+        trouves.remove("linge")
     if "drive" in trouves and "courses" not in trouves and (re.search(r"\bliste\b|\bbiocoop\b", t0) or not q["marques"] & {"quand"} and re.search(r"\b(?:quoi|articles?|qu est ce qu\w*|dans le drive)\b", t0)):
         trouves[trouves.index("drive")] = "courses"
     if len(trouves) > 1 and "electricite" in trouves:  # « la conso de la télé » : c'est la télé
-        autres = [x for x in trouves if x in ("tele", "sapin", "chauffage", "voiture", "four", "linge", "edf")]
+        autres = [x for x in trouves if x in ("tele", "sapin", "chauffage", "voiture", "four", "linge", "edf", "chauffe_eau", "lave_vaisselle", "plaques", "seche_serviettes")]
         if autres:
             trouves = autres
             q["marques"].add("conso")
@@ -338,12 +352,14 @@ def comprendre(texte, table, avant=None):
         trouves = ["presence"]
     if "edf" in trouves and "electricite" in trouves:
         trouves.remove("electricite")
+    if set(trouves) & {"chauffage", "voiture", "four", "linge", "tele", "sapin", "chauffe_eau", "lave_vaisselle", "plaques", "seche_serviettes"}:
+        voc |= {"cout", "coute", "coutent", "coutes", "euros", "euro", "paye", "payer", "prix", "revient", "revenu"}
     u = t
     for nom in trouves:
         r, v = SUJETS[nom]
         u = r.sub(" ", u)
         voc |= v
-    if not trouves and re.search(r"\b(?:nettoyee?|aspiree?|lavee?|faite?|propre|passe|passee)\b", t0):
+    if not trouves and re.search(r"\b(?:nettoyee?|aspiree?|lavee?|faite?|propre|passe|passee)\b", t0) and not re.search(r"\bfait combien\b|\bcombien .*\bfait\b|\bfait .*\b(?:chaud|froid)\b", t0):
         P, sans = _trouver(t, table.get("pieces"), 1)  # « la cuisine a été faite quand ? »
         if P:
             trouves, voc, u, q["pieces"] = ["robots"], voc | SUJETS["robots"][1] | {"propre"}, sans, P
@@ -539,9 +555,38 @@ class Savoir:
             return (j0 + dt.timedelta(hours=18), self.n, "ce soir") if self.n.hour >= 18 else None
         if m == "semaine":
             return j0 - 6 * J, self.n, "en 7 jours"
+        x = self.calendrier(m)
+        if x:
+            return x
         if re.fullmatch(r"j\d", m):
             e = (self.n.weekday() - int(m[1])) % 7
             return (j0 - e * J, j0 - (e - 1) * J, JOURS[int(m[1])]) if e else (j0, self.n, "aujourd'hui")
+        return None
+
+    def calendrier(self, m):
+        """0.40.0 : les périodes du calendrier → (début, fin, comment le dire), ou None."""
+        j0 = self.n.replace(hour=0, minute=0, second=0, microsecond=0)
+        mois1 = lambda a, b: dt.datetime(a + (b - 1) // 12, (b - 1) % 12 + 1, 1, tzinfo=self.tz)
+        dit = lambda d: "en " + MOIS[d.month - 1] + (f" {d.year}" if d.year != self.n.year else "")
+        if m == "semder":
+            a = j0 - dt.timedelta(days=self.n.weekday() + 7)
+            return a, a + dt.timedelta(days=7), "la semaine dernière"
+        if m == "mois":
+            return mois1(self.n.year, self.n.month), self.n, "ce mois-ci"
+        if m == "moisder":
+            a = mois1(self.n.year, self.n.month - 1)
+            return a, mois1(self.n.year, self.n.month), dit(a)
+        if m == "annee":
+            return mois1(self.n.year, 1), self.n, "cette année"
+        if m == "anneeder":
+            return mois1(self.n.year - 1, 1), mois1(self.n.year, 1), f"en {self.n.year - 1}"
+        x = re.fullmatch(r"mm(\d+)", m)
+        if x:
+            k = int(x[1])
+            a = mois1(self.n.year - (1 if k > self.n.month else 0), k)
+            return a, min(self.n, mois1(a.year, k + 1)), dit(a) if k != self.n.month else "ce mois-ci"
+        if LONG.fullmatch(m):
+            return j0 - dt.timedelta(days=int(m[1:])), j0, f"sur {int(m[1:])} jours"
         return None
 
     def segs(self, eid, etats, debut, fin, trou=180):
@@ -569,16 +614,27 @@ class Savoir:
         if LONG.fullmatch(m):  # les N derniers jours finis
             deb, auj = (self.n.date() - dt.timedelta(days=int(m[1:]))).isoformat(), self.n.date().isoformat()
             return sorted((j, v[cle]) for j, v in d.items() if deb <= j < auj and v.get(cle) is not None)
+        if m in ("semder", "moisder", "anneeder") or m.startswith("mm"):
+            f = self.calendrier(m)
+            a, b = f[0].date().isoformat(), min(f[1], self.n).date().isoformat()
+            return sorted((j, v[cle]) for j, v in d.items() if a <= j < b and v.get(cle) is not None)
         pref = f"{self.n:%Y-%m}" if m == "mois" else f"{self.n:%Y}"
         return sorted((j, v[cle]) for j, v in d.items() if j.startswith(pref) and v.get(cle) is not None)
 
     @staticmethod
     def duree_voulue(q):
         """Une durée est demandée : dite, ou parce que le moment est passé (« la télé hier », « les robots cette semaine »)."""
-        return bool(q["marques"] & {"duree", "total", "moyenne"}) or q["moment"] in ("hier", "avanthier", "semaine", "mois", "annee", "nuit", "matin") or bool(LONG.fullmatch(q["moment"])) or bool(re.fullmatch(r"j\d", q["moment"])) and not q["marques"] & {"quand"}
+        return bool(q["marques"] & {"duree", "total", "moyenne"}) or q["moment"] in ("hier", "avanthier", "semaine", "mois", "annee", "nuit", "matin", "semder", "moisder", "anneeder") or q["moment"].startswith("mm") or bool(LONG.fullmatch(q["moment"])) or bool(re.fullmatch(r"j\d", q["moment"])) and not q["marques"] & {"quand"}
 
     def temps(self, eid, etats, m, cle, nom, trou=180):
         """La durée d'un appareil sur un moment → (secondes, plages, dit) ou une réponse toute prête quand la maison ne l'a pas."""
+        if m in ("semder", "moisder", "anneeder") or m.startswith("mm"):
+            g, f = self.jours_gardes(cle, m), self.calendrier(m)
+            if not g:
+                return None
+            prem = dt.date.fromisoformat(g[0][0])
+            t = sum(v if isinstance(v, (int, float)) else sum(v.values()) for _, v in g)
+            return t, [], f[2] + (f", compté depuis le {'1er' if prem.day == 1 else prem.day} {MOIS[prem.month - 1]}" if prem > f[0].date() else "")
         if m in ("mois", "annee") or LONG.fullmatch(m):
             g = self.jours_gardes(cle, m)
             f = self.fenetre("auj")
@@ -1830,11 +1886,12 @@ class Savoir:
 
     @staticmethod
     def forme(x, q):
-        ess, sous = x["ess"].strip(), (x.get("sous") or "").strip()
+        infos = [str(i).strip() for i in x.get("infos") or [] if i and str(i).strip()]
+        ess, sous = x["ess"].strip(), "\n".join(infos) or (x.get("sous") or "").strip()
         lignes = [l for l in x.get("lignes") or [] if l.get("quoi")]
         p = lambda t: t + ("" if t[-1:] in "?!.…" else ".")
-        clair = " ".join(p(t) for t in (ess, sous) if t)
-        court = clair + (" " + p(", ".join(f"{l['quoi']} {l['quand']}".strip() for l in lignes[:4])) if lignes and not sous else "")
+        clair = " ".join(p(t) for t in [ess] + (infos or [sous]) if t)
+        court = (" ".join(p(t) for t in [ess] + infos[:1]) if infos else clair) + (" " + p(", ".join(f"{l['quoi']} {l['quand']}".strip() for l in lignes[:4])) if lignes and not sous else "")
         rep = {"essentiel": ess, "sous": sous, "sait": True, "bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""},
                "texte": clair + "".join(f"\n· {l['quand']} {l['quoi']}".replace("  ", " ") for l in lignes), "texte_court": court,
                "sources": [{"quoi": "La maison", "detail": "Sans appel à Claude"}]}
@@ -2063,4 +2120,8 @@ EXEMPLES = ("La télé a tourné combien de temps aujourd'hui ?", "La télé hie
             "Mets de la musique", "Mets du jazz", "Qui est passé aujourd'hui ?", "Mes rappels en retard", "C'est quoi le prochain rappel ?", "Il fait combien à l'étage ?", "Il fera froid cette nuit ?", "La voiture charge depuis quand ?",
             "Le robot a nettoyé quoi aujourd'hui ?", "Le chauffe-eau tourne ?", "La maison est bien fermée ?", "Tu sais faire quoi ?",
             "Les volets se ferment à quelle heure ?", "Les volets s'ouvrent à quelle heure demain ?", "Le robot passe quand ?", "Pourquoi le chauffage est coupé ?", "Qu'est-ce qui se passe tout seul ce soir ?", "Qu'est-ce qui est en pause ?",
-            "N'ouvre pas les volets demain matin", "Ne ferme pas les volets ce soir", "Pas d'aspirateur ce soir", "Pas de réveil demain", "Laisse-nous dormir demain", "Laisse le sapin allumé ce soir")
+            "N'ouvre pas les volets demain matin", "Ne ferme pas les volets ce soir", "Pas d'aspirateur ce soir", "Pas de réveil demain", "Laisse-nous dormir demain", "Laisse le sapin allumé ce soir",
+            "Tout va bien à la maison ?", "Qu'est-ce qui est allumé ?", "Je peux lancer une machine ?", "Combien a consommé le chauffage hier ?", "Combien a coûté la voiture ce mois-ci ?", "La facture d'électricité le mois dernier",
+            "Il a fait combien au maximum hier au salon ?", "Les volets se sont fermés à quelle heure hier ?", "Combien de km j'ai fait ce mois-ci ?", "Demain c'est férié ?", "Le lave-vaisselle a fini ?",
+            "Préviens-moi quand la voiture est à 80 %", "Préviens-moi quand le lave-linge a fini", "Préviens-moi quand le salon passe sous 19", "Qu'est-ce que tu guettes ?",
+            "Annonce que le repas est prêt", "Mode invité ce soir", "Allume la lumière dehors", "Vide le bac du robot du bas", "Ajoute du lait")

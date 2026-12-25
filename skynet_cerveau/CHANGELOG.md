@@ -1,3 +1,12 @@
+# 0.40.0
+- Plus de lecture locale, sans Claude : consommation et coût par appareil et par période (statistiques de Home Assistant), mois et années nommés, comparaisons, minimum et maximum, habitudes, heures d'ouverture et de fermeture des volets, « tout va bien ? », « qu'est-ce qui est allumé ? », « je peux lancer une machine ? », entretien de la voiture, lave-vaisselle, plaques, sèche-serviettes. Moteur dans `mieux.py`, au-dessus de `savoir.py`, même règle : un mot inexpliqué, et la demande suit le chemin d'avant.
+- Les réponses tiennent en 3 à 4 lignes : la réponse, puis une info utile par ligne (`sous`, lignes séparées par un retour). La même règle est donnée à Claude.
+- Ce que la maison n'a pas (capteur absent) ou ne doit pas faire (serrures, surveillance) est dit clairement, avec ce qui est possible à la place.
+- « Préviens-moi quand … » (`veille.py`) : une température, la voiture, un robot, le linge, le four, une arrivée, la pluie, la télé… Une seule fois, 24 h au plus. Capteur `sensor.skynet_cerveau_veille` (`alertes`, `attend`) ; la notification est envoyée par la maison. « Qu'est-ce que tu guettes ? », « ne me préviens plus », « annule ».
+- Nouveaux ordres (`ordres.py`) : annonce sur les enceintes, mode invité (toujours confirmé), lumière dehors, station des robots, lecture aléatoire et répétition, son de nuit et dialogues de la télé. L'app ne lance rien : elle publie la ligne, la maison l'exécute.
+- « Ajoute du lait » suffit, sans dire « à la liste », et la réponse dit le magasin, avec de quoi en changer.
+- Pouces sur les réponses : gardés 60 jours dans `sensor.skynet_cerveau_avis`, relus par la revue de la semaine.
+
 # 0.39.1
 - Un expéditeur au nom fait seulement de chiffres ne bloque plus la relecture d'un rappel déjà préparé : sans elle, un dossier restait tel quel alors qu'un mail était arrivé depuis.
 
