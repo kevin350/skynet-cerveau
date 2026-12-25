@@ -1,3 +1,6 @@
+# 0.37.1
+- Les couleurs EDF des jours passés ne répondent pas au moment de la reprise : nouvel essai toutes les 10 minutes, puis les jours sont recomptés (coût compris).
+
 # 0.37.0
 - La consommation sur la durée voulue : « sur 30 jours », « les 15 derniers jours », « sur 3 semaines », « ce mois-ci », « cette année », ou plusieurs périodes dans la même phrase (« hier, sur 7 jours, sur 30 jours »), avec la moyenne par jour et le coût hors abonnement. Sans appel à Claude.
 - Au premier démarrage, la mémoire des jours reprend l'électricité des jours d'avant dans les statistiques de Home Assistant (`recorder.get_statistics`, lecture seule), gardées sans limite de temps. Un jour dont la couleur EDF manquait est recompté. Quand la mémoire ne remonte pas assez loin, la réponse le dit.

@@ -37,7 +37,7 @@ import pauses
 import seul
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.37.0"
+VERSION = "0.37.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -7800,7 +7800,15 @@ class Cerveau:
     def memoire_des_jours(self):
         """Une fois par jour : les durées d'hier (télé, chauffage, robots, recharge, électricité…) entrent dans la mémoire."""
         n = maintenant(self.tz)
-        cle = n.date().isoformat() + " h2"  # h2 : 0.37.0, reprise des jours d'avant
+        cle = n.date().isoformat() + " h3"  # h2 : 0.37.0, reprise des jours d'avant ; h3 : 0.37.1
+        if self.fait.get("jours") == cle and self.fait.get("sans_edf") and time.time() - getattr(self, "_edf_t", 0) > 600 and self.savoir.table():  # 0.37.1
+            self._edf_t = time.time()
+            if self.savoir.lire(n).a("edf_histo", "history"):
+                k = self.savoir.reprendre(ecrire_json)
+                self.fait["sans_edf"] = 0
+                ecrire_json("fait.json", self.fait)
+                log(f"mémoire des jours : couleurs EDF revenues, {k} jour(s) recompté(s)")
+            return
         if self.fait.get("jours") == cle or not self.savoir.table() or (n.hour == 0 and n.minute < 10):
             return
         self.fait["jours"] = cle
@@ -7811,6 +7819,7 @@ class Cerveau:
         try:
             k = self.savoir.reprendre(ecrire_json, 40 if self.fait.get("reprise") else 400)
             self.fait["reprise"] = 1
+            self.fait["sans_edf"] = 1 if self.savoir.sans_edf else 0
             ecrire_json("fait.json", self.fait)
             if k:
                 log(f"mémoire des jours : {k} jour(s) d'avant repris des statistiques")

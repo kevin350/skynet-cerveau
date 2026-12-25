@@ -2015,6 +2015,7 @@ class Savoir:
                 H.setdefault(a.date().isoformat(), {})[a.hour] = x["change"]
         T = {self.q(x.get("start")).date().isoformat(): x for x in lu("dehors", "day", ["min", "max"]) if self.q(x.get("start"))}
         C = self.a("edf_histo", "history") or {}
+        self.sans_edf = "edf_histo" in (self.t.get("e") or {}) and not C  # 0.37.1 : EDF en panne à ce moment-là, l'app refera ce passage
         deb = str(self.s("edf_tarifs_du") or "")[:10]
         for j, h in H.items():
             v, edf = d.setdefault(j, {}), (C.get(j) or {}).get("status") or ""
