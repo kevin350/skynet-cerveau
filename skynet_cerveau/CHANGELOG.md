@@ -1,3 +1,6 @@
+# 0.41.0
+- Les idées de dîners de la semaine ont leur propre heure. Commande déjà passée depuis lundi (liste `liste_commandes`) : rien n'est préparé, donc rien n'est dépensé. Un rappel ouvert du jour qui dit de faire la commande : elles sont prêtes dès le matin (`heure_recettes_matin`, 07:00, facultatif). Sinon, comme avant, à `heure_courses`. La commande `lancer` les prépare toujours, quand on veut.
+
 # 0.40.0
 - Plus de lecture locale, sans Claude : consommation et coût par appareil et par période (statistiques de Home Assistant), mois et années nommés, comparaisons, minimum et maximum, habitudes, heures d'ouverture et de fermeture des volets, « tout va bien ? », « qu'est-ce qui est allumé ? », « je peux lancer une machine ? », entretien de la voiture, lave-vaisselle, plaques, sèche-serviettes. Moteur dans `mieux.py`, au-dessus de `savoir.py`, même règle : un mot inexpliqué, et la demande suit le chemin d'avant.
 - Les réponses tiennent en 3 à 4 lignes : la réponse, puis une info utile par ligne (`sous`, lignes séparées par un retour). La même règle est donnée à Claude.

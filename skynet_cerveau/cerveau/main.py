@@ -42,7 +42,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.40.0"
+VERSION = "0.41.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -6001,6 +6001,7 @@ class Recettes:
         self.file = queue.Queue()
         self.publie_sig = None
         self._publie_t = 0.0
+        self.regarde = 0.0  # 0.41.0 : dernier regard sur la commande et les rappels du jour
         s = self.d.get("semaine")
         if s and s.get("statut") == "en_cours":
             self.file.put(("refaire" if s.get("avant") else "tout", None))
@@ -6049,7 +6050,47 @@ class Recettes:
     def _histo(self, titre, sort, n):
         self.d["historique"].append({"titre": _court(titre, 60), "sort": sort, "le": n.isoformat(timespec="minutes")})
 
-    # -- le jeudi (appelé par la boucle, juste après les propositions de courses)
+    # -- 0.41.0 : quand préparer les idées de la semaine
+    def commande_passee(self, n):
+        """La commande de la semaine est-elle déjà passée ? (liste des commandes lues dans les mails, depuis lundi)"""
+        lundi = (n.date() - dt.timedelta(days=n.weekday())).isoformat()
+        l = self.c.courses._liste(self.o("liste_commandes", "todo.courses_commandes"), ["needs_action", "completed"])
+        return any((lire_commande(i)["recu"] or "")[:10] >= lundi for i in l)
+
+    def commande_ce_jour(self, n):
+        """Un rappel ouvert du jour dit de faire la commande (« Faire Drive », « Valider recettes et faire Drive »)."""
+        auj = n.date().isoformat()
+        for i in self.c.courses._liste(self.o("liste_rappels", "todo.skynet_rappels"), ["needs_action"]):
+            t = norme_article(i.get("summary"))
+            if (i.get("due") or "")[:10] == auj and "drive" in t and re.search(r"\b(?:faire|valider|commander)\b", t):
+                return True
+        return False
+
+    def heure_venue(self, n):
+        """Le jour réglé : à l'heure des courses, ou dès le matin (`heure_recettes_matin`) si la commande se fait ce jour-là.
+        Une commande déjà passée dans la semaine : rien n'est préparé (« Chercher quand même » passe par « lancer »)."""
+        f = self.c.fait
+        auj = n.date().isoformat()
+        if n.weekday() != int(self.o("jour_courses", 3)) or f.get("recettes_jeudi") == auj or not self.actif():
+            return False
+
+        def a(cle, defaut):
+            h, m = str(self.o(cle, defaut)).split(":")
+            return n.replace(hour=int(h), minute=int(m), second=0, microsecond=0)
+        matin, soir = a("heure_recettes_matin", "07:00"), a("heure_courses", "16:30")
+        if not min(matin, soir) <= n < soir + dt.timedelta(hours=3):
+            return False
+        if time.time() - self.regarde < (600 if n < soir else 60):  # avant l'heure du soir, un regard toutes les 10 min suffit
+            return False
+        self.regarde = time.time()
+        if self.commande_passee(n):
+            f["recettes_jeudi"] = auj
+            ecrire_json("fait.json", f)
+            log("recettes : la commande de la semaine est déjà passée, rien à préparer")
+            return False
+        return n >= soir or self.commande_ce_jour(n)
+
+    # -- le jeudi (appelé par la boucle)
     def jeudi(self, n):
         if not self.actif():
             return
@@ -9934,10 +9975,14 @@ class Cerveau:
                     self.fait["courses_jeudi"] = auj
                     ecrire_json("fait.json", self.fait)
                     self.courses.jeudi()
-                    try:
+                # 0.41.0 : les idées de dîners ont leur propre heure (le matin si la commande se fait ce jour-là, rien si elle est déjà passée)
+                try:
+                    if a_cle0 and self.recettes.heure_venue(n):
+                        self.fait["recettes_jeudi"] = auj
+                        ecrire_json("fait.json", self.fait)
                         self.recettes.jeudi(n)
-                    except Exception as e:
-                        log("recettes de la semaine impossibles :", e)
+                except Exception as e:
+                    log("recettes de la semaine impossibles :", e)
             debut, fin = int(self.opts.get("fond_debut", 6)), int(self.opts.get("fond_fin", 23))
             cle_h = n.strftime("%Y-%m-%dT%H")
             pret = time.time() - depart > 60
