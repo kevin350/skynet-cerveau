@@ -42,7 +42,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.41.0"
+VERSION = "0.42.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1370,6 +1370,14 @@ _CACHE_REC = re.compile(
     r"|\b(?:enleve|enlever|retire|retirer|vire|virer|supprime|supprimer)\b.{0,20}\b(?:propositions?|idees?|suggestions?|ligne|carte)\b.{0,20}\b(?:recettes?|diners?)\b"
     r"|\b(?:pas|plus) (?:besoin )?(?:de |d idees? de |des )(?:recettes?|diners?)\b.{0,8}\b(?:cette semaine|pour cette semaine)$")
 _MONTRE_REC = re.compile(r"^(?:remets?|remontre|montre|reaffiche|affiche)(?: moi)? (?:de nouveau |encore )?(?:les |la |mes )?(?:propositions?|idees?|ligne|carte)(?: de| des)? (?:recettes?|diners?)$")
+# 0.42.0 : « propose-moi des idées de dîners », « de nouvelles recettes pour la semaine » (sur la phrase aplatie). Un plat précis, un nombre de
+# personnes ou une occasion n'est pas dans cette liste : la demande devient une mission, comme avant.
+_LANCE_REC = re.compile(
+    r"^(?:(?:ok|bon|allez|hey|dis|skynet|stp|s il te plait|est ce que|tu peux|peux tu|pourrais tu|tu pourrais|je veux|je voudrais|j aimerais|il me faut|on veut|me|nous|moi) )*"
+    r"(?P<v>(?:propose[rsz]?|trouve[rsz]?|donne[rsz]?|cherche[rsz]?|prepare[rsz]?|re?lance[rsz]?|lance[rsz]?|refais|refaire|sors|fais|faire)(?: moi| nous)? )?"
+    r"(?:(?:les|des|de|d|mes|nos|la|une|liste|quelques|huit|8) )*(?P<neuf>(?:autres|nouvelles|nouveaux) )?"
+    r"(?:(?P<idee>idees?|propositions?|suggestions?) (?:de |d |des |pour (?:les |des )?)?(?:recettes?|diners?|repas)|recettes|diners|repas)"
+    r"(?: (?:de|pour|cette|la|les|prochains?|prochaine|ce|soirs?|jours?|semaine|week end|weekend|simples?|maintenant|stp|s il te plait|merci))*$")
 _Q_MISSIONS = re.compile(r"^(?:(?:où|ou) en sont |c'est quoi |il y a quoi (?:dans|comme) )?(?:mes|tes|les) missions(?: en cours)?$")
 _Q_PREPARE = re.compile(r"^(?:tu as|t'as|qu'est-ce que tu as|qu'as-tu) (?:d[eé]j[aà] )?pr[eé]par[eé](?: quoi)?(?: pour (?:moi|demain))?$|^(?:les |mes )?rappels pr[eé]par[eé]s$")
 _Q_SAVOIR = re.compile(
@@ -1438,6 +1446,7 @@ def reponse_recettes(s, n, prochain=""):
     vis = [i for i in range(len(ps)) if i not in non]
     if not vis:
         t = "Aucune idée de recette en ce moment."
+        suite = ("Dis « propose-moi des dîners » et je cherche. " + suite).strip()
         return dict(vide, essentiel=t, sous=suite, texte=(t + " " + suite).strip(), texte_court=(t + " " + suite).strip())
     vis.sort(key=lambda i: (i not in g, bool(ps[i].get("we")), i))
     k, reste = sum(i in g for i in vis), sum(i not in g for i in vis)
@@ -6057,40 +6066,42 @@ class Recettes:
         l = self.c.courses._liste(self.o("liste_commandes", "todo.courses_commandes"), ["needs_action", "completed"])
         return any((lire_commande(i)["recu"] or "")[:10] >= lundi for i in l)
 
-    def commande_ce_jour(self, n):
-        """Un rappel ouvert du jour dit de faire la commande (« Faire Drive », « Valider recettes et faire Drive »)."""
-        auj = n.date().isoformat()
-        for i in self.c.courses._liste(self.o("liste_rappels", "todo.skynet_rappels"), ["needs_action"]):
-            t = norme_article(i.get("summary"))
-            if (i.get("due") or "")[:10] == auj and "drive" in t and re.search(r"\b(?:faire|valider|commander)\b", t):
-                return True
-        return False
+    def prochain(self, n):
+        """0.42.0 : le prochain passage tout seul, le mercredi soir (`jour_recettes`, `heure_recettes`)."""
+        h, m = str(self.o("heure_recettes", "18:00")).split(":")
+        d = n.replace(hour=int(h), minute=int(m), second=0, microsecond=0) + dt.timedelta(days=(int(self.o("jour_recettes", 2)) - n.weekday()) % 7)
+        return (d if d > n else d + dt.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M")
 
     def heure_venue(self, n):
-        """Le jour réglé : à l'heure des courses, ou dès le matin (`heure_recettes_matin`) si la commande se fait ce jour-là.
-        Une commande déjà passée dans la semaine : rien n'est préparé (« Chercher quand même » passe par « lancer »)."""
+        """0.42.0 : le mercredi à 18:00 (un passage manqué est rattrapé jusqu'au lendemain soir). Rien si des idées ont déjà été préparées
+        cette semaine, à sa demande par exemple, ni si la commande de la semaine est déjà passée."""
         f = self.c.fait
-        auj = n.date().isoformat()
-        if n.weekday() != int(self.o("jour_courses", 3)) or f.get("recettes_jeudi") == auj or not self.actif():
+        lundi = (n.date() - dt.timedelta(days=n.weekday())).isoformat()
+        if f.get("recettes_semaine") == lundi or not self.actif():
             return False
-
-        def a(cle, defaut):
-            h, m = str(self.o(cle, defaut)).split(":")
-            return n.replace(hour=int(h), minute=int(m), second=0, microsecond=0)
-        matin, soir = a("heure_recettes_matin", "07:00"), a("heure_courses", "16:30")
-        if not min(matin, soir) <= n < soir + dt.timedelta(hours=3):
-            return False
-        if time.time() - self.regarde < (600 if n < soir else 60):  # avant l'heure du soir, un regard toutes les 10 min suffit
+        cible = dt.datetime.fromisoformat(self.prochain(n)).replace(tzinfo=n.tzinfo) - dt.timedelta(days=7)
+        if not cible <= n < cible + dt.timedelta(hours=26) or time.time() - self.regarde < 60:
             return False
         self.regarde = time.time()
-        if self.commande_passee(n):
-            f["recettes_jeudi"] = auj
+        pourquoi = ("idées déjà préparées cette semaine" if ((self.d.get("semaine") or {}).get("le") or "")[:10] >= lundi
+                    else "la commande de la semaine est déjà passée" if self.commande_passee(n) else "")
+        if pourquoi:
+            f["recettes_semaine"] = lundi
             ecrire_json("fait.json", f)
-            log("recettes : la commande de la semaine est déjà passée, rien à préparer")
-            return False
-        return n >= soir or self.commande_ce_jour(n)
+            log(f"recettes : {pourquoi}, rien à préparer")
+        return not pourquoi
 
-    # -- le jeudi (appelé par la boucle)
+    def a_sa_demande(self, n):
+        """0.42.0 : demandées par lui : la ligne de l'accueil se montre quel que soit le jour, même après la commande."""
+        with self.verrou:
+            s = self.d.get("semaine")
+            if s:
+                s["demande"] = n.isoformat(timespec="seconds")
+                s.pop("pause", None)
+                self.sauver()
+        self.publier(force=True)
+
+    # -- les idées de la semaine (appelé par la boucle le mercredi soir, ou à sa demande)
     def jeudi(self, n):
         if not self.actif():
             return
@@ -6129,6 +6140,7 @@ class Recettes:
                 if s.get("statut") == "en_cours":
                     return
             self.jeudi(n)
+            self.a_sa_demande(n)
             return
         with self.verrou:
             s = self.d.get("semaine")
@@ -6618,7 +6630,7 @@ class Cerveau:
             {"tache": "affaire_propose", "libelle": "Affaires : en manque-t-il une ? (dimanche)", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": self.affaires.actif()},
             {"tache": "mission_ligne", "libelle": "Missions : comprendre la ligne que tu y écris", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": self.missions.actif()},
             {"tache": "mission_mails", "libelle": "Missions : faut-il lire tes mails ? (lecture seule)", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": self.missions.actif() and bool(o.get("missions_mails", True)) and self.gmail.pret()},
-            {"tache": "recettes", "libelle": "Idées de dîners du jeudi (mode recettes)", "modele": m("modele_recettes", MODELE_RECETTES), "effort": m("effort_recettes", m("effort_mission", "medium")), "actif": self.recettes.actif()},
+            {"tache": "recettes", "libelle": "Idées de dîners de la semaine (mode recettes)", "modele": m("modele_recettes", MODELE_RECETTES), "effort": m("effort_recettes", m("effort_mission", "medium")), "actif": self.recettes.actif()},
             {"tache": "questions", "libelle": "Tes questions", "modele": m("modele_questions", "claude-sonnet-5-6"), "effort": m("effort_questions", "low"), "actif": bool(o.get("questions_actif", True))},
             {"tache": "questions_mails", "libelle": "Tes questions : quel mail ouvrir ?", "modele": m("modele_portier", "claude-haiku-5-5"), "effort": "", "actif": bool(o.get("questions_actif", True)) and bool(o.get("questions_mails", True)) and self.gmail.pret()},
             {"tache": "rappels_voix", "libelle": "Rappels dictés à la voix", "modele": m("modele_rappels_voix", "claude-haiku-5-5"), "effort": "", "actif": bool(o.get("rappels_voix_actif", True))},
@@ -7430,18 +7442,51 @@ class Cerveau:
             self.en_cours(essentiel=ess, lignes=base + [x for x in (ligne_reponse(l, n) for l in lignes[:10]) if x], dit="J'écris la suite", src="")
         return f
 
+    def dines_demandes(self, texte, n):
+        """0.42.0 : des idées de dîners à la demande, n'importe quel jour. Celles de la semaine sont montrées si elles existent (gratuit) ;
+        « de nouvelles… » ou « refais… » en cherche d'autres (celles qu'il a gardées restent). Un contrôle (« ESSAI ») ne lance rien."""
+        m = _LANCE_REC.match(re.sub(r"^essai ", "", savoir.plat(texte)))
+        if not m or not (m["v"] or m["neuf"] or m["idee"]) or not self.recettes.actif():
+            return None
+        r = self.recettes
+        with r.verrou:
+            s = json.loads(json.dumps(r.d.get("semaine") or {}))
+        lundi = (n.date() - dt.timedelta(days=n.weekday())).isoformat()
+        la = bool(s.get("propositions")) and (s.get("semaine") or "") >= lundi  # les idées de cette semaine ou de la suivante
+        neuf = bool(m["neuf"]) or bool(re.match(r"re?lance|refai", m["v"] or ""))
+        if s.get("statut") == "en_cours":
+            return reponse_recettes(dict(s, propositions=[]), n)
+        if la and not neuf and len(s.get("refusees") or []) < len(s["propositions"]):
+            x = reponse_recettes(s, n)
+            x["sous"] = "Pour en avoir d'autres, dis « de nouvelles idées de dîners »."
+            x["texte"] += "\n" + x["sous"]
+            return x
+        if not texte.startswith("ESSAI"):
+            r.commande("refaire" if la else "lancer", n)
+            r.a_sa_demande(n)
+        k = len(s.get("gardees") or []) if la else 0
+        ess = f"Je cherche {'de nouvelles' if la else str(IDEES)} idées de dîners"
+        sous = ("Prêtes dans deux minutes environ, ici et dans Courses, onglet Recettes."
+                + (f" {'Celles que tu as gardées restent' if k > 1 else 'Celle que tu as gardée reste'}." if k else ""))
+        return {"essentiel": ess, "sous": sous, "lignes": [], "geste": "recettes", "sait": True, "bouton": "",
+                "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""}, "texte": ess + ". " + sous, "texte_court": ess + ". " + sous,
+                "sources": [{"quoi": "Tes recettes", "detail": "Idées de la semaine"}]}
+
     def deja_prepare(self, texte, n):
         """0.32.0 : ce que Skynet a produit lui-même (recettes, missions, rappels préparés), sans lire le reste ni appeler Claude."""
         t = nu(texte)
         aucune = {"type": "aucune", "titre": "", "quand": "", "cible": ""}
+        dd = self.dines_demandes(texte, n)
+        if dd:
+            return dd
         if _Q_RECETTES.match(t) and self.recettes.actif():
             with self.recettes.verrou:
                 s = json.loads(json.dumps(self.recettes.d.get("semaine") or {}))
-            return reponse_recettes(s, n, self.courses.prochain(n))
+            return reponse_recettes(s, n, self.recettes.prochain(n))
         pl = re.sub(r"^essai ", "", savoir.plat(texte))
         voir = bool(_MONTRE_REC.search(pl))
         if len(pl.split()) <= 14 and (voir or _CACHE_REC.search(pl)) and self.recettes.actif() and self.recettes.d.get("semaine"):  # 0.36.1
-            q = dt.datetime.fromisoformat(self.courses.prochain(n))
+            q = dt.datetime.fromisoformat(self.recettes.prochain(n))
             if not texte.startswith("ESSAI"):
                 self.recettes.cacher(n, None if voir else q)
             ess = "Les idées de recettes sont de retour" if voir else "C'est caché"
@@ -7512,7 +7557,7 @@ class Cerveau:
             s = self.recettes.d.get("semaine") or {}
             ps = s.get("propositions") or []
             if ps:
-                out["recettes"] = {"semaine_du": s.get("semaine"), "nouvelles_idees_le": self.courses.prochain(n), "idees": [
+                out["recettes"] = {"semaine_du": s.get("semaine"), "nouvelles_idees_le": self.recettes.prochain(n), "idees": [
                     f"{p.get('titre')} ({p.get('temps')})" + (" : gardée, ses ingrédients sont dans la liste" if i in (s.get("gardees") or []) else " : refusée" if i in (s.get("refusees") or []) else "")
                     + " | " + ", ".join(str(c.get("article")) for c in p.get("courses") or []) for i, p in enumerate(ps)]}
             out["missions"] = [" | ".join(str(x) for x in (m.get("titre"), m.get("statut"), m.get("jour"), m.get("resume"),
@@ -9975,10 +10020,10 @@ class Cerveau:
                     self.fait["courses_jeudi"] = auj
                     ecrire_json("fait.json", self.fait)
                     self.courses.jeudi()
-                # 0.41.0 : les idées de dîners ont leur propre heure (le matin si la commande se fait ce jour-là, rien si elle est déjà passée)
+                # 0.42.0 : les idées de dîners le mercredi soir ; rien si la commande de la semaine est déjà passée
                 try:
                     if a_cle0 and self.recettes.heure_venue(n):
-                        self.fait["recettes_jeudi"] = auj
+                        self.fait["recettes_semaine"] = (n.date() - dt.timedelta(days=n.weekday())).isoformat()
                         ecrire_json("fait.json", self.fait)
                         self.recettes.jeudi(n)
                 except Exception as e:

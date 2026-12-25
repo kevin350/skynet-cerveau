@@ -1,3 +1,7 @@
+# 0.42.0
+- Idées de dîners prêtes le mercredi soir (`jour_recettes`, `heure_recettes`, facultatifs), à temps pour une commande le jeudi ou le vendredi. Toujours rien si la commande de la semaine est déjà passée, ni si des idées ont été demandées dans la semaine.
+- À la demande, n'importe quel jour : « propose-moi des idées de dîners ». Les idées en cours sont montrées sans rien dépenser ; « de nouvelles idées de dîners » en cherche d'autres, celles déjà gardées restent.
+
 # 0.41.0
 - Les idées de dîners de la semaine ont leur propre heure. Commande déjà passée depuis lundi (liste `liste_commandes`) : rien n'est préparé, donc rien n'est dépensé. Un rappel ouvert du jour qui dit de faire la commande : elles sont prêtes dès le matin (`heure_recettes_matin`, 07:00, facultatif). Sinon, comme avant, à `heure_courses`. La commande `lancer` les prépare toujours, quand on veut.
 
