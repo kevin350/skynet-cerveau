@@ -367,7 +367,7 @@ class Maison:
         """« ferme les volets et éteins la télé » → les ordres un par un, si la maison connaît chaque morceau. Sinon None.
         completer : « ferme le volet du salon et de la cuisine », le verbe et l'appareil du début valent pour la suite."""
         t = re.sub(r"\ba (?:et|&) k\b", "a&k", nettoyer(texte), flags=re.I)
-        l = [x.strip(" ,").replace("a&k", "a et k") for x in re.split(r"\s*,?\s+(?:et puis|et ensuite|puis|ensuite|et)\s+|\s*,\s+", t) if x.strip(" ,")]
+        l = [y.strip(" ,").replace("a&k", "a et k") for x in re.split(r"\s*,?\s+(?:et puis|et ensuite|puis|ensuite|et)\s+|\s*,\s+", t) for y in couper(x) if y.strip(" ,")]
         if not 2 <= len(l) <= 5 or len(t) > 200 or A_SKYNET.search(t.lower()):
             return None
         essais, tete = [], None
@@ -398,6 +398,15 @@ class Maison:
         return out if all(out) else None
 
 
+# 0.44.0 : à l'oral, la virgule ne s'entend pas : « coupe le son éteins le sapin » est deux ordres
+_COLLE = re.compile(r"(?<=[\wà-ÿ%])\s+(?=(?:ouvre|ferme|baisse|monte|remonte|arr[êe]te|allume|[ée]teins|coupe|mets|lance|relance|aspire|nettoie|lave|reprends|remets|joue|charge)[- ]+(?:moi |tous |toutes )?(?:les?|la|l'|un|une|du|de)\b)", re.I)
+
+
+def couper(x):
+    """Un morceau de phrase, coupé devant chaque nouvel ordre."""
+    return _COLLE.split(x) if VERBE.match(x.strip(" ,")) else [x]
+
+
 # 0.36.0 : les ordres dits autrement, ramenés à une phrase de la maison (qui la vérifie toujours, à blanc)
 _INFINITIFS = {"fermer": "ferme", "fermes": "ferme", "ouvrir": "ouvre", "ouvres": "ouvre", "allumer": "allume", "allumes": "allume", "éteindre": "éteins", "eteindre": "éteins", "éteignes": "éteins", "mettre": "mets", "mettes": "mets",
                "baisser": "baisse", "baisses": "baisse", "monter": "monte", "montes": "monte", "remonter": "remonte", "couper": "coupe", "coupes": "coupe", "arrêter": "arrête", "arreter": "arrête", "arrêtes": "arrête", "stopper": "arrête",
@@ -408,6 +417,7 @@ _OU = r"(?:\s+(?:dans |sur |à |au |aux |en |de |du |des |d'|partout dans )?(?P<
 _ASPI = re.compile(r"^(?:passe|fais|mets|donne)\s+(?:un (?:petit )?coup d'|l'|un )?(?:aspirateur|aspi|aspiration|balai)" + _OU, re.I)
 _SERP = re.compile(r"^(?:passe|fais|mets|donne)\s+(?:un (?:petit )?coup de |la |une )?(?:serpilli[èe]re|serpill[èe]re|wassingue|toile)" + _OU, re.I)
 _MENAGE = re.compile(r"^(?:fais|passe|lance|démarre|commence)\s+(?:le |un (?:petit )?|du )?(?:ménage|menage|nettoyage)" + _OU, re.I)
+_INTENSE = re.compile(r"^(?:lance|démarre|demarre|commence|fais|passe|mets|je veux)\s+(?:le |la |un |une |du )?(?:ménage|menage|nettoyage|lavage)\s+(?:en )?(?:mode )?(?:intense|approfondi|intensif|profondeur)" + r"(?:\s+(?P<ou>.+))?$", re.I)
 _ROBOT = re.compile(r"^(?:lance|démarre|demarre|envoie|mets|allume|active|fais (?:partir|tourner|travailler|bosser))\s+(?:le |l'|un |les )?(?:robots?|aspirateurs?|aspi|dreame|robot aspirateur)(?:\s+en (?:route|marche))?" + _OU, re.I)
 
 
@@ -490,7 +500,7 @@ def telegramme(texte):
     return ""
 
 
-_DEBUT = re.compile(r"^(?:(?:ok|okay|bon|allez|alors|hop|et|euh|dis(?:-moi)?|vas[- ]y|tiens|du coup|maintenant|attends|ah|oh|oui|non|finalement|plut[ôo]t|en fait|aussi|bref|il fait (?:d[ée]j[àa] |trop |tr[èe]s )?(?:nuit|jour|froid|chaud|sombre)|on (?:mange|part|dort|regarde un film))[\s,.!]+)+", re.I)
+_DEBUT = re.compile(r"^(?:(?:ok|okay|bon|allez|alors|hop|et|euh|dis(?:-moi)?|vas[- ]y|tiens|du coup|donc|maintenant|attends|ah|oh|oui|non|finalement|plut[ôo]t|en fait|aussi|bref|il fait (?:d[ée]j[àa] |trop |tr[èe]s )?(?:nuit|jour|froid|chaud|sombre)|on (?:mange|part|dort|regarde un film))[\s,.!]+)+", re.I)
 _SUJET = re.compile(r"^(?:(?:est-ce qu(?:e |'))?(?:on (?:peut|pourrait|va|devrait)|tu (?:vas|peux|pourrais|veux bien|devrais)|peux-tu|pourrais-tu|veux-tu(?: bien)?|j'aimerais(?: bien)? que tu|j'aimerais(?: bien)?|je (?:veux|voudrais)(?: bien)? que tu|il (?:faut|faudrait)(?: que tu)?|faut(?: que tu)?|merci de|pense à|essaie de|n'oublie pas de|tu|on))\s+(?:me |nous |m'|bien |juste |aussi )*", re.I)
 
 
@@ -512,7 +522,7 @@ def simplifier(texte):
 def reformuler(texte, volets=()):
     """Les phrases de la maison à essayer pour cette demande, la plus probable d'abord ; {"question": …} s'il manque la pièce ; [] : rien à proposer."""
     t0 = nettoyer(texte)
-    t = bien_ecrit(re.sub(r"^(?:(?:ok|bon|allez|alors|hop|et|euh|dis(?:-moi)?|vas[- ]y|tiens|du coup|maintenant|attends|ah|oh|oui|non|finalement|plut[ôo]t|en fait)[\s,]+)+", "", _POLI.sub("", t0), flags=re.I))
+    t = bien_ecrit(re.sub(r"^(?:(?:ok|bon|allez|alors|hop|et|euh|dis(?:-moi)?|vas[- ]y|tiens|du coup|donc|maintenant|attends|ah|oh|oui|non|finalement|plut[ôo]t|en fait)[\s,]+)+", "", _POLI.sub("", t0), flags=re.I))
     m = re.match(r"^([\wà-ÿ-]+)\b(.*)$", t)
     if not m:
         return []
@@ -521,6 +531,15 @@ def reformuler(texte, volets=()):
     t = re.sub(r"\b(?:les |la )?(?:guirlandes?|lumières? du sapin|lumieres? du sapin)(?: du sapin| de no[ëe]l)?\b", "le sapin", t, flags=re.I)
     t = re.sub(r"^(ouvre|ferme|baisse|monte|descends|remonte)\s+(les? volets?.*?)\s+un peu$", r"\1 un peu \2", t, flags=re.I)
     c = [t] if t.lower() != t0.lower() else []
+    t = re.sub(r"\b(?:les |mes |nos )?(?:3|trois) chambres\b", "les chambres", t, flags=re.I)
+    x = _INTENSE.match(t)  # « lance le nettoyage intense de la cuisine », « fais un ménage en profondeur en bas »
+    if x and (x["ou"] or "").strip():
+        return c + [f"nettoyage intense {re.sub(r'^(?:dans|sur|de) ', '', x['ou'].strip(), flags=re.I)}"]
+    if x:
+        return {"question": {"essentiel": "Où ?", "sous": "Dis la pièce, ou :", "maison": {"genre": "preciser", "choix": [{"nom": "En bas", "phrase": "nettoyage intense en bas"}, {"nom": "À l'étage", "phrase": "nettoyage intense en haut"}, {"nom": "Toute la maison", "phrase": "nettoyage intense toute la maison"}]}}}
+    x = re.match(r"^(?:lance|démarre|demarre|envoie|mets|passe|fais (?:partir|tourner))\s+(?:le |l'|les )?(?:robots?|aspirateurs?)\s+en (?:mode )?(?:aspiration|aspirateur|aspi)(?: seule?)?\s+(?:dans|sur|pour|à|au|aux|en|de|du|des)?\s*(.+)$", t, re.I)
+    if x:
+        return c + [f"aspire {x[1]}"]
     for r, verbe in ((_ASPI, "aspire"), (_SERP, "nettoie"), (_MENAGE, "nettoie"), (_ROBOT, "nettoie")):
         x = r.match(t)
         if x:

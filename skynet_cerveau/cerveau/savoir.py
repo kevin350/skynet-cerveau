@@ -1466,7 +1466,8 @@ class Savoir:
         L = ((self.ha.lire("todo", "get_items", {"entity_id": e, "status": ["needs_action"]}) or {}).get(e) or {}).get("items") or []
         L = [((i.get("summary") or "").strip(), i.get("description") or "") for i in L if (i.get("summary") or "").strip()]
         ou = {"D": "au Drive", "B": "à Biocoop"}
-        veut = "B" if "biocoop" in q["texte"] else "D" if "drive" in q["texte"] else ""
+        deux = "biocoop" in q["texte"] and "drive" in q["texte"]  # 0.44.0 : les deux magasins nommés : un bloc chacun
+        veut = "" if deux else "B" if "biocoop" in q["texte"] else "D" if "drive" in q["texte"] else ""
         art = q.get("article")
         if art:
             art = re.sub(r"^(?:des?|du|la|les?|l'|d')\s+", "", art.replace("-", " "), flags=re.I).strip()
@@ -1483,6 +1484,9 @@ class Savoir:
             P[self.magasin(n, d)].append(n)
         if veut:
             return {"ess": f"{pl(len(P[veut]), 'article')} {ou[veut]}" if P[veut] else f"Rien {ou[veut]}", "sous": ", ".join(P[veut])}
+        if deux and L:
+            return {"ess": f"{pl(len(P['D']), 'article')} {ou['D']}, {len(P['B'])} {ou['B']}", "rappels": {"type": "listes"},
+                    "lignes": [{"quand": a, "quoi": ", ".join(P[k]) or "Rien"} for k, a in (("D", "Drive"), ("B", "Biocoop"))]}
         return {"ess": f"{pl(len(L), 'article')} dans ta liste : {len(P['D'])} au Drive, {len(P['B'])} à Biocoop" if L else "Ta liste de courses est vide",
                 "lignes": [{"quand": "", "quoi": f"{a} : {', '.join(P[k])}"} for k, a in (("D", "Drive"), ("B", "Biocoop")) if P[k]]}
 
@@ -1897,6 +1901,8 @@ class Savoir:
                "sources": [{"quoi": "La maison", "detail": "Sans appel à Claude"}]}
         if lignes:
             rep["lignes"] = lignes
+        if x.get("rappels"):  # 0.44.0 : dessiné par l'écran (un bloc par magasin)
+            rep["rappels"] = x["rappels"]
         if x.get("action"):
             rep.update(bouton=x["bouton"], action=x["action"])
         if x.get("l"):
@@ -1949,6 +1955,10 @@ class Savoir:
             out["Ce que la maison fera seule, 24 h"] = " ; ".join(f"{self.h(x['q'])} {x['dit']}" for x in L)
         except Exception as ex:
             self.log("savoir : horaires des automatismes illisibles :", ex)
+        try:
+            out["Règles du chauffage automatique"] = seul.regles_chauffage(self)
+        except Exception as ex:
+            self.log("savoir : règles du chauffage illisibles :", ex)
         if self.s("nuit"):
             out["Nuit dernière"] = self.s("nuit")[:300]
         try:

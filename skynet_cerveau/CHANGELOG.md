@@ -1,3 +1,12 @@
+# 0.44.0
+- Un rappel se décale tout de suite, sans bouton à presser : « décale-le à mercredi 13 h », « reporte le dentiste à la semaine prochaine », ou la date toute seule depuis un rappel ouvert. Sans heure dite, il garde la sienne ; une routine, cette fois seulement. La maison le fait et l'écran garde « Annuler ». Même chose pour cocher quand Claude a trouvé le rappel d'après la demande.
+- Chauffage : « le mode auto couperait ? », « pourquoi il ne se coupe pas ? » disent la pièce qui bloque et la règle. Les montées à 22° sont dans le programme de la maison (`sij` : seulement certains jours EDF). Les seuils sont donnés à Claude.
+- Deux ordres dictés sans virgule sont faits tous les deux. « Nettoyage intense de … », « le robot en aspiration sur les trois chambres » compris.
+- La liste de courses des deux magasins : un bloc chacun. « Récap de tout ce qui tourne » : répondu par la maison.
+- « J'ai quoi demain » n'est plus pris pour la suite d'une question sur la maison.
+- « Retire cette tuile » : l'écran s'en occupe (`rappels.type` = `tuile`).
+- Propositions de courses de la semaine : rien si la commande est déjà passée.
+
 # 0.43.1
 - « Rappelle-moi ce que j'ai demain », dit juste après une question sur la maison, n'est plus pris pour la suite de cette question.
 

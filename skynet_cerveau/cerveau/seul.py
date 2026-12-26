@@ -24,6 +24,7 @@ PETITS = set("a au aux ce ces c ca de du des d dans demain matin soir nuit midi 
              "active actives actif actifs activee activees desactive desactives marchent heure heures seul seuls seule seules automatiquement automatique automatiques auto maison skynet prevu prevus prevue prevues prochain prochaine prochains passage passages normalement encore deja combien temps jusqu dis dit moi stp alors donc bien cette lundi mardi mercredi jeudi vendredi samedi dimanche week end "
              "volet volets store stores ferment fermer ferme fermeront fermeture ouvrent ouvrir ouvre ouvriront ouverture baissent levent bas haut etage robot robots aspirateur aspirateurs menage passe passent passera passeront passer part partent partira demarre demarrent lance lancent vient programme programmes horaire horaires planning "
              "chauffage clim redemarre redemarrer redemarrera reprend reprendra reprise reprendre allume allumer allumera rallume rallumer relance relancer remet remettre remettra coupe coupee couper coupera arrete arretee arreter arretera eteint eteinte eteindre eteindra repart repartir repartira revient declenche declencher marche tourne fonctionne froid fait normal raison comment sapin guirlande guirlandes "
+             "mode couperait couperaient coupera couperont coupent reprendrait repartirait redemarrerait relancerait allumerait rallumerait arreterait eteindrait t deja toujours piece chambre salon bloque "
              "recharge charge voiture bmw pause chose choses truc trucs fera faire automatismes prevoit meme memes elle liste sans off chauffe a0".split())
 
 
@@ -96,6 +97,10 @@ def prevus(S, a, b, sujets=None):
         for r in S.t.get("seul") or []:
             if sujets and r["s"] not in sujets or r.get("si") and S.s(r["si"][0]) not in r["si"][1]:
                 continue
+            if r.get("sij"):  # 0.44.0 : seulement certains jours EDF : [capteur du jour, capteur de demain, valeurs] ; au-delà, on ne sait pas
+                k = (d - S.n.date()).days
+                if k not in (0, 1) or S.s(r["sij"][k]) not in r["sij"][2]:
+                    continue
             h = heure(S, r, d)
             if h and a <= h[0] < b:
                 non, fin = pause(S, r, h[0])
@@ -236,6 +241,50 @@ def _robots(S, L, dit):
     return {"ess": f"{un['dit'][:1].upper() + un['dit'][1:]} {_quand(S, un)}" if len(lignes) < 2 else f"{len(lignes)} passages {dit}" if dit else f"Prochain passage {_quand(S, un)}", "sous": (libre[:1].upper() + libre[1:]) if libre else "", "lignes": lignes if len(lignes) > 1 else [], "choix": [ph]}
 
 
+def seuils(S, C):
+    """Ce qui fait couper le mode auto en ce moment : [(lieu, degrés)], et vrai si c'est à cause du soleil prévu."""
+    x = C.get("soleil") or {}
+    if x and S.s(x["e"]) == "on" and _hm(x["h"][0], S.n.date(), S.tz) <= S.n < _hm(x["h"][1], S.n.date(), S.tz):
+        return x["haut"], True
+    return C.get("haut") or [], False
+
+
+def _coupera(S, C, ordre, temp, lieu, nb, en_h, suivant, horaire):
+    """« Le mode auto couperait le chauffage ? », « pourquoi il ne se coupe pas ? » : la pièce qui bloque, puis la règle."""
+    haut, soleil = seuils(S, C)
+    regle = "Il coupe à " + " et ".join(f"{b}° {lieu(i)[0]}" for i, b in haut) + (", avec le soleil prévu" if soleil else "")
+    tard = f"Au plus tard {en_h(suivant)}, heures pleines" if suivant and S.s("invite") != "on" else ""
+    if S.s("chauffage_main") == "on" and horaire:
+        return {"ess": f"Pas avant {en_h(horaire).removeprefix('à ')}, il est réglé à la main", "sous": regle, "l": "chauffage::"}
+    if S.s("chauffage_auto") == "off":
+        return {"ess": "Non, le mode auto est arrêté", "sous": "Dis « remets le chauffage en automatique »", "l": "chauffage::"}
+    f = C.get("force") or {}
+    fin = next((_hm(b, S.n.date(), S.tz) for a, b, jours in f.get("h") or [] if S.n.weekday() in jours and _hm(a, S.n.date(), S.tz) <= S.n < _hm(b, S.n.date(), S.tz)), None)
+    if fin and ordre == f.get("ordre"):
+        return {"ess": f"Pas avant {fin:%H:%M}, il monte à 22° exprès", "sous": "Pour passer les heures pleines au chaud", "l": "chauffage::"}
+    froid = [(i, b) for i, b in haut if temp(i) is not None and temp(i) < b]
+    if not froid:
+        return {"ess": "D'ici quelques minutes, il fait assez chaud", "sous": regle, "l": "chauffage::"}
+    return {"ess": "Pas encore, il fait " + " et ".join(f"{nb(temp(i))}° {lieu(i)[0]}" for i, _ in froid), "sous": "\n".join(x for x in (regle, tard) if x), "l": "chauffage::"}
+
+
+def regles_chauffage(S):
+    """Les seuils du mode auto, en clair, pour Claude."""
+    from savoir import nb
+    C = S.t.get("chauffe") or {}
+    if not C:
+        return ""
+    nom = lambda i: (S.t.get("lieux") or [])[i][0]
+    t = lambda i: S.f((S.t.get("lieux") or [])[i][2])
+    haut, soleil = seuils(S, C)
+    L = ["il s'allume à 21° sous " + " ou ".join(f"{b}° {nom(i)}" for i, b in C.get("bas") or []), "il se coupe quand il fait " + " et ".join(f"{b}° {nom(i)}" for i, b in haut) + (" (soleil prévu cet après-midi)" if soleil else "") + ", les deux à la fois"]
+    bl = [f"{nb(t(i))}° {nom(i)}" for i, b in haut if t(i) is not None and t(i) < b]
+    L.append("ce qui l'empêche de se couper en ce moment : " + " et ".join(bl) if bl else "en ce moment il fait assez chaud pour qu'il se coupe ou reste coupé")
+    L.append("heures pleines, coupé : " + ", ".join(f"{a} à {b}" for a, b in C.get("pleines") or []))
+    L += list(C.get("dire") or [])
+    return " ; ".join(L)
+
+
 def _chauffage(S, t):
     """« pourquoi le chauffage est coupé ? », « il reprend quand ? », « il se coupe quand ? »"""
     C, n = S.t.get("chauffe") or {}, S.n
@@ -243,7 +292,7 @@ def _chauffage(S, t):
         return None
     ordre = S.s("chauffage")
     marche = ordre not in (None, "off")
-    veut_coupe = bool(re.search(r"\b(?:se coupe\w*|s arrete\w*|s etei\w*|coupera|arretera|eteindra)\b", t)) and not _POURQUOI.search(t)
+    veut_coupe = bool(re.search(r"\b(?:se coupe\w*|s arrete\w*|s etei\w*|couper\w+|arreter\w+|eteindr\w+)\b", t)) and not _POURQUOI.search(t)
     pourquoi = bool(_POURQUOI.search(t))
     lieu = lambda i: (S.t.get("lieux") or [])[i]
     temp = lambda i: S.f(lieu(i)[2])
@@ -253,11 +302,13 @@ def _chauffage(S, t):
     suivant = min((h for d in (0, 1) for u, v in C.get("pleines") or [] for h in (_hm(u, n.date() + dt.timedelta(days=d), S.tz),) if h > n), default=None)
     horaire = min((h for d in (0, 1) for u in C.get("horaires") or [] for h in (_hm(u, n.date() + dt.timedelta(days=d), S.tz),) if h > n), default=None)
     en_h = lambda q: ("à " if S.jour(q) == "aujourd'hui" else S.jour(q) + " à ") + f"{q:%H:%M}"
+    if marche and (veut_coupe or pourquoi and re.search(r"\bpas\b", t)):  # 0.44.0 : quand il coupera, et quelle pièce l'en empêche
+        return _coupera(S, C, ordre, temp, lieu, nb, en_h, suivant, horaire)
     if marche:
         if pourquoi:  # « pourquoi le chauffage est coupé ? » alors qu'il tourne
             return {"ess": f"Il tourne, à {S.ORDRES.get(ordre, '')}".rstrip(", à "), "sous": dites, "l": "chauffage::"}
         haut = " et ".join(f"{b}° {lieu(i)[0]}" for i, b in C.get("haut") or [])
-        return {"ess": f"Il tourne déjà, à {S.ORDRES.get(ordre, '')}".rstrip(", à ") if not veut_coupe else f"Il se coupe quand il fait {haut}", "sous": (f"Et au plus tard {en_h(suivant)}, heures pleines" if suivant and veut_coupe else f"Heures pleines {en_h(suivant)}" if suivant else ""), "l": "chauffage::"}
+        return {"ess": f"Il tourne déjà, à {S.ORDRES.get(ordre, '')}".rstrip(", à "), "sous": f"Il se coupe quand il fait {haut}" + (f". Heures pleines {en_h(suivant)}" if suivant else ""), "l": "chauffage::"}
     if veut_coupe:
         return {"ess": "Il est déjà coupé", "sous": dites, "l": "chauffage::"}
     r = next((r for r in S.t["seul"] if r["s"] == "chauffage"), {})

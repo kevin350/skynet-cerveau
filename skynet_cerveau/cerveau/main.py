@@ -43,7 +43,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.43.1"
+VERSION = "0.44.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1380,6 +1380,8 @@ _LANCE_REC = re.compile(
     r"(?:(?:les|des|de|d|mes|nos|la|une|liste|quelques|huit|8) )*(?P<neuf>(?:autres|nouvelles|nouveaux) )?"
     r"(?:(?P<idee>idees?|propositions?|suggestions?) (?:de |d |des |pour (?:les |des )?)?(?:recettes?|diners?|repas)|recettes|diners|repas)"
     r"(?: (?:de|pour|cette|la|les|prochains?|prochaine|ce|soirs?|jours?|semaine|week end|weekend|simples?|maintenant|stp|s il te plait|merci))*$")
+# 0.44.0 : « retire cette tuile de l'accueil, on fera plus tard » (mêmes mots que le module skynet-gestes)
+_TUILE = re.compile(r"^(?:(?:ok|bon|skynet|stp|tu peux|peux tu) )*(?:retire|retirer|enleve|enlever|cache|cacher|masque|masquer|vire|virer|range|ranger)(?: moi)? (?:cette|la|ce|le) (?:tuile|carte|bloc)\b(?!.*\b(?:recettes?|diners?|camera|bancaire|memoire)\b)")
 _Q_MISSIONS = re.compile(r"^(?:(?:où|ou) en sont |c'est quoi |il y a quoi (?:dans|comme) )?(?:mes|tes|les) missions(?: en cours)?$")
 _Q_PREPARE = re.compile(r"^(?:tu as|t'as|qu'est-ce que tu as|qu'as-tu) (?:d[eé]j[aà] )?pr[eé]par[eé](?: quoi)?(?: pour (?:moi|demain))?$|^(?:les |mes )?rappels pr[eé]par[eé]s$")
 _Q_SAVOIR = re.compile(
@@ -1494,6 +1496,12 @@ def a_savoir(faits, n, recos=()):
 def _heure_rappel(pour):
     p = str(pour or "")
     return p[11:16] if len(p) >= 16 else ""
+
+
+def programme(texte):
+    """« j'ai quoi demain », « ma semaine » : une question entière, qui ne complète jamais celle d'avant."""
+    t = nu(dit_autrement(texte))
+    return len(t.split()) > 1 and bool(_Q_SEMAINE.match(t) or quel_jour(t))
 
 
 def reponse_simple(texte, faits, n):
@@ -7597,6 +7605,8 @@ class Cerveau:
             return None
         try:
             t = self.savoir.table()
+            if programme(texte):  # 0.44.0 : « j'ai quoi demain », jamais la suite d'une question sur la maison
+                return None
             return savoir.comprendre(texte, t, self.suite_en_cours()) if t else None
         except Exception as ex:  # jamais bloquant : le chemin d'avant prend la suite
             log("savoir : phrase pas lue :", ex)
@@ -8796,6 +8806,9 @@ class Cerveau:
                 log(f"question {qid} : réponse toute faite")
                 raise _Simple()
             rp = self.sur_ses_rappels(qid, mieux.autrement(mieux.dictee(texte)), n) if self.opts.get("questions_simples", True) else None
+            if not rp and _TUILE.match(savoir.plat(re.sub(r"^ESSAI[\s:,–-]*", "", texte))):  # 0.44.0 : c'est l'écran qui sait quelle carte est devant
+                rp = {"essentiel": "Quelle tuile je retire ?", "sous": "", "sait": True, "bouton": "", "action": dict(rep["action"]), "rappels": {"type": "tuile"},
+                      "texte": "Quelle tuile je retire ? Ouvre Skynet pour me la montrer.", "texte_court": "Quelle tuile je retire ? Ouvre Skynet pour me la montrer.", "sources": []}
             if rp:
                 rep.update(rp)
                 rep["ecrit_par"] = "réponse toute faite · gratuit"
@@ -8953,7 +8966,7 @@ class Cerveau:
                     self.compter("maison")
                     raise _Simple()
                 mz = self.phrase_maison(suite or (mu[0] if mu else "") or net)
-                plus = bool(re.search(r"\bet\b|\bpuis\b|,", net)) and self.opts.get("maison_actif", True) and not courses_direct(net)
+                plus = (bool(re.search(r"\bet\b|\bpuis\b|,", net)) or len(phrases.couper(net)) > 1) and self.opts.get("maison_actif", True) and not courses_direct(net)
                 if plus and not suite:  # deux vrais ordres (« … et ferme les volets ») d'abord : une phrase de la maison avalerait le deuxième sans le dire
                     fait = self.faire_plusieurs(qid, net, oui, dicte, completer=False)
                     if not fait and mz and mz.get("commande") and not mz["refus"]:  # « aspire la cuisine et la salle de bain » : deux robots, la maison n'en comprend qu'un
@@ -9199,6 +9212,15 @@ class Cerveau:
                         "sait": bool(r.get("sait", True)),
                         "sources": (r.get("sources") or [])[:4], "bouton": r.get("bouton", ""),
                         "action": r.get("action"), "cout_eur": round(self.dep.eur(usd), 3)})
+            if (rep["action"] or {}).get("type") in ("rappel_cocher", "rappel_reporter"):  # 0.44.0 : c'était un ordre : la maison le fait, avec « Annuler »
+                try:
+                    lr = self.opts.get("liste_rappels")
+                    di = demandes_rappels.ordre_direct(texte, rep["action"], (self.ha.lire("todo", "get_items", {"entity_id": lr, "status": ["needs_action"]}).get(lr) or {}).get("items", []), self.tz, n)
+                except Exception as ex:
+                    log("rappel : ordre direct impossible, le bouton reste :", ex)
+                    di = None
+                if di:
+                    rep.update(di, lignes=[], suite="", a_copier=[], alertes=[])
             if MODULES.get(r.get("module")) and (rep["action"] or {}).get("type") in (None, "", "aucune"):  # 0.36.0 : les boutons de l'appareil, sous la réponse
                 rep["module"] = MODULES[r["module"]]
                 if dicte:  # la notification lit les boutons dans « maison » ; à l'écran, la réponse entière et sa rangée (« module »)
@@ -10025,7 +10047,17 @@ class Cerveau:
                 if a_cle0 and self.courses.heure_venue(n):
                     self.fait["courses_jeudi"] = auj
                     ecrire_json("fait.json", self.fait)
-                    self.courses.jeudi()
+                    try:  # 0.44.0 : la commande de la semaine est déjà passée : rien à proposer
+                        passee = self.recettes.commande_passee(n)
+                    except Exception as e:
+                        log("courses : commande de la semaine pas lue :", e)
+                        passee = False
+                    if passee:
+                        self.courses.etat()["propositions"] = None
+                        log("courses : la commande de la semaine est déjà passée, pas de propositions")
+                        self.publier()
+                    else:
+                        self.courses.jeudi()
                 # 0.42.0 : les idées de dîners le mercredi soir ; rien si la commande de la semaine est déjà passée
                 try:
                     if a_cle0 and self.recettes.heure_venue(n):

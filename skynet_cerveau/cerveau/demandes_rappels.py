@@ -9,6 +9,9 @@ import datetime as dt
 import re
 import unicodedata
 
+import oral
+import plus_tard
+
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 VIDES = set("le la les l un une de du des d a au aux et en pour mon ma mes son sa ses ce cet cette rappel rappels routine routines prochain prochaine prochains "
@@ -146,12 +149,80 @@ def lire_jours(t, n):
     return d, d + 24 * H
 
 
+# 0.44.0 : « décale à mercredi 13 h », « reporte le rappel pharmacie à demain », « aujourd'hui 17 h » depuis un rappel ouvert
+_DECALE = r"(?:decale[rsz]?|decalee?s?|reporte[rsz]?|reportee?s?|repousse[rsz]?|deplace[rsz]?|avance[rsz]?|remets|remettre|mets|mettre|passe[rsz]?|change[rsz]?)"
+_DECALER = re.compile(r"^" + _DECALE + r"(?:[- ](?:le|la|les|moi|ca))?(?: (?P<x>.+))?$")
+_ACT_DECALER = re.compile(r"\b(?:decale|reporte|repousse|deplace|avance)(?:[rsz]|e|es)?\b|^(?:(?:ok|bon|alors) )*(?:remets|mets)\b")
+_ACT_COCHER = re.compile(r"\b(?:coche|valide|marque)[rsz]?\b")
+_MOTS_QUAND = set("a au aux le la les l de du d des ce cet cette pour plutot vers et prochain prochaine stp merci s il te plait matin midi minuit soir soiree apres-midi apres apres-demain nuit h heure heures semaine week end week-end weekend jour jours mois minute minutes mn min dans demain aujourd'hui une un deux trois quatre cinq six sept huit neuf dix demi demie quart quinze vingt trente".split()) | set(JOURS) | {plat(m) for m in MOIS}
+_MAISON_L = re.compile(r"\b(?:volets?|tele|chauffage|clim|robots?|aspirateur|reveil|son|volume|musique|minuteur|recharge|charge|voiture|sapin|lumiere|colis|livraison)\b")
+
+
+def lire_report(w, n, actuel=None):
+    """La nouvelle date d'un rappel, dite en clair ; None si un mot n'est pas une date. Sans heure dite, il garde la sienne."""
+    t = re.sub(r"\bd'", "d ", plat(re.sub(r"[?!.,…]+", " ", str(w or ""))))
+    if not t or [m for m in t.split() if m not in _MOTS_QUAND and not re.fullmatch(r"\d{1,2}(?:er)?|\d{1,2}(?:h|:)(?:\d{2})?", m)]:
+        return None
+    a = actuel or n.replace(hour=9, minute=0, second=0, microsecond=0)
+    N = lambda x: int(x) if x.isdigit() else plus_tard.NOMBRES.get(x, 0)
+    m = re.match(r"^(?:d |d'|de )?(?:une?|\d+|deux|trois|quatre|cinq|six|dix|quinze|vingt|trente) ?(?:minutes?|mn|min|heures?|h|jours?|semaines?|mois)$", t)
+    if m or re.match(r"^dans ", t):  # « d'une heure », « dans 3 jours »
+        x = re.match(r"^(?:dans |de |d |d')?(\w+?) ?(minutes?|mn|min|heures?|h|jours?|semaines?|mois)(?: a? ?(?:(\d{1,2}) ?(?:h|:) ?(\d{2})?))?$", t)
+        k = N(x[1]) if x else 0
+        if not k:
+            return None
+        u = x[2]
+        if u.startswith(("h", "min", "mn")):
+            q = (max(a, n) if not t.startswith("dans") else n) + dt.timedelta(minutes=k * (60 if u.startswith("h") else 1))
+            return q.replace(second=0, microsecond=0)
+        j = k * (7 if u.startswith("sem") else 30 if u == "mois" else 1)
+        base = a if a.date() >= n.date() and not t.startswith("dans") else n
+        q = dt.datetime.combine(base.date() + dt.timedelta(days=j), dt.time(int(x[3]) if x[3] else a.hour, int(x[4] or 0) if x[3] else a.minute), n.tzinfo)
+        return q
+    if re.fullmatch(r"(?:a |pour )?(?:la )?semaine prochaine", t):
+        base = a if a > n else n
+        return dt.datetime.combine(base.date() + dt.timedelta(days=7), a.time(), n.tzinfo).replace(second=0, microsecond=0)
+    h = re.search(r"\b(\d{1,2}) ?(?:h(?:eures?)?|:) ?(\d{2})?\b", t)
+    hh = (int(h[1]), int(h[2] or 0)) if h else (12, 0) if re.search(r"(?<!apres[- ])\bmidi\b", t) else None
+    part = "apres" if re.search(r"\bapres[- ]midi\b", t) else "soir" if re.search(r"\bsoir(?:ee)?\b", t) else "matin" if re.search(r"\bmatin\b", t) else ""
+    if h and re.search(r"\b(?:et )?demie\b", t):
+        hh = (hh[0], 30)
+    if hh and hh[0] < 12 and part in ("soir", "apres"):
+        hh = (hh[0] + 12, hh[1])
+    j = lire_jours(re.sub(r"\b\d{1,2} ?(?:h(?:eures?)?|:) ?(?:\d{2})?(?!\w)", " ", t).strip(), n)
+    if hh and (hh[0] > 23 or hh[1] > 59) or not j and not hh and not part:
+        return None
+    hh = hh or {"matin": (8, 0), "apres": (14, 0), "soir": (19, 0)}.get(part) or (a.hour, a.minute)
+    q = dt.datetime.combine((j[0] if j else n).date(), dt.time(*hh), n.tzinfo)
+    if not j and q <= n:
+        q += dt.timedelta(days=1)
+    return q if n < q < n + dt.timedelta(days=400) else None
+
+
+def _report(t, n):
+    """« décale mon rappel pharmacie à demain 8 h » → (ce qui est cité, la date dite) ; None sinon."""
+    m = _DECALER.match(t)
+    if not m or not m["x"]:
+        return None
+    M = m["x"].split()
+    for i in range(len(M)):  # la date la plus longue possible, à la fin de la phrase
+        w = " ".join(M[i:])
+        if lire_report(w, n) and (i == 0 or re.match(r"(?:a|au|pour|d'|de|dans|le|plutot|vers|demain|aujourd'hui|ce|cet|" + "|".join(JOURS) + r")\b", M[i])):
+            return " ".join(M[:i]), w
+    return None
+
+
 def comprendre(texte, n):
     """{"type", ...} ou None. Ne lit rien, ne lance rien."""
     brut = str(texte or "")
     p = re.match(r"^À propos du rappel « (.{2,120}?) » : (.*)$", brut, re.S)  # écrit depuis un rappel ouvert : c'est celui-là
     if p:
         d = comprendre(p[2], n)
+        c = _DEBUT.sub("", plat(re.sub(r"[?!.…]+", " ", p[2]))).strip(" ,")
+        if (not d or d["type"] == "decaler") and not oral.question(p[2]):  # 0.44.0 : « décalé à mercredi 13 h », ou la date toute seule
+            y = ("", c) if lire_report(c, n) else _report(c, n)
+            if y and (not y[0] or _CELUICI.match(y[0]) or set(_mots(y[0])) <= set(_mots(p[1]))):
+                return {"type": "decaler", "cite": p[1], "w": y[1], "exact": True}
         return dict(d, cite=p[1], nu=False) if d and (d["type"] == "quand" or d["type"] == "cocher" and not d["cite"]) else None
     t = plat(re.sub(r"[?!.…]+", " ", brut))
     t = _DEBUT.sub("", t).strip(" ,")
@@ -174,6 +245,14 @@ def comprendre(texte, n):
         if x and (not _mots(x) or re.search(r"\b(?:mails?|courses|colis|liste|drive|biocoop|recettes?)\b", x)):
             return None
         return {"type": "cocher", "cite": x, "nu": m.re is not _COCHE, "rappel": bool(re.search(r"\b(?:rappels?|routines?)\b", c))}
+    y = None if oral.question(brut) else _report(c, n)
+    if y:
+        dit, x = bool(re.search(r"\b(?:rappels?|routines?)\b", y[0])), re.sub(r"^(?:le |la |les |mon |ma |mes )?(?:rappels? |routines? )?(?:de |du |de la |pour |d')?", "", y[0] + " ").strip()
+        if not y[0] or _CELUICI.match(y[0]) or dit and not x:
+            return {"type": "decaler", "cite": "", "w": y[1]} if dit or re.match(r"(?:decale|reporte|repousse)", t) else None
+        if _mots(x) and (dit or not _MAISON_L.search(t)) and not re.match(r"(?:mets|mettre|passe|change)", t if not dit else ""):
+            return {"type": "decaler", "cite": x, "w": y[1], "rappel": dit}
+        return None
     if re.search(r"\b(?:drive|colis|livraison|robot|four|amele|machine|lave(?!-| vaisselle)|recharge|voiture|mail|recettes?|chauffage|noel|ferie)\b", t) and "rappel" not in t and "routine" not in t:
         return None
     for r in _QUAND:
@@ -296,6 +375,17 @@ def repondre(d, n, ouverts, evs=(), vacances=(), fil=(), faits=()):
         ret = l["quand"] < n - dt.timedelta(minutes=30)
         return _rep(f"{_nom(l)} : {quand_dit(l['quand'], n)}" + (", pas encore coché" if ret else ""), f"Ensuite : {quand_dit(P[0], n)}" if P else "",
                     rappels={"type": "quand", "uid": l["uid"]})
+    if ty == "decaler":  # 0.44.0 : fait tout de suite par la maison, avec « Annuler »
+        if d["cite"]:
+            L = [l for l in ouverts if d.get("exact") and plat(_nom(l)).startswith(plat(d["cite"]).strip(" :"))] or chercher(d["cite"], ouverts)
+            if len({x["titre"] for x in L}) > 1 and not d.get("exact") and len(_mots(L[0]["titre"])) > len(_mots(d["cite"])):
+                return _rep(f"{len(L[:4])} rappels correspondent, lequel ?", "", rappels={"type": "quand"}, lignes=[_ligne(l, n) for l in L[:4]])
+        else:
+            L = [par[u] for u in cible_precedente(list(fil), n) if u in par]
+            if len(L) > 1:
+                return _rep("Lequel ?", "Ouvre-le pour le décaler", rappels={"type": "quand"}, lignes=[_ligne(l, n) for l in L[:4]])
+        q = lire_report(d["w"], n, L[0]["quand"]) if L else None
+        return decale(L[0], q, n) if q else None
     if ty == "cocher":
         if d["cite"]:
             L = chercher(d["cite"], ouverts)
@@ -320,6 +410,29 @@ def repondre(d, n, ouverts, evs=(), vacances=(), fil=(), faits=()):
         return _rep(f"{_nom(l)} : je le coche", f"Le suivant : {quand_dit(P[0], n)}" if P else "",
                     rappels={"type": "cocher", "uid": l["uid"], "titre": _nom(l), **({"suivant": quand_dit(P[0], n)} if P else {})})
     return None
+
+
+def decale(l, q, n):
+    if abs((l["quand"] - q).total_seconds()) < 60:
+        return _rep(f"{_nom(l)} : c'est déjà {quand_dit(q, n)}", rappels={"type": "quand", "uid": l["uid"]})
+    return _rep(f"{_nom(l)} : je le décale à {quand_dit(q, n)}".replace("à aujourd'hui à", "à aujourd'hui,").replace("à demain, ", "à demain, "), "Cette fois seulement, la suite ne bouge pas" if l["routine"] else "",
+                rappels={"type": "decaler", "uid": l["uid"], "titre": _nom(l), "quand": q.strftime("%Y-%m-%dT%H:%M"), "avant": l["quand"].strftime("%Y-%m-%dT%H:%M"), "dit": quand_dit(q, n)})
+
+
+def ordre_direct(texte, act, items, tz, n):
+    """Claude a trouvé le rappel, et il avait donné un ordre (« OK tu coche le rappel correspondant ») : fait tout de suite, plus de bouton à presser. None : le bouton reste."""
+    p = re.match(r"^À propos d[ue] .{2,170}? : (.*)$", str(texte or ""), re.S)
+    c = plat(re.sub(r"[?!.…]+", " ", p[1] if p else texte))
+    ty = act.get("type")
+    if oral.question(p[1] if p else texte) or not (ty == "rappel_cocher" and _ACT_COCHER.search(c) or ty == "rappel_reporter" and _ACT_DECALER.search(c)) or re.search(r"\b(?:ne|pas|plus|si|quand|faudra|faudrait)\b", c):
+        return None
+    l = next((x for x in lignes_ouvertes(items, tz) if x["uid"] == act.get("cible")), None)
+    if not l:
+        return None
+    if ty == "rappel_cocher":
+        return _rep(f"{_nom(l)} : je le coche", "", rappels={"type": "cocher", "uid": l["uid"], "titre": _nom(l)})
+    q = _date(act.get("quand"), tz)
+    return decale(l, q, n) if q and q > n else None
 
 
 def _ligne(l, n):
