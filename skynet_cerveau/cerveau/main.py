@@ -43,7 +43,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.44.0"
+VERSION = "0.44.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -8124,7 +8124,7 @@ class Cerveau:
                 P[k] = (ens, p2)
                 continue
             P.append((mz, p))
-        if self.essai and not any(p.get("l") for _, p in P):
+        if self.essai and not any(p.get("l") and p.get("t") for _, p in P):  # 0.44.1 : le reste est déjà fait, la musique partait pour de bon
             return self.forme_maison({"essentiel": "Essai : " + ", ".join(p.get("t") or p.get("r") for _, p in P), "sous": "", "maison": {"genre": "dit"}})
         if not any(p.get("l") and p.get("t") for _, p in P) and any(p.get("t") for _, p in P):  # musique, son, minuteur : tout de suite, l'un après l'autre
             if not oui and self.est_absent():

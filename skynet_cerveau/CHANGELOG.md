@@ -1,3 +1,6 @@
+# 0.44.1
+- Une demande de contrôle (« ESSAI … ») à plusieurs ordres ne fait plus rien partir : quand tout le reste était déjà fait, la musique, elle, était vraiment mise en pause.
+
 # 0.44.0
 - Un rappel se décale tout de suite, sans bouton à presser : « décale-le à mercredi 13 h », « reporte le dentiste à la semaine prochaine », ou la date toute seule depuis un rappel ouvert. Sans heure dite, il garde la sienne ; une routine, cette fois seulement. La maison le fait et l'écran garde « Annuler ». Même chose pour cocher quand Claude a trouvé le rappel d'après la demande.
 - Chauffage : « le mode auto couperait ? », « pourquoi il ne se coupe pas ? » disent la pièce qui bloque et la règle. Les montées à 22° sont dans le programme de la maison (`sij` : seulement certains jours EDF). Les seuils sont donnés à Claude.
