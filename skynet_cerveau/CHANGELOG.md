@@ -1,3 +1,8 @@
+# 0.51.0
+- Réponses aux mails écrites d'avance (`reponses.py`, `sensor.skynet_cerveau_reponses`) : quand une personne ou un service client attend une réponse écrite, trois textes sont prêts avant l'ouverture du mail. Même chose pour la relance d'un mail resté sans réponse, deux heures avant son rappel ; si une réponse est arrivée entre-temps, c'est dit à la place. Huit par jour au plus. Rien n'est envoyé sans un appui.
+- Ces textes reprennent la façon d'écrire des échanges précédents avec la même personne.
+- La relance se choisit après l'envoi : tout mail parti est noté, et suivi seulement si un rappel le relance.
+
 # 0.50.1
 - La part des demandes traitées sans Claude se compte sur toutes les demandes, à partir de la pose. Contrôle d'une réponse refaite (« ESSAI REFAIRE … »).
 
