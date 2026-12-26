@@ -1,3 +1,6 @@
+# 0.43.1
+- « Rappelle-moi ce que j'ai demain », dit juste après une question sur la maison, n'est plus pris pour la suite de cette question.
+
 # 0.43.0
 - À l'oral, le point d'interrogation ne se dit pas : une question se reconnaît à sa tournure (`oral.py`, une seule règle, appelée par tout ce qui lit un ordre). « Il manque quoi » n'est plus ajouté aux courses, « mode invité jusqu'à quand » répond au lieu de proposer.
 - « Rappels de demain », « programme de la semaine », « rappelle-moi ce que j'ai demain », dictés : une réponse, plus un rappel à créer.

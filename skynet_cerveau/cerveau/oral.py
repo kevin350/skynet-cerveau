@@ -58,5 +58,8 @@ def coeur(texte):
     if not rappel_a_lire(texte):
         return texte
     t = re.sub(r"^\W*(?:(?:dis|hey|ok|et|alors|bon|euh)[\s,]+)*(?:skynet[\s,.:]*)?(?:(?:tu peux|peux-tu|est-ce que tu peux) )?(?:me )?(?:rappell?e?s?[- ]?moi|rappeler)\s+(?:(?:un peu|juste|vite|encore)\s+)?", "", str(texte or "").strip(), flags=re.I)
-    t = re.sub(r"^ce qu(?:e |')(?:j'ai|je dois faire|j'ai à faire|j'ai de prévu|on a)\s+(?:(?:à faire|de prévu|pour)\s+)*(demain|aujourd'hui|ce soir|cette semaine)\b\W*$", r"j'ai quoi \1", t.replace("’", "'"), flags=re.I)
+    m = re.match(r"^ce qu(?:e |')(?:j'ai à faire|j'ai de prévu|j'ai|je dois faire|on a)\s+(?:(?:à faire|de prévu|pour)\s+)*(demain|aujourd'hui|ce soir|cette semaine)\b\W*$", t.replace("’", "'"), re.I)
+    if m:  # 0.43.1 : « programme de … » n'est jamais pris pour la suite de la question d'avant, « j'ai quoi demain » peut l'être
+        j = m[1].lower()
+        return "programme de la semaine" if j == "cette semaine" else "programme d'aujourd'hui" if j == "aujourd'hui" else f"programme de {j}"
     return t or texte
