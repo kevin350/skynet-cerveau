@@ -1,3 +1,6 @@
+# 0.46.1
+- « Mes playlists » : la bibliothèque peut être lue (lecture seule). Une musique envoyée par un téléphone est dite, au lieu de « pas de musique ».
+
 # 0.46.0
 - Le réveil se règle en le disant : son, enceinte, jours, avec l'heure si elle est dite.
 - Ajouter ou enlever une enceinte, « mes playlists », « ouvre les robots », pause et reprise de la télé, « détaille ».

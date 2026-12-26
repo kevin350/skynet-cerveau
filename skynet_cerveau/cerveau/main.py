@@ -45,7 +45,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.46.0"
+VERSION = "0.46.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -106,7 +106,7 @@ MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août
         "septembre", "octobre", "novembre", "décembre"]
 
 # Appels de service autorisés en lecture (domaine, service).
-LECTURES = {("recorder", "get_statistics"), ("weather", "get_forecasts"), ("todo", "get_items"), ("calendar", "get_events")}
+LECTURES = {("music_assistant", "get_library"), ("recorder", "get_statistics"), ("weather", "get_forecasts"), ("todo", "get_items"), ("calendar", "get_events")}
 
 ACTIONS_BASE = ["rappel_creer", "rappel_cocher", "mail_corbeille", "mail_lu",
                 "ouvrir_mail", "ouvrir_rappels"]
@@ -8518,6 +8518,8 @@ class Cerveau:
             if not moi:
                 return None
             if not src:
+                if any(etat(l[3]) == "playing" for l in L if l[0] != "salon" or S.s("tele") != "on"):  # AirPlay : l'iPhone tient la musique
+                    return dit("Cette musique vient de ton téléphone", "Je ne peux déplacer que celle lancée par la maison", f"Dis « joue … {moi[1]} », ou choisis l'enceinte sur l'iPhone")
                 return dit("Pas de musique en ce moment", f"Dis « joue … {moi[1]} »")
             G = ((self.ha.etat(src[2]) or {}).get("attributes") or {}).get("group_members") or []
             dedans = {src[0]} | {l[0] for l in L if l[2] in G}
