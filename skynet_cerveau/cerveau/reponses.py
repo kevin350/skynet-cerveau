@@ -284,7 +284,9 @@ class Reponses:
 
     # ------------------------------------------------------------ contrôle : « ESSAI REPONSES objet ¦ objet », rien n'est gardé ni montré
     def essai(self, texte, n):
-        noms = [net(x) for x in texte.split("ESSAI REPONSES", 1)[1].split("¦") if x.strip() and x.strip() != "VIDE"][:12]
+        reste = texte.split("ESSAI REPONSES", 1)[1].strip()
+        arrivee = reste.startswith("ARRIVEE")  # comme le jour où il est arrivé, avant toute réponse
+        noms = [net(x) for x in (reste[7:] if arrivee else reste).split("¦") if x.strip() and x.strip() != "VIDE"][:12]
         out, items = [], self._items("liste_mails", "todo.skynet_mails", ("needs_action", "completed"))
         for k in noms:
             it = next((i for i in reversed(items) if net(i.get("summary")).startswith(k)), None)
@@ -297,8 +299,8 @@ class Reponses:
                 if AUTO.search(str(f.get("de") or "")) or automatique(orig, f.get("tas") == "traiter"):
                     out.append({"o": k, "dit": "automatique"})
                     continue
-                b = self.c.trois_reponses(orig, f, False, n)
-                out.append({"o": k, "dit": "attend" if b["attend"] else "rien", "cas": b["cas"], "qui": b["qui"], "eur": b["cout_eur"], "textes": [p["titre"] + " : " + p["texte"][:260] for p in b["propositions"]]})
+                b = self.c.trois_reponses(orig, f, False, n, arrivee=arrivee)
+                out.append({"o": k, "dit": "attend" if b["attend"] else "rien", "cas": b["cas"], "qui": b["qui"], "eur": b["cout_eur"], "raison": b["raison"], "textes": [p["titre"] + " : " + p["texte"][:200] for p in b["propositions"]]})
             except Exception as ex:
                 out.append({"o": k, "dit": f"erreur : {ex}"[:120]})
         self.publier(True, out)

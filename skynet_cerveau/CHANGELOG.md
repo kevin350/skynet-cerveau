@@ -1,3 +1,6 @@
+# 0.51.1
+- Réponses d'avance : une personne qui écrit à lui attend une réponse par défaut (un « bien reçu » compris) ; contrôle « comme à l'arrivée du mail ».
+
 # 0.51.0
 - Réponses aux mails écrites d'avance (`reponses.py`, `sensor.skynet_cerveau_reponses`) : quand une personne ou un service client attend une réponse écrite, trois textes sont prêts avant l'ouverture du mail. Même chose pour la relance d'un mail resté sans réponse, deux heures avant son rappel ; si une réponse est arrivée entre-temps, c'est dit à la place. Huit par jour au plus. Rien n'est envoyé sans un appui.
 - Ces textes reprennent la façon d'écrire des échanges précédents avec la même personne.

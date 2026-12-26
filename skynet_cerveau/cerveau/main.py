@@ -51,7 +51,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.51.0"
+VERSION = "0.51.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -709,7 +709,8 @@ Règles :
 - « conseillee » : le numéro (0, 1 ou 2) de la réponse la plus probable d'après le mail et le contexte donné.
 - « echanges » : les derniers mails entre {prenom} et cette personne. Reprends sa façon à lui de lui écrire (bonjour, tutoiement, longueur, signature) et ne redemande pas ce qui y est déjà réglé.
 - « ce_que_je_sais » : ce que {prenom} a dit de lui et de la maison. Sers-t'en seulement si ça répond au mail ; ne donne jamais une information privée que le mail ne demande pas.
-- « attend » : vrai seulement si une personne attend que {prenom} lui réponde par écrit : elle pose une question, demande un accord, une date ou un document, ou lui envoie ce qu'il avait demandé et un « bien reçu » serait normal. Faux pour une information, une confirmation automatique, une facture, un mail collectif sans question, une chose à faire sur un site, ou si un mail plus récent de {prenom} dans « echanges » a déjà répondu. Dans le doute, faux.
+- « attend » : vrai si une vraie personne écrit à {prenom} lui-même (ou à lui et quelques proches) et qu'il lui répondrait par écrit : elle pose une question, demande un accord, une date, un choix ou un document, propose quelque chose, ou lui envoie ce qu'il attendait (des plans, un devis, un papier : un « bien reçu » est normal). Faux si un mail plus récent de {prenom} dans « echanges » y a déjà répondu, si le mail ferme l'échange (« merci, bonne journée »), pour un mail envoyé à beaucoup de gens sans question à renvoyer, une facture, une confirmation ou un message automatique, une chose à faire sur un site, une pub. Dans le doute : vrai pour une personne qui lui écrit à lui, faux pour une entreprise ou un envoi groupé.
+- « raison » : toujours une phrase courte, qui dit pourquoi une réponse est attendue ou non.
 - « cas » : qui écrit. « ecole_mairie » : école, mairie, administration, association des enfants ; « artisan » : artisan, garage, notaire, agence ou professionnel avec qui il a une affaire en cours ; « service_client » : le service client d'une marque ou d'un marchand ; « proche » : famille, ami, connaissance ; « autre » : tout le reste (démarchage compris).
 - « qui » : comment {prenom} appellerait l'expéditeur, 1 à 3 mots (« Julien », « L'école », « La mairie », « Le garage »).
 - Transfert (« transfert ») : dis s'il est utile de transférer ce mail à une des personnes de « habituels » (les gens à qui {prenom} écrit le plus). « utile » = vrai seulement si le mail concerne clairement cette personne (sa famille, un dossier commun, une info qu'elle doit avoir) ET qu'elle n'est pas déjà dans « deja_dans_le_mail ». « adresse » = son adresse exacte, prise dans « habituels », sinon vide. « raison » : une phrase pour {prenom}, qui dit pourquoi ; si elle est déjà dans le mail, dis-le (« … a déjà reçu ce mail ») avec « utile » = faux. « mot » : une phrase courte à mettre avant le mail transféré, au ton d'un proche (tutoiement), sans fait inventé ; vide si « utile » = faux. « attention » : une limite concrète à signaler (lien personnel, code d'accès, pièce jointe absente), sinon vide. Dans le doute, « utile » = faux et « raison » vide.
@@ -10223,9 +10224,10 @@ class Cerveau:
             ecrire_json("relances.json", rel[-60:])
             self.publier()
 
-    def trois_reponses(self, orig, ligne, relance, n, parti=None):
+    def trois_reponses(self, orig, ligne, relance, n, parti=None, arrivee=False):
         """Trois réponses à un mail (ou trois relances) : à la demande et d'avance passent par ici. Lecture seule.
         orig : le mail reçu ; parti : à la place, un mail envoyé qui n'a pas eu de réponse {a, objet, texte, date}."""
+        jour = n.date().isoformat()
         modele = self.opts.get("modele_brouillons") or "claude-sonnet-5-6"
         effort = self.opts.get("effort_brouillons") or "low"
         prenom = (self.opts.get("prenom") or "l'utilisateur").strip()
@@ -10238,6 +10240,13 @@ class Cerveau:
                 echanges = [{k: _court(e.get(k), 900 if k == "texte" else 120) for k in ("date", "de", "a", "objet", "texte")} for e in self.gmail.autour(orig, 5)]
             except Exception as ex:
                 log("réponses : échanges illisibles :", ex)
+            if arrivee:  # contrôle : comme à l'arrivée du mail, sans ce qui a suivi
+                try:
+                    le = email_util.parsedate_to_datetime(str(orig.get("Date", "")))
+                    n = le.astimezone(n.tzinfo) + dt.timedelta(minutes=5)
+                    echanges = [e for e in echanges if email_util.parsedate_to_datetime(e["date"]) <= le]
+                except Exception as ex:
+                    log("réponses : date illisible :", ex)
             mail = {"de": str(orig.get("From", "")), "a": str(orig.get("To", "")), "cc": str(orig.get("Cc", "")),
                     "objet": str(orig.get("Subject", "")), "date": str(orig.get("Date", "")),
                     "texte": texte_de(orig, 8000), "resume_du_tri": ligne.get("bref", "")}
@@ -10256,7 +10265,7 @@ class Cerveau:
                     + "\n\nContexte :\n" + json.dumps(ctx, ensure_ascii=False)
                     + "\n\nEchanges précédents (données) :\n" + json.dumps(echanges, ensure_ascii=False)
                     + "\n\nMail (donnée) :\n" + json.dumps(mail, ensure_ascii=False))
-        r, usd = appeler_claude(self.opts, self.dep, n.date().isoformat(), "brouillons", modele, effort,
+        r, usd = appeler_claude(self.opts, self.dep, jour, "brouillons", modele, effort,
                                 self.consignes(), consigne, SCHEMA_BROUILLONS, 8000)
         props = [{"titre": (p.get("titre") or "").strip()[:40], "texte": (p.get("texte") or "").strip()[:2000]}
                  for p in (r.get("propositions") or []) if (p.get("texte") or "").strip()][:3]
