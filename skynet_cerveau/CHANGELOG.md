@@ -1,3 +1,6 @@
+# 0.50.1
+- La part des demandes traitées sans Claude se compte sur toutes les demandes, à partir de la pose. Contrôle d'une réponse refaite (« ESSAI REFAIRE … »).
+
 # 0.50.0
 - Réglages choisis sur de vraies questions, notées à l'aveugle (banc) : questions et réponses aux mails en Sonnet effort moyen (avant : bas), même prix. Haiku garde le tri, il se trompe trop pour répondre.
 - « Faux » ou « À côté » sous une réponse : elle est refaite une fois par Opus. Jamais un ordre à la maison.

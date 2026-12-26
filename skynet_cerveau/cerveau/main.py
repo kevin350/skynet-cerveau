@@ -49,7 +49,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.50.0"
+VERSION = "0.50.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -9053,7 +9053,7 @@ class Cerveau:
             for x in lire_json("fil.json", []):
                 if x.get("le"):
                     self.appris.noter(x.get("id"), x.get("question"), x, dt.datetime.fromisoformat(x["le"]))
-            self.appris.d["semis"] = 1
+            self.appris.d["semis"], self.appris.d["jours"] = 1, {}
 
         def demander(quoi, consigne, donnees, sch):
             return appeler_claude(self.opts, self.dep, auj, quoi, self.opts.get("modele_apprendre") or "claude-sonnet-5-6", self.opts.get("effort_apprendre") or "high", consigne,
@@ -10026,6 +10026,9 @@ class Cerveau:
                     log("apprendre : impossible :", ex)
                     traceback.print_exc()
                 continue
+            if texte.startswith("ESSAI REFAIRE ") and re.match(r"q[xt]", qid):  # 0.50.1 : contrôler une réponse refaite ; Claude seulement, rien n'est lancé
+                self.question(qid, texte[14:], n, refaire="« Faux » : « réponse de contrôle »")
+                continue
             if texte.startswith("ESSAI BANC") and re.match(r"q[xt]", qid):  # 0.49.1 : comparer des réglages sur de vraies questions, sans rien lancer
                 if not getattr(self, "banc", None):
                     self.banc = banc.Banc(self, appeler_claude, globals())
@@ -10548,6 +10551,9 @@ class Cerveau:
         self.publier_fil()
         self.publier_veille()
         self.publier_avis()
+        if self.appris.d.get("semis") == 1:  # 0.50.1 : la part de la maison se compte à partir de maintenant, sur toutes ses demandes
+            self.appris.d["semis"], self.appris.d["jours"] = 2, {}
+            self.appris.sauver()
         self.publier_appris()
         self.publier_memoire(None)
         dernier_retour, ha_absent = time.time(), False
