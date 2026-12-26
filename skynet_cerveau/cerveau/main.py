@@ -36,6 +36,7 @@ import savoir
 import mieux
 import oral
 import regler
+import routines
 import ordres
 import veille
 import plus_tard
@@ -45,7 +46,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.46.1"
+VERSION = "0.47.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1292,7 +1293,8 @@ _R_ECRIT = re.compile(
     r"^(?:skynet[\s,.:]*)?(?:(?:tu peux |peux-tu |pourrais-tu |merci de )?(?:me )?(?:"
     r"rappell?e[rsz]?[- ]?moi|rappeler|fai(?:s|re)[- ]?(?:moi )?penser"
     r"|(?:programmer?|mets|mettre|ajoute[rz]?|cr[ée]{1,2}r?|pose[rz]?|note[rz]?|fais)[- ]?(?:moi )?un (?:nouveau )?rappel\b(?!s))"
-    r"|nouveau rappel\b|rappel\b(?!s))", re.I)
+    r"|nouveau rappel\b|rappel\b(?!s)|(?:(?:cr[ée]{1,2}[re]?|programmer?|mets|ajoute[rz]?|fais)[- ]?(?:moi )?une |nouvelle )(?:nouvelle )?routine\b"
+    r"|(?:tous les|toutes les|chaque|le \d{1,2} de chaque)\b.{3,60}?\brappell?e[rsz]?[- ]moi)", re.I)
 _R_COMPLET = re.compile(r"\b(?:mails?|courriels?|codes?|pi[èe]ces? jointes?|affaires?|dossiers?)\b|\brappels? (?:existant|du drive)|\?\s*$", re.I)
 
 
@@ -7329,7 +7331,7 @@ class Cerveau:
         auj = n.date().isoformat()
         modele = self.opts.get("modele_rappels_voix") or "claude-haiku-5-5"
         rv = {"id": rid, "texte": texte, "ok": False, "titre": "", "quand": "", "heure_devinee": False,
-              "message": "", "essai": rid.startswith(("t", "qt")), "ecrit": ecrit, "le": None, "cout_eur": 0, "repetition": "", "lieu": ""}
+              "message": "", "essai": rid.startswith(("t", "qt")), "ecrit": ecrit, "le": None, "cout_eur": 0, "repetition": "", "regle": "", "dit": "", "lieu": ""}
         manque = ""
         try:
             contenu = ("Maintenant : " + n.strftime("%Y-%m-%d %H:%M") + f" ({JOURS[n.weekday()]})"
@@ -7360,6 +7362,9 @@ class Cerveau:
                                    "repetition": (r.get("repetition") or "").strip()[:60],
                                    # 0.27.4 : un lieu n'a de sens qu'avec une vraie heure (« pars à … »)
                                    "lieu": "" if devinee else (r.get("lieu") or "").strip()[:80]})
+                        rg = routines.regle(rv["repetition"], q) if rv["repetition"] else None  # 0.47.0 : une vraie routine
+                        if rg:
+                            rv.update({"regle": rg[0], "dit": rg[1], "quand": rg[2].strftime("%Y-%m-%dT%H:%M")})
                 except ValueError:
                     manque = "le jour ou l'heure"
             else:
@@ -7376,14 +7381,16 @@ class Cerveau:
         if rv["ok"]:
             q = dt.datetime.fromisoformat(rv["quand"]).replace(tzinfo=self.tz)
             rv["message"] = f"{rv['titre']} · {self.quand_lisible(q)}" + (" (heure par défaut)" if rv["heure_devinee"] else "")
-            if rv["repetition"]:
+            if rv["regle"]:
+                rv["message"] = f"{rv['titre']}, {rv['dit']}. Première fois : {self.quand_lisible(q)}. La répétition se met en place à l'ouverture de Skynet."
+            elif rv["repetition"]:
                 # 0.13.0 : la répétition n'est pas encore créée à la voix ; on le dit au lieu de l'avaler
                 rv["message"] += (f". Créé une seule fois : « {rv['repetition']} » ne se règle pas encore à la voix. "
                                   "Ouvre le rappel, puis Répéter.")
         elif not rv["message"]:
             rv["message"] = f"Rien créé : il manque {manque}. Tu as dit : « {texte} »."
         rv["le"] = maintenant(self.tz).isoformat(timespec="seconds")
-        if not rv["essai"] and (not rv["ok"] or rv["repetition"]):
+        if not rv["essai"] and (not rv["ok"] or rv["repetition"] and not rv["regle"]):
             self.noter_rate("rappel dicté", texte, f"Répétition « {rv['repetition']} » pas créée à la voix" if rv["ok"] else f"Rien créé, il manque : {manque or 'erreur de lecture'}", rid)
         self.etat["rappel_voix"] = rv
         log(f"rappel {'écrit' if ecrit else 'voix'} {rid} : {'ok' if rv['ok'] else 'rien'}{' (essai)' if rv['essai'] else ''}")
@@ -7391,8 +7398,8 @@ class Cerveau:
             self.noter_fil({"id": rid, "question": texte, "pose": n.isoformat(timespec="seconds"), "le": rv["le"], "voix": not ecrit,
                             "genre": "rappel", "sait": rv["ok"], "essentiel": rv["titre"] if rv["ok"] else rv["message"], "quand": rv["quand"],
                             "lieu": rv["lieu"], "suite": (f"« {rv['repetition']} » ne se règle pas encore ici : ouvre le rappel, puis Répéter."
-                                                          if rv["ok"] and rv["repetition"] else "Heure par défaut." if rv["heure_devinee"] else ""),
-                            "cout_eur": rv["cout_eur"], "ecrit_par": modele, "essai": rv["essai"]})
+                                                          if rv["ok"] and rv["repetition"] and not rv["regle"] else "Heure par défaut." if rv["heure_devinee"] else ""),
+                            "cout_eur": rv["cout_eur"], "ecrit_par": modele, "essai": rv["essai"], **({"regle": rv["regle"], "dit": rv["dit"]} if rv["ok"] and rv["regle"] else {})})
             if ecrit:
                 self.etat["echanges"] = ((self.etat.get("echanges") or []) + [
                     {"id": rid, "question": texte, "texte": "Rappel : " + rv["message"], "le": n.isoformat(timespec="seconds")}])[-5:]

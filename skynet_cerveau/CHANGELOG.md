@@ -1,3 +1,6 @@
+# 0.47.0
+- Une routine se crée en le disant (« rappelle-moi tous les lundis à 8 h de… », « crée une routine… ») : les mots de répétition deviennent la règle du calendrier (`routines.py`) ; la maison crée le premier rappel et l'écran de Skynet écrit la règle, avec « Annuler ». Une répétition pas claire reste un rappel unique, et c'est dit.
+
 # 0.46.1
 - « Mes playlists » : la bibliothèque peut être lue (lecture seule). Une musique envoyée par un téléphone est dite, au lieu de « pas de musique ».
 
