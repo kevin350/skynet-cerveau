@@ -32,6 +32,7 @@ from zoneinfo import ZoneInfo
 import demandes_rappels
 import maison as phrases
 import matin
+import memoire
 import savoir
 import mieux
 import oral
@@ -46,7 +47,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.48.0"
+VERSION = "0.49.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -71,6 +72,7 @@ CAPTEUR = "sensor.skynet_cerveau"
 ENCOURS = "sensor.skynet_cerveau_encours"  # 0.32.0 : la demande en train de se faire (ce que Skynet lit, le début de la réponse)
 VEILLE = "sensor.skynet_cerveau_veille"  # 0.40.0 : « préviens-moi quand » : ce qui est guetté, et les alertes pas encore vues (bandeau de l'écran)
 AVIS = "sensor.skynet_cerveau_avis"  # 0.40.0 : les pouces de Kevin sur les réponses, relus par la revue du dimanche
+MEMOIRE = "sensor.skynet_cerveau_memoire"  # 0.49.0 : ce que la maison doit ajouter au carnet, ou en retirer (memoire.py)
 MATIN = "sensor.skynet_cerveau_matin"  # 0.45.0 : la maison dans le brief du matin, sept lignes (matin.py)
 SAIT = "sensor.skynet_cerveau_sait"  # 0.36.0 : les questions auxquelles la maison répond seule
 FIL = "sensor.skynet_cerveau_fil"  # 0.30.0 : les demandes des derniers jours et leurs réponses, lues par la feuille Demander
@@ -573,6 +575,7 @@ SCHEMA_BRIEF = _obj({
 SCHEMA_RANGEMENT = _obj({
     "a_retirer": {"type": "array", "items": _obj({"uid": {"type": "string"}, "raison": {"type": "string"}})},
     "appris": {"type": "array", "items": {"type": "string"}},
+    "a_retenir": {"type": "array", "items": _obj({"texte": {"type": "string"}, "theme": {"type": "string", "enum": [k for k in memoire.THEMES if k != "stop"]}})},
 })
 SCHEMA_BILAN = _obj({
     "titre": {"type": "string"},
@@ -6716,7 +6719,7 @@ class Cerveau:
         log("Home Assistant a redémarré : tous les capteurs sont publiés de nouveau")
         self.pret.publie_sig = None
         for f in (self.publier, self.pret.publier, lambda: self.missions.publier(True), lambda: self.affaires.publier(True),
-                  lambda: self.recettes.publier(True), self.publier_rates, self.publier_fil, self.publier_sait, self.publier_veille, self.publier_avis):
+                  lambda: self.recettes.publier(True), self.publier_rates, self.publier_fil, self.publier_sait, self.publier_veille, self.publier_avis, lambda: self.publier_memoire(None)):
             try:
                 f()
             except Exception as ex:
@@ -6754,7 +6757,7 @@ class Cerveau:
             {"tache": "rappels_voix", "libelle": "Rappels dictés à la voix", "modele": m("modele_rappels_voix", "claude-haiku-5-5"), "effort": "", "actif": bool(o.get("rappels_voix_actif", True))},
             {"tache": "courses", "libelle": "Courses : propositions du jeudi", "modele": m("modele_courses", "claude-sonnet-5-6"), "effort": m("effort_courses", "medium"), "actif": self.courses.actif()},
             {"tache": "courses_pourquoi", "libelle": "Courses : pourquoi ? après la commande", "modele": m("modele_pourquoi", "claude-sonnet-5-6"), "effort": m("effort_pourquoi", "low"), "actif": self.courses.actif()},
-            {"tache": "rangement", "libelle": "Rangement du carnet (nuit)", "modele": m("modele_rangement", "claude-sonnet-5-6"), "effort": m("effort_rangement", "low"), "actif": bool(o.get("rangement_actif", True))},
+            {"tache": "rangement", "libelle": "Mémoire (nuit)", "modele": m("modele_rangement", "claude-sonnet-5-6"), "effort": m("effort_rangement", "low"), "actif": bool(o.get("rangement_actif", True))},
             {"tache": "bilan", "libelle": "Bilan de la semaine", "modele": m("modele_bilan", "claude-opus-5-6"), "effort": m("effort_bilan", "high"), "actif": bool(o.get("bilan_actif", True))},
         ]
 
@@ -9159,6 +9162,18 @@ class Cerveau:
         debut = time.time()
         self.en_cours(qid, dit="Je regarde", src="")
         try:
+            me = None
+            try:  # 0.49.0 : sa mémoire, avant tout le reste (« retiens que le Drive… » n'est pas une question sur le Drive)
+                me = self.sa_memoire(qid, texte, n)
+            except Exception as ex:
+                log("mémoire : pas lue :", ex)
+                traceback.print_exc()
+            if me:
+                rep.update(me)
+                rep["ecrit_par"] = "réponse toute faite · gratuit" if not rep.get("cout_eur") else "claude-haiku-5-5"
+                self.compter("question_simple")
+                log(f"question {qid} : sa mémoire")
+                raise _Simple()
             tout_pret = self.deja_prepare(texte, n) if self.opts.get("questions_simples", True) else None
             if tout_pret:
                 rep.update(tout_pret)
@@ -10104,6 +10119,71 @@ class Cerveau:
             ecrire_json("envois.json", self.envois)
             self.publier()
 
+    # -- 0.49.0 : la mémoire (a-faire n° 8). Le cerveau dit quoi garder ou oublier, la maison écrit.
+    def lignes_carnet(self):
+        lc = self.opts.get("liste_carnet") or "todo.skynet_carnet"
+        return [{"u": i.get("uid"), "t": str(i.get("summary") or "")} for i in (self.ha.lire("todo", "get_items", {"entity_id": lc, "status": ["needs_action"]}).get(lc) or {}).get("items", [])]
+
+    def echanges_du_jour(self, n):
+        """Ce qu'il a écrit ou dicté depuis 25 heures, sans les contrôles, avec le début de la réponse."""
+        L = []
+        for x in lire_json("fil.json", []):
+            try:
+                neuf = isinstance(x, dict) and (n - dt.datetime.fromisoformat(x["le"])).total_seconds() < 90000
+            except (KeyError, TypeError, ValueError):
+                continue
+            q = str(x.get("question") or "") if neuf else ""
+            if q and not q.startswith("ESSAI") and not re.match(r"q[xt]", str(x.get("id"))):
+                L.append({"lui": _court(q, 400), "skynet": _court(x.get("essentiel") or x.get("texte") or "", 120)})
+        return L[-60:]
+
+    def publier_memoire(self, n, ajouter=(), retirer=()):
+        if ajouter or retirer:
+            self.etat["memoire"] = {"n": f"m{int(time.time() * 1000)}", "le": n.isoformat(timespec="seconds"), "ajouter": list(ajouter), "retirer": list(retirer)}
+        m = self.etat.get("memoire") or {}
+        self.ha.publier(MEMOIRE, m.get("n") or "rien", {"friendly_name": "Skynet · mémoire", "icon": "mdi:notebook-heart-outline", "version": VERSION, "le": m.get("le") or "",
+                                                       "ajouter": m.get("ajouter") or [], "retirer": m.get("retirer") or []})
+
+    def sa_memoire(self, qid, texte, n):
+        """« retiens que… », « oublie que… », « qu'est-ce que tu sais de moi ? » : la réponse, ou None."""
+        essai = texte.startswith("ESSAI") or qid.startswith("qt")
+        d = memoire.comprendre(re.sub(r"^ESSAI[\s:,–-]*", "", texte))
+        if not d:
+            return None
+        def dit(e, s="", **k):
+            t = e + ("" if e[-1:] in "?!" else ".") + (" " + s.rstrip(".") + "." if s else "")
+            return dict({"essentiel": e, "sous": s, "sait": True, "bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""}, "texte": t, "texte_court": t,
+                         "sources": [{"quoi": "Ta mémoire", "detail": "Ce que je sais"}]}, **k)
+        C = self.lignes_carnet()
+        if d[0] == "sais":
+            k = len(C)
+            return dit(f"Je sais {k} chose{'s' if k > 1 else ''} sur toi et la maison" if k else "Je n'ai encore rien retenu", "" if k else "Dis « retiens que… »", rappels={"type": "memoire"})
+        if d[0] == "oublier":
+            T = memoire.trouver(d[1], C)
+            if not T:
+                return dit("Je n'ai rien là-dessus", "Dis « qu'est-ce que tu sais de moi ? » pour voir la liste")
+            if len(T) > 1:
+                return dit("Laquelle j'oublie ?", "", maison={"genre": "preciser", "choix": [{"nom": _court(l["t"], 80), "phrase": "oublie que " + l["t"], "mot": "Oublier"} for l in T]})
+            if not essai:
+                self.publier_memoire(n, retirer=[T[0]["u"]])
+            return dit("C'est oublié", _court(T[0]["t"], 160))
+        if memoire.SECRET.search(d[1]):
+            return dit("Ça, je ne le garde pas", "Ni codes, ni mots de passe, ni numéros de compte")
+        x, cout = {}, 0
+        try:
+            x, cout = appeler_claude(self.opts, self.dep, n.date().isoformat(), "memoire", self.opts.get("modele_rappels_voix") or "claude-haiku-5-5", "", memoire.CONSIGNE, "À retenir : " + d[1], memoire.SCHEMA, 3000)
+        except Exception as ex:  # plafond ou panne : ses mots à lui, tels quels
+            log("mémoire : mise au propre impossible :", ex)
+        z = memoire.propre(x.get("texte") or f"« {d[1]} »", x.get("theme") or "")
+        if not z:
+            return dit("Je n'ai pas compris quoi retenir", "Dis par exemple « retiens que l'école finit à 16 h 30 »")
+        if memoire.deja(z[0], C):
+            return dit("Je le savais déjà", z[0])
+        av = memoire.remplace(z[0], C)
+        if not essai:
+            self.publier_memoire(n, [{"t": z[0], "th": z[1], "d": "Dit par toi"}], [av["u"]] if av else [])
+        return dit("C'est retenu", z[0] + (f". J'oublie « {_court(av['t'], 80)} »" if av else ""), cout_eur=round(self.dep.eur(cout), 4))
+
     # -- rangement de nuit (Sonnet, effort bas) : il signale, il ne retire rien
     def rangement(self):
         n = maintenant(self.tz)
@@ -10116,6 +10196,7 @@ class Cerveau:
                                            "rappels_ouverts", "deja_propose")}
             faits["dossiers"] = self.etat.get("dossiers", [])
             faits["appris_avant"] = (self.etat.get("rangement") or {}).get("appris", [])
+            faits["echanges_du_jour"] = self.echanges_du_jour(n)
             consigne = ("Rangement de nuit du carnet. Tu ne modifies rien : tu signales.\n"
                         "« a_retirer » : les lignes du carnet (uid exact) devenues fausses ou périmées "
                         "(date passée, chose terminée d'après une preuve écrite) ou en double d'une autre "
@@ -10125,7 +10206,8 @@ class Cerveau:
                         "utilise, ce qu'il refuse par « Pas besoin », ce qu'il laisse sans réponse, et ce que "
                         "tu en fais). Un masquage veut seulement dire « j'ai vu » : n'en tire aucune leçon, "
                         "et retire de « appris_avant » toute phrase qui en tirait une. Reprends et corrige "
-                        "« appris_avant ». Rien d'inventé : si le suivi est vide, dis-le en une phrase.\n\n"
+                        "« appris_avant ». Rien d'inventé : si le suivi est vide, dis-le en une phrase.\n"
+                        + memoire.NUIT + "\n"
                         "Données :\n" + json.dumps(faits, ensure_ascii=False))
             r, usd = appeler_claude(self.opts, self.dep, auj, "rangement", modele, effort,
                                     self.consignes(), consigne, SCHEMA_RANGEMENT, 8000)
@@ -10137,6 +10219,13 @@ class Cerveau:
                                       "ecrit_par": f"{modele} · effort {effort}",
                                       "cout_eur": round(self.dep.eur(usd), 3)}
             log(f"rangement : {len(ar)} ligne(s) à retirer signalée(s)")
+            L, C = [], self.lignes_carnet()
+            for x in r.get("a_retenir") or []:
+                z = memoire.propre(x.get("texte"), x.get("theme"))
+                if z and not memoire.deja(z[0], C + [{"t": y["t"]} for y in L]):
+                    L.append({"t": z[0], "th": z[1], "d": "Retenu"})
+            if L:
+                self.publier_memoire(n, L[:5])
         except PlafondAtteint as e:
             log(e)
         except Exception as e:
@@ -10232,6 +10321,7 @@ class Cerveau:
         self.publier_fil()
         self.publier_veille()
         self.publier_avis()
+        self.publier_memoire(None)
         dernier_retour, ha_absent = time.time(), False
         depart = time.time()
         derniere_publication = time.time()

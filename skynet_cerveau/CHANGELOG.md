@@ -1,3 +1,7 @@
+# 0.49.0
+- La mémoire (`memoire.py`) : « retiens que… », « oublie que… », « qu'est-ce que tu sais de moi ? ». Chaque nuit, le rangement retient aussi ce qui a été dit de durable dans la journée (5 lignes au plus ; jamais santé, argent, code ni mot de passe).
+- Nouveau capteur `sensor.skynet_cerveau_memoire` : ce que la maison doit ajouter à la liste, ou en retirer. Le cerveau n'écrit toujours rien lui-même.
+
 # 0.48.0
 - Une recette gardée reste « à cuisiner » jusqu'à ce qu'elle soit cuisinée ou retirée : de nouvelles idées ne l'effacent plus (`sensor.skynet_cerveau_cuisine`, commandes `cuisinee`, `decuisiner`, `reprendre`). « On mange quoi ? » les cite d'abord.
 
