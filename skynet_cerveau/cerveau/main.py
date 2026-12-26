@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 
 import demandes_rappels
 import maison as phrases
+import matin
 import savoir
 import mieux
 import oral
@@ -43,7 +44,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.44.1"
+VERSION = "0.45.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -68,6 +69,7 @@ CAPTEUR = "sensor.skynet_cerveau"
 ENCOURS = "sensor.skynet_cerveau_encours"  # 0.32.0 : la demande en train de se faire (ce que Skynet lit, le début de la réponse)
 VEILLE = "sensor.skynet_cerveau_veille"  # 0.40.0 : « préviens-moi quand » : ce qui est guetté, et les alertes pas encore vues (bandeau de l'écran)
 AVIS = "sensor.skynet_cerveau_avis"  # 0.40.0 : les pouces de Kevin sur les réponses, relus par la revue du dimanche
+MATIN = "sensor.skynet_cerveau_matin"  # 0.45.0 : la maison dans le brief du matin, sept lignes (matin.py)
 SAIT = "sensor.skynet_cerveau_sait"  # 0.36.0 : les questions auxquelles la maison répond seule
 FIL = "sensor.skynet_cerveau_fil"  # 0.30.0 : les demandes des derniers jours et leurs réponses, lues par la feuille Demander
 RATES = "sensor.skynet_cerveau_rates"  # 0.29.0 : ce qu'il n'a pas su faire, relu chaque semaine
@@ -7975,6 +7977,14 @@ class Cerveau:
         except Exception as ex:
             log("savoir : publication impossible :", ex)
 
+    def publier_matin(self):
+        """0.45.0 : les lignes « La maison » du brief du matin, de 5 h à 13 h. L'écran ne lit que celles du jour."""
+        n = maintenant(self.tz)
+        if not matin.DEBUT <= n.hour < matin.FIN or not self.opts.get("savoir_actif", True) or not self.savoir.table():
+            return
+        L = matin.lignes(self.savoir.lire(n), log)
+        self.ha.publier(MATIN, str(len(L)), {"friendly_name": "Skynet · la maison ce matin", "icon": "mdi:weather-sunset-up", "version": VERSION, "le": n.isoformat(timespec="seconds"), "lignes": L})
+
     def memoire_des_jours(self):
         """Une fois par jour : les durées d'hier (télé, chauffage, robots, recharge, électricité…) entrent dans la mémoire."""
         n = maintenant(self.tz)
@@ -9863,6 +9873,7 @@ class Cerveau:
         dernier_courses = 0.0
         dernier_envoi = 0.0
         dernier_jour = 0.0
+        dernier_matin = 0.0
         self.publier_sait()
         derniere_verif_gmail = 0.0
         dernier_pret = 0.0
@@ -9903,6 +9914,12 @@ class Cerveau:
                 except Exception as e:
                     log("mémoire des jours impossible :", e)
                     self.fait["jours"] = maintenant(self.tz).date().isoformat()  # pas deux fois dans la même journée
+            if time.time() - dernier_matin >= 300 and time.time() - depart > 40:  # 0.45.0 : après la mémoire des jours, pour la conso d'hier
+                dernier_matin = time.time()
+                try:
+                    self.publier_matin()
+                except Exception as e:
+                    log("brief du matin impossible :", e)
             if time.time() - dernier_retour >= 20:
                 dernier_retour = time.time()
                 try:

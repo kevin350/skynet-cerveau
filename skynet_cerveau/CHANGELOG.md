@@ -1,3 +1,6 @@
+# 0.45.0
+- La maison dans le brief du matin (`matin.py`, `sensor.skynet_cerveau_matin`) : températures, voiture, robots du jour, programme du chauffage, passages de la nuit, consommation d'hier, ce qui manque ou ne répond pas. Tous les matins, gratuit ; ce qui est à regarder passe devant.
+
 # 0.44.1
 - Une demande de contrôle (« ESSAI … ») à plusieurs ordres ne fait plus rien partir : quand tout le reste était déjà fait, la musique, elle, était vraiment mise en pause.
 
