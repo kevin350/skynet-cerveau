@@ -1,3 +1,9 @@
+# 0.43.0
+- À l'oral, le point d'interrogation ne se dit pas : une question se reconnaît à sa tournure (`oral.py`, une seule règle, appelée par tout ce qui lit un ordre). « Il manque quoi » n'est plus ajouté aux courses, « mode invité jusqu'à quand » répond au lieu de proposer.
+- « Rappels de demain », « programme de la semaine », « rappelle-moi ce que j'ai demain », dictés : une réponse, plus un rappel à créer.
+- « Il faut sortir la poubelle » n'est plus un article ; « il faut acheter du lait » ajoute « Lait ».
+- Claude sait qu'une phrase dictée finie par un point est le plus souvent une question.
+
 # 0.42.0
 - Idées de dîners prêtes le mercredi soir (`jour_recettes`, `heure_recettes`, facultatifs), à temps pour une commande le jeudi ou le vendredi. Toujours rien si la commande de la semaine est déjà passée, ni si des idées ont été demandées dans la semaine.
 - À la demande, n'importe quel jour : « propose-moi des idées de dîners ». Les idées en cours sont montrées sans rien dépenser ; « de nouvelles idées de dîners » en cherche d'autres, celles déjà gardées restent.

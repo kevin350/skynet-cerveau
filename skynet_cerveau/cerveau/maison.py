@@ -24,6 +24,8 @@ import ssl
 import struct
 import time
 import unicodedata
+
+import oral
 import urllib.parse
 
 # automatisation des phrases → "" : Skynet la fait faire ; sinon ce qu'il laisse encore à l'autre assistant
@@ -450,7 +452,7 @@ def _de(lieu):
 def telegramme(texte):
     """« chauffage 21 », « télé off », « volet salon 50 % », « fermer volet cuisine » : l'ordre entier, ou \"\" si ce n'en est pas un."""
     t = bien_ecrit(nettoyer(texte))
-    if len(t.split()) > 7 or str(texte).strip().endswith("?"):
+    if len(t.split()) > 7 or oral.question(texte):
         return ""
     x = re.match(r"^(télé|sapin|chauffage|clim|musique|recharge|charge|robots?|réveil|volets?)\s*:?\s*(on|off|stop|pause|marche|arrêt|arret|allumée?|éteinte?|auto(?:matique)?)$", t, re.I)
     if x:

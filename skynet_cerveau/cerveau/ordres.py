@@ -5,6 +5,7 @@ seulement quelle ligne de la liste fermée du guichet il faut. Aucun nom ni enti
 import datetime as dt
 import re
 
+import oral
 import savoir
 from savoir import JOURS, maj, plat
 
@@ -21,7 +22,7 @@ def annonce(texte, noms=(), prenom=""):
     """« dis aux filles de descendre » → (« Les filles, il faut descendre. », pour qui) ; ("", …) s'il manque le message ; None sinon."""
     net = re.sub(r"\s+", " ", str(texte or "").replace("’", "'")).strip().rstrip(".!")
     m = ANNONCE.match(net)
-    if not m or re.match(r"^\W*(?:dis|pr[ée]viens)[- ](?:moi|nous)\b", net, re.I) or net.endswith("?"):
+    if not m or re.match(r"^\W*(?:dis|pr[ée]viens)[- ](?:moi|nous)\b", net, re.I) or net.endswith("?"):  # ici, « annonce que … quand … » est un vrai message : seul le « ? » écrit compte
         return None
     verbe, reste = plat(net[: m.start(1)]), m[1].strip()
     q = re.match(QUI.pattern.replace("{noms}", "|".join(re.escape(n) for n in noms) or "zzzz"), reste, re.I)
@@ -44,13 +45,14 @@ def annonce(texte, noms=(), prenom=""):
 
 
 INVITE_ON = re.compile(r"^(?:(?:active|allume|mets|lance|passe en|mets la maison en|demarre) )?(?:le )?mode invites?\b(.*)$|^on a (?:des|un|de l) invites?\b(.*)$|^(?:il y a|on a) (?:du monde|quelqu un) qui dort(?: a la maison)?\b(.*)$")
+INVITE_ETAT = re.compile(r"^(?:le )?mode invites? (?:(?:est|c est|il est) )?(?:toujours |encore |bien )?(?:actif|active|allume|en cours|en marche|lance|mis|eteint|coupe|desactive|fini|termine)\b")
 INVITE_OFF = re.compile(r"^(?:coupe|arrete|eteins?|desactive|enleve|retire|stoppe|annule) (?:le )?mode invites?$|^(?:les |l )?invites? (?:sont|est) partis?$|^fin du mode invites?$")
 
 
 def invite(texte, n):
     """→ (ligne, comment le dire) ; None si la phrase n'en parle pas."""
     t = _nu(texte)
-    if texte.strip().endswith("?"):
+    if oral.question(texte) or INVITE_ETAT.search(t):  # 0.43.0 : « le mode invité est activé », « jusqu'à quand », dits sans « ? »
         return None
     if INVITE_OFF.match(t):
         return "invite::off", "Le mode invité est coupé"
@@ -81,7 +83,7 @@ OU_DEHORS = (("entree", r"\b(?:entree|devant)\b"), ("cote", r"\bcote\b"), ("arri
 def lumiere(texte):
     t = _nu(texte)
     m = LUMIERE.match(t)
-    if not m or texte.strip().endswith("?"):
+    if not m or oral.question(texte):
         return None
     ou = next((k for k, r in OU_DEHORS if re.search(r, m[2])), "" if m[2].strip() or "projecteur" not in t else "tout")
     if not ou or re.search(r"\b(?:salon|cuisine|chambre|bureau|salle|sapin)\b", m[2]):
@@ -124,7 +126,7 @@ AUTRES = [(re.compile(r"^(?:" + a + r")$"), l, d) for a, l, d in (
 
 def autres(texte):
     t = _nu(texte)
-    return next(((l, d) for r, l, d in AUTRES if r.match(t)), None) if not texte.strip().endswith("?") else None
+    return next(((l, d) for r, l, d in AUTRES if r.match(t)), None) if not oral.question(texte) else None
 
 
 # « ajoute du lait », sans dire « à la liste »
@@ -135,7 +137,8 @@ PAS_COURSE = re.compile(r"\b(?:minutes?|heures?|h|rappels?|minuteurs?|playlists?
 def article(texte):
     """« ajoute du lait » → la phrase entière que les courses connaissent ; "" sinon."""
     net = re.sub(r"\s+", " ", str(texte or "").replace("’", "'")).strip().rstrip(".!")
-    if net.endswith("?") or not AJOUT.match(net) or PAS_COURSE.search(plat(net)) or re.search(r"\b(?:liste|courses|drive|biocoop|bring)\b", plat(net)) or len(net.split()) > 6:
+    net = re.sub(r"^(il (?:nous |me )?(?:faut|faudrait)) (?:r?acheter|prendre|reprendre) (?=(?:du|de la|de l'|des|d'|\d+|deux|trois)\b)", r"\1 ", net, flags=re.I)  # « il faut acheter du lait »
+    if oral.question(net) or oral.a_faire(net) or not AJOUT.match(net) or PAS_COURSE.search(plat(net)) or re.search(r"\b(?:liste|courses|drive|biocoop|bring)\b", plat(net)) or len(net.split()) > 6:
         return ""
     reste = re.sub(r"^(?:rajoute|ajoute|il (?:nous |me )?faut|il (?:nous |me )?faudrait|on (?:n'a|a) plus (?=de |d')|il n'y a plus (?=de |d')|il manque|rach[eè]te|note)\s*", "", net, flags=re.I)
     reste = re.sub(r"^de (?=\w)", "", reste) if not re.match(r"^de (?:la|l')", reste) else reste

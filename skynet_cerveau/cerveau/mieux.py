@@ -28,6 +28,7 @@ def dictee(t):
 
 AUTREMENT = [(re.compile(a, re.I), b) for a, b in (
     # questions
+    (r"^(?:du coup |alors |et )?(?:il (?:nous |me )?(?:manque|faut)|il (?:nous |me )?faut (?:r)?acheter|(?:on|je) dois? (?:r)?acheter|on a besoin de) quoi(?: (?:comme courses|aux courses|pour les courses))?\s*[?.]*$", "il y a quoi dans la liste de courses"),
     (r"\best rest[eé]e?r? allum[eé]e?r?\b", "est restée allumée"),
     (r"^(?:et )?(?:du coup )?(.*)\bil faisait combien\b", r"\1il a fait combien"),
     (r"^combien de batterie (?:il )?(?:me |lui )?reste[- ]?(?:t[- ]il )?(?:[àa]|dans|sur) (?:la |ma )?(voiture|bmw)\b", r"la batterie de la \1"),

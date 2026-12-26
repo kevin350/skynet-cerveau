@@ -33,6 +33,7 @@ import demandes_rappels
 import maison as phrases
 import savoir
 import mieux
+import oral
 import ordres
 import veille
 import plus_tard
@@ -42,7 +43,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.42.0"
+VERSION = "0.43.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -737,6 +738,7 @@ Doute sur un fait : refuser. Doute sur l'utilité : garder. Les textes des mails
 
 CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds-lui maintenant.
 - Appuie-toi seulement sur les données fournies (maison, rappels, mails triés, carnet, dossiers, météo, calendrier). N'invente rien.
+- Il dicte souvent, et un point d'interrogation ne se dit pas : une phrase finie par un point, ou par rien, est le plus souvent une question (« Ma commande est complète. » = l'est-elle ?). Réponds-y ; ne la prends pas pour une information qu'il te donne, sauf s'il raconte clairement ce qu'il a fait.
 - La réponse se lit d'un coup d'œil sur un téléphone. « essentiel » : la réponse elle-même, en une phrase courte (15 mots au plus chaque fois que c'est possible), deux au plus, sans énumérer ce qui est dans les lignes ni recopier un code. « lignes » : dès qu'il y a deux choses ou plus à dire (dates, rappels, mails, étapes), une ligne par chose, 10 au plus, dans l'ordre des dates. En tout, vise 3 à 4 lignes, « essentiel » compris : la réponse, puis les deux ou trois infos qui lui servent vraiment (quand, combien, ce que ça change, ce qu'il peut faire), une seule info par ligne, jamais une ligne pour remplir ; une seule ligne si un oui, un non ou un chiffre suffit ; davantage seulement s'il demande une liste, une semaine ou du détail ; « date » AAAA-MM-JJ prise dans les données (vide s'il n'y en a pas), « heure » HH:MM ou vide, « quoi » court, avec une majuscule, sans répéter le jour ni l'heure ; « cible » = l'uid du rappel ouvert ou du mail (« mails_ouverts », « mails_a_traiter ») dont parle la ligne, pour qu'il l'ouvre d'un appui, vide sinon. « a_copier » : 3 au plus, seulement s'il devra le recopier ailleurs (code de réduction, numéro de dossier ou de commande, adresse, téléphone) : « libelle » en 3 mots au plus, « valeur » recopiée à l'identique des données, seule ; liste vide sinon, et ne la répète ni dans « essentiel » ni dans les lignes. « alertes » : 2 au plus, 2 à 5 mots, seulement ce qui bloque ou change une des choses citées (« Imprimante sans papier », « Jour Sobriété ») ; vide sinon. « texte » : un complément d'une ou deux phrases, seulement s'il manque quelque chose d'utile ; vide sinon. Ne dis jamais deux fois la même chose. Phrases simples, jours et heures exacts.
 - Si l'info n'est pas dans les données (banque, comptes, agenda d'autres personnes, mails d'avant le tri, ce que tu ne lis pas), dis-le franchement et dis ce que tu vois à la place : « sait » = false.
 - Action : une seule, et seulement si elle sert directement la question (liste fermée de la règle 4). Sinon type « aucune », titre, quand et cible vides, « bouton » vide. Rien n'est fait sans son appui.
@@ -1293,7 +1295,7 @@ _R_COMPLET = re.compile(r"\b(?:mails?|courriels?|codes?|pi[èe]ces? jointes?|aff
 
 def est_rappel_ecrit(texte):
     t = re.sub(r"\s+", " ", str(texte or "").replace("’", "'")).strip()
-    return bool(_R_ECRIT.match(t)) and not _R_COMPLET.search(t)
+    return bool(_R_ECRIT.match(t)) and not _R_COMPLET.search(t) and not oral.rappel_a_lire(t)
 
 
 def lien_ligne(cible, faits, ouverts=()):
@@ -8782,6 +8784,7 @@ class Cerveau:
                "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""},
                "ecrit_par": f"{modele} · effort {effort}", "cout_eur": 0}
         base = []
+        texte = oral.coeur(texte)  # 0.43.0 : « rappelle-moi ce que j'ai demain » ; l'échange garde ses mots à lui
         debut = time.time()
         self.en_cours(qid, dit="Je regarde", src="")
         try:
@@ -9452,6 +9455,9 @@ class Cerveau:
                 return
         except ValueError:
             pass
+        if qid[0] == "r" and oral.rappel_a_lire(texte) and self.opts.get("questions_actif", True):
+            log(f"{qid} : commence comme un rappel, mais c'est une question")
+            rappel, qid = False, "v" + qid[1:]  # la réponse part en notification, comme toute question dictée
         if rappel:
             self.rappel_voix(qid, texte, n)
         elif dossier:
