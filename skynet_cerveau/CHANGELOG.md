@@ -1,3 +1,9 @@
+# 0.50.0
+- Réglages choisis sur de vraies questions, notées à l'aveugle (banc) : questions et réponses aux mails en Sonnet effort moyen (avant : bas), même prix. Haiku garde le tri, il se trompe trop pour répondre.
+- « Faux » ou « À côté » sous une réponse : elle est refaite une fois par Opus. Jamais un ordre à la maison.
+- `appris.py` : chaque nuit, les phrases que la maison n'a pas comprises deviennent des tournures apprises, essayées sans effet puis relues avant d'être gardées. Elles ne servent que quand la maison n'a pas compris. Un ordre demande un « oui » la première fois. « Quelles phrases tu as apprises ? » les montre, avec « Oublier ». Capteur `sensor.skynet_cerveau_appris` : la part des demandes traitées sans Claude.
+- Une seule recherche par sujet : un rappel déjà couvert par une mission récente n'en lance pas une deuxième ; une retouche repart de ce qui a été trouvé, avec un effort plus haut.
+
 # 0.49.1
 - Le banc (`banc.py`) : de vraies questions rejouées avec plusieurs réglages de modèle et d'effort, notées à l'aveugle. Contrôle seulement : rien n'est lancé ni montré, les questions ne sont jamais dans ce dépôt.
 

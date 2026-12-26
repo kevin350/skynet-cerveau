@@ -29,6 +29,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
+import appris
 import banc
 import demandes_rappels
 import maison as phrases
@@ -48,7 +49,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.49.1"
+VERSION = "0.50.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -72,6 +73,7 @@ API_URL = os.environ.get("SKYNET_API_URL", "https://api.anthropic.com/v1/message
 CAPTEUR = "sensor.skynet_cerveau"
 ENCOURS = "sensor.skynet_cerveau_encours"  # 0.32.0 : la demande en train de se faire (ce que Skynet lit, le début de la réponse)
 VEILLE = "sensor.skynet_cerveau_veille"  # 0.40.0 : « préviens-moi quand » : ce qui est guetté, et les alertes pas encore vues (bandeau de l'écran)
+APPRIS = "sensor.skynet_cerveau_appris"  # 0.50.0 : les tournures apprises, et la part des demandes traitées sans Claude
 AVIS = "sensor.skynet_cerveau_avis"  # 0.40.0 : les pouces de Kevin sur les réponses, relus par la revue du dimanche
 MEMOIRE = "sensor.skynet_cerveau_memoire"  # 0.49.0 : ce que la maison doit ajouter au carnet, ou en retirer (memoire.py)
 MATIN = "sensor.skynet_cerveau_matin"  # 0.45.0 : la maison dans le brief du matin, sept lignes (matin.py)
@@ -96,6 +98,10 @@ PRIX_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}
 
 # 0.23.0 : les réglages enregistrés dans l'app gardent le modèle choisi à l'installation ; ils suivent
 # ici le modèle qui le remplace, au même prix. « modeles_5_6 » décoché : les réglages sont pris tels quels.
+# 0.50.0 (essai du 26/12 sur de vraies questions, notes à l'aveugle) : Sonnet en effort moyen répond mieux qu'en effort bas, au même prix ;
+# Haiku se trompe trop pour répondre, il garde le tri. « efforts_2612 » décoché : les réglages sont pris tels quels.
+EFFORTS_REMPLACES = {"effort_questions": ("low", "medium"), "effort_brouillons": ("low", "medium")}
+REPRISE = ("claude-opus-5-6", "medium")  # une réponse jugée « Faux » ou « À côté » est refaite par lui
 MODELES_REMPLACES = {"claude-sonnet-5-5": "claude-sonnet-5-6", "claude-opus-5-5": "claude-opus-5-6"}
 
 
@@ -156,6 +162,10 @@ def options():
         for k, v in o.items():
             if k.startswith("modele_") and v in MODELES_REMPLACES:
                 o[k] = MODELES_REMPLACES[v]
+    if o.get("efforts_2612", True):
+        for k, (av, ap) in EFFORTS_REMPLACES.items():
+            if (o.get(k) or av) == av:
+                o[k] = ap
     return o
 
 
@@ -3901,6 +3911,33 @@ class Missions:
         return self.d["jour"].get(maintenant(self.c.tz).date().isoformat(), 0)
 
     # -- une mission reçue (appelé par Cerveau.question, dans la boucle)
+    VERBES = set("acheter achat trouver trouve chercher cherche prendre faire voir regarder prevoir prevois preparer prepare commander appeler rappeler relancer contacter envoyer demander comparer modele modeles idee idees propose proposer savoir verifier penser pour avec dans chez sans plus".split())
+
+    def meme_sujet(self, titre, n, sauf="", jours=3):
+        """0.50.0 : une mission récente sur la même chose que ce rappel (elle le cite, ou reprend tous ses mots qui comptent), pour ne pas chercher deux fois."""
+        nu_ = lambda t: {re.sub(r"[sx]$", "", w) for w in savoir.plat(t).split() if len(w) > 3 and w not in self.VERBES and w not in savoir.PETITS}
+        mots, cite = nu_(titre), f"« {_norm(titre)} »"
+        for m in sorted(self.d["missions"].values(), key=lambda m: m.get("le") or "", reverse=True):
+            if m.get("id") == sauf or m.get("statut") not in ("en_cours", "prete", "choisie") or (m.get("debut") or m.get("le") or "") < (n - dt.timedelta(days=jours)).isoformat():
+                continue
+            c = re.search(r"« (.+?) »", m.get("demande") or "")
+            if c and f"« {_norm(c[1])} »" == cite or mots and mots <= nu_(f"{m.get('titre')} {m.get('demande')}"):
+                return m
+        return None
+
+    def deja_trouve(self, m, n):
+        """0.50.0 : ce qu'une recherche récente a déjà lu sur le même sujet : une retouche, ou une nouvelle demande sur le même rappel, en repart."""
+        x = m if m.get("retouche") and (m.get("propositions") or m.get("sources")) else None
+        if not x and not m.get("retouche") and not m.get("deja"):
+            c = re.search(r"« (.+?) »", m.get("demande") or "")
+            x = self.meme_sujet(c[1] if c else (m.get("rappel_dit") or {}).get("titre") or "", n, m.get("id")) if c or m.get("rappel") else None
+            if x and x.get("statut") == "en_cours":
+                x = None
+        if not x:
+            return None
+        return {"demande_d_avant": x.get("demande"), "propositions": [{k: p.get(k) for k in ("titre", "budget", "pourquoi", "lien") if p.get(k)} for p in x.get("propositions") or []],
+                "contexte": x.get("contexte") or "", "sources": (x.get("sources") or [])[:8]}
+
     def lancer(self, qid, demande, titre, n):
         with self.verrou:
             if self.du_jour() >= int(self.o("missions_max_jour", 10)):
@@ -4202,11 +4239,17 @@ class Missions:
         auj = n.date().isoformat()
         modele = self.o("modele_mission", "claude-sonnet-5-6")
         effort = self.o("effort_mission", "medium")
+        if m.get("retouche"):  # 0.50.0 : il n'était pas satisfait : on réfléchit plus
+            effort = self.o("effort_retouche", "high")
         donnees = self._donnees(m, n)
         prenom = (c.opts.get("prenom") or "l'utilisateur").strip()
         consigne = CONSIGNE_MISSION.replace("{prenom}", prenom)
         if m.get("rappel"):
             consigne += (CONSIGNE_RAPPEL_PREPARE + (CONSIGNE_RAPPEL_DECOUPE if m.get("decoupe") else "")).replace("{prenom}", prenom)
+        trouve = self.deja_trouve(m, n)
+        if trouve:
+            donnees["deja_trouve"] = trouve
+            consigne = consigne.replace("Termine ta réponse par un seul objet JSON", "« deja_trouve » : ce qu'une recherche récente a déjà lu sur le même sujet. Repars-en : garde ce qui convient encore à la demande, ne cherche sur le web que ce qui manque ou ce que la nouvelle demande change.\n\nTermine ta réponse par un seul objet JSON", 1)
         lus, blocs, jetons = [], [], 0
         try:
             lus = self._mails(m, n)
@@ -4231,6 +4274,8 @@ class Missions:
                 log("mission : contacts habituels illisibles :", ex)
         outils = None
         nr = int(self.o("mission_recherches", 3))
+        if trouve:
+            nr = min(nr, 2)
         if nr > 0:
             outils = [{"type": "web_search_20250305", "name": "web_search", "max_uses": nr,
                        "user_location": {"type": "approximate", "country": "FR", "timezone": "Europe/Paris"}}]
@@ -4239,7 +4284,7 @@ class Missions:
             contenu = [{"type": "text", "text": contenu}] + blocs
         maj = {}
         try:
-            r, usd = appeler_claude(c.opts, c.dep, auj, "rappel_prepare" if m.get("rappel") else "mission", modele, effort, consigne, contenu, None, 16000, outils=outils,
+            r, usd = appeler_claude(c.opts, c.dep, auj, "rappel_prepare" if m.get("rappel") else "mission", modele, effort, consigne, contenu, None, 24000, outils=outils,
                                     jetons_en_plus=jetons)
             if m.get("rappel") and isinstance(r, dict) and r.get("forme") == "rien":
                 maj = {"statut": "rien", "fin_le": maintenant(c.tz).isoformat(timespec="seconds"), "erreur": None,
@@ -4812,6 +4857,13 @@ class RappelsPrets:
     def preparer(self, x, n, decoupe=False):
         """Lance la préparation d'un rappel : une mission à part, qui porte son rappel. Renvoie False si le maximum du jour est atteint."""
         M, auj = self.c.missions, n.date().isoformat()
+        if not decoupe and not (self.d["liens"].get(x["uid"]) or {}).get("mid"):  # 0.50.0 : une mission de ces derniers jours porte déjà sur ce rappel
+            with M.verrou:
+                m = M.meme_sujet(x["titre"], n)
+            if m and not m.get("rappel"):
+                self._lier(x["uid"], "mission", m["id"], "Dans ta mission" if m.get("statut") == "en_cours" else "Déjà prêt dans ta mission", n)
+                log(f"rappel {x['titre'][:40]} : déjà dans la mission {m['id']}, pas de deuxième recherche")
+                return True
         with self.verrou:
             if self.d["jour"].get(auj, 0) >= int(self.o("rappels_prets_max", 5)):
                 log("rappels préparés : maximum du jour atteint")
@@ -4884,6 +4936,8 @@ class RappelsPrets:
                     m = M.d["missions"].get(l["mid"])
                     if not m or m.get("statut") in ("retiree", "terminee"):
                         continue
+                    if l["quoi"] == "mission" and m.get("statut") == "en_cours":
+                        y["statut"] = "en_cours"
                     if l["quoi"] == "prep":
                         y["statut"] = m.get("statut")
                         nb = len(m.get("propositions") or [])
@@ -6651,6 +6705,7 @@ class Cerveau:
         self.maison = phrases.Maison(HA_URL, HA_TOKEN, log)
         self.savoir = mieux.Mieux(self.ha, self.tz, self.lire_table, self.maison.demander, lire_json, log)  # 0.36.0
         self.savoir._meteo = self.opts.get("meteo") or ""
+        self.appris = appris.Appris(self, lire_json, ecrire_json)  # 0.50.0 : ses façons de parler, apprises la nuit
         self.savoir._retours = lambda: lire_json("retours.json", {})
         self.savoir.script_passages = (self.opts.get("script_passages") or "script.skynet_passages").split(".", 1)[-1]
         self._avant = None  # ce dont on parlait, pour « et hier ? »
@@ -8923,6 +8978,117 @@ class Cerveau:
         ecrire_json("avis.json", l[-400:])
         self.marquer_fil(qid, avis={"v": quoi, "r": raison if quoi == "bas" else ""} if quoi else None)
         self.publier_avis()
+        self.refaire(e, raison if quoi == "bas" else "", n)
+
+    def refaire(self, e, raison, n):
+        """0.50.0 : « Faux » ou « À côté » sous une réponse de moins d'une heure : elle est refaite, une seule fois, par le modèle au-dessus. Jamais un ordre à la maison."""
+        if not e or raison not in ("Faux", "À côté") or not self.opts.get("refaire_actif", True) or e.get("repris"):
+            return
+        if e.get("appris") and self.appris.oublier(e["appris"]):  # une tournure mal apprise ne sert plus
+            log(f"tournure {e['appris']} : retirée (« {raison} »)")
+            self.publier_appris()
+        m = e.get("maison") or {}
+        if m.get("genre") not in (None, "", "question", "dit", "ligne", "musique") or e.get("mission") or e.get("fait") or e.get("courses") or re.match(r"q[xt]", str(e.get("id"))):
+            return
+        if m and not e.get("cout_eur") and savoir.ORDRE.match(savoir.plat(e.get("question"))):
+            return
+        try:
+            if (n - dt.datetime.fromisoformat(e["le"])).total_seconds() > 3600:
+                return
+        except (KeyError, TypeError, ValueError):
+            return
+        self.marquer_fil(e["id"], repris=True)
+        log(f"question {e['id']} : refaite (« {raison} »)")
+        avant = (e.get("essentiel") or "") + "".join(" / " + str(x.get("quoi")) for x in (e.get("lignes") or [])[:4])
+        q = str(e["id"])[:22]
+        self.question(("q" + q[1:] if q[:1] == "v" else q) + "b", e.get("question") or "", n, refaire=f"« {raison} » : « {_court(avant, 300)} »")
+
+    # -- 0.50.0 : apprendre ses façons de parler
+    def publier_appris(self):
+        d = self.appris.d
+        p = self.appris.part()
+        R = [{k: g[k] for k in ("dit", "veut", "genre", "ex", "le", "sert", "attend") if k in g} for g in d["regles"]][-40:]
+        try:
+            self.ha.publier(APPRIS, str(p) if p is not None else "0", {"friendly_name": "Skynet · sans Claude", "icon": "mdi:school-outline", "unit_of_measurement": "%", "version": VERSION,
+                                                                      "jours": dict(sorted(d["jours"].items())[-14:]), "tournures": R, "nuit": d.get("nuit") or {}, "a_lire": sum(1 for x in d["passees"] if not x.get("vu"))})
+        except Exception as ex:
+            log("appris : publication impossible :", ex)
+
+    def maison_ferait(self, texte):
+        """Ce que la maison répondrait ou ferait de cette phrase, sans rien lancer ni rien changer : {"genre": "question" | "ordre", "dit"} ou None."""
+        n = maintenant(self.tz)
+        net = mieux.autrement(mieux.dictee(texte))
+        if courses_direct(net) or not self.compris_table():
+            return None
+        dire = lambda r: {"genre": "question", "dit": " / ".join([str(r.get("essentiel") or "")] + [y for y in str(r.get("sous") or "").split("\n") if y] + [f"{x.get('quand') or ''} {x.get('quoi')}".strip() for x in (r.get("lignes") or [])[:5]])[:400]}
+        x = self.deja_prepare("ESSAI " + net, n)
+        if x:
+            return dire(x)
+        x = self.sur_ses_rappels("qt", net, n)
+        if x:
+            return dire(x) if (x.get("rappels") or {}).get("type") in ("ouvrir", "quand") and not str(x.get("essentiel")).endswith("?") else None
+        x = self.savoir.direct(net) if self.savoir.vise(net) else None
+        if x:
+            return dire(x)
+        pe = savoir.petite(net, n)
+        if pe:
+            return {"genre": "question", "dit": f"{pe[0]} / {pe[1]}"}
+        mz = self.phrase_maison(net)
+        if mz and (mz.get("commande") or mz["genre"] not in phrases.QUESTIONS):
+            return None if mz["refus"] else {"genre": "ordre", "dit": net}
+        x = self.savoir.tout_seul(net) if seul.parle(savoir.plat(net)) else None
+        if x:
+            return dire(x)
+        q = savoir.comprendre(net, self.savoir.table(), None)
+        x = self.savoir.repondre(q) if q and not q["reste"] and not q.get("ordre") else None
+        return dire(x) if x else None
+
+    def apprendre(self, n):
+        """La nuit, après le rangement : Claude propose, le code essaie sans effet, Claude relit."""
+        t = self.savoir.table() or {}
+        noms = {"pieces": [x[0] for x in t.get("pieces") or []], "volets": [x[1] for x in t.get("volets") or []], "sujets": sorted(savoir.SUJETS)}
+        ex = list(savoir.EXEMPLES) + [p for g in (t.get("gestes") or {}).values() for p in (g[2] if len(g) > 2 else [])]
+        auj = n.date().isoformat()
+        if not self.appris.d.get("semis"):  # la première fois : ce qui est encore dans le fil
+            for x in lire_json("fil.json", []):
+                if x.get("le"):
+                    self.appris.noter(x.get("id"), x.get("question"), x, dt.datetime.fromisoformat(x["le"]))
+            self.appris.d["semis"] = 1
+
+        def demander(quoi, consigne, donnees, sch):
+            return appeler_claude(self.opts, self.dep, auj, quoi, self.opts.get("modele_apprendre") or "claude-sonnet-5-6", self.opts.get("effort_apprendre") or "high", consigne,
+                                  json.dumps(donnees, ensure_ascii=False), sch, 24000)[0]
+
+        def essayer(p):
+            try:
+                return self.maison_ferait(p)
+            except Exception as ex2:
+                log("apprendre : phrase pas essayée :", ex2)
+                return None
+        r = self.appris.apprendre(n, demander, _obj, (self.opts.get("prenom") or "l'utilisateur").strip(), list(dict.fromkeys(ex)), noms, essayer)
+        log(f"apprendre : {r.get('lues')} phrase(s) lue(s), {r.get('apprises')} tournure(s) apprise(s)")
+        self.publier_appris()
+        return r
+
+    def ses_tournures(self, texte):
+        """« Quelles phrases tu as apprises ? », et « oublie cette tournure : … »."""
+        t = re.sub(r"^ESSAI[\s:,–-]*", "", texte)
+        d = self.appris.d
+        m = re.match(r"^oublie la tournure « (.+) »$", t)
+        if m:
+            g = next((g for g in d["regles"] if g["dit"] == m[1]), None)
+            if g and not texte.startswith("ESSAI"):
+                self.appris.oublier(g["id"])
+                self.publier_appris()
+            return self.forme_maison({"essentiel": "C'est oublié" if g else "Je ne l'ai plus", "sous": m[1], "maison": {"genre": "dit"}})
+        if not appris.demande_liste(t):
+            return None
+        R, p = d["regles"][::-1], self.appris.part()
+        e = f"{len(R)} façon{'s' if len(R) > 1 else ''} de parler apprise{'s' if len(R) > 1 else ''}" if R else "Je n'ai encore rien appris"
+        x = {"essentiel": e, "sous": f"{p} % de tes demandes traitées sans Claude sur 7 jours" if p is not None else "", "maison": {"genre": "dit"}}
+        if R:
+            x["maison"] = {"genre": "preciser", "vu": True, "choix": [{"nom": g["dit"], "ligne": f"« {g['dit']} » = « {g['veut']} »", "phrase": f"oublie la tournure « {g['dit']} »", "mot": "Oublier"} for g in R[:8]]}
+        return self.forme_maison(x)
 
     def publier_avis(self):
         l = lire_json("avis.json", [])
@@ -9149,268 +9315,293 @@ class Cerveau:
                     return d["maison"]
         return None
 
-    def question(self, qid, texte, n, oui=False, notif=False):
+    def question(self, qid, texte, n, oui=False, notif=False, dit="", regle=None, refaire=""):
+        """dit, regle (0.50.0) : la phrase est la traduction, apprise, de ce qu'il a dit. refaire : il a jugé la réponse d'avant fausse ou à côté ; Claude la reprend, sans passer par la maison."""
         auj = n.date().isoformat()
         modele = self.opts.get("modele_questions", "claude-sonnet-5-6")
-        effort = self.opts.get("effort_questions", "low")
+        effort = self.opts.get("effort_questions", "medium")
+        if refaire:
+            modele, effort = REPRISE
         self.etat["question"] = {"id": qid, "texte": texte, "le": n.isoformat(timespec="seconds")}
         self.publier()
-        rep = {"id": qid, "question": texte, "le": None, "sait": True, "sources": [], "bouton": "",
+        rep = {"id": qid, "question": dit or texte, "le": None, "sait": True, "sources": [], "bouton": "",
                "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""},
                "ecrit_par": f"{modele} · effort {effort}", "cout_eur": 0}
+        if refaire:
+            rep["repris"] = True
         base = []
         texte = oral.coeur(texte)  # 0.43.0 : « rappelle-moi ce que j'ai demain » ; l'échange garde ses mots à lui
         debut = time.time()
         self.en_cours(qid, dit="Je regarde", src="")
         try:
-            me = None
-            try:  # 0.49.0 : sa mémoire, avant tout le reste (« retiens que le Drive… » n'est pas une question sur le Drive)
-                me = self.sa_memoire(qid, texte, n)
-            except Exception as ex:
-                log("mémoire : pas lue :", ex)
-                traceback.print_exc()
-            if me:
-                rep.update(me)
-                rep["ecrit_par"] = "réponse toute faite · gratuit" if not rep.get("cout_eur") else "claude-haiku-5-5"
-                self.compter("question_simple")
-                log(f"question {qid} : sa mémoire")
-                raise _Simple()
-            tout_pret = self.deja_prepare(texte, n) if self.opts.get("questions_simples", True) else None
-            if tout_pret:
-                rep.update(tout_pret)
-                rep["ecrit_par"] = "réponse toute faite · gratuit"
-                self.compter("question_simple")
-                log(f"question {qid} : réponse toute faite")
-                raise _Simple()
-            rp = self.sur_ses_rappels(qid, mieux.autrement(mieux.dictee(texte)), n) if self.opts.get("questions_simples", True) else None
-            if not rp and _TUILE.match(savoir.plat(re.sub(r"^ESSAI[\s:,–-]*", "", texte))):  # 0.44.0 : c'est l'écran qui sait quelle carte est devant
-                rp = {"essentiel": "Quelle tuile je retire ?", "sous": "", "sait": True, "bouton": "", "action": dict(rep["action"]), "rappels": {"type": "tuile"},
-                      "texte": "Quelle tuile je retire ? Ouvre Skynet pour me la montrer.", "texte_court": "Quelle tuile je retire ? Ouvre Skynet pour me la montrer.", "sources": []}
-            if rp:
-                rep.update(rp)
-                rep["ecrit_par"] = "réponse toute faite · gratuit"
-                self.compter("question_simple")
-                log(f"question {qid} : ses rappels ({rp['rappels']['type']})")
-                raise _Simple()
             dicte = notif or qid.startswith("v")
-            if notif:
-                rep["notif"] = True
-            # 0.36.0 : « ESSAI ferme les volets » (contrôles) : tout est lu comme une vraie demande, mais aucun ordre ne part
-            self.essai = texte.startswith("ESSAI")
-            net = re.sub(r"^ESSAI[\s:,–-]*", "", texte) if self.essai else texte
-            net = mieux.autrement(mieux.dictee(net)) if "\n" not in net else net  # 0.40.0 : ponctuation dictée, autres façons de dire
-            rg = None
-            if self.opts.get("maison_actif", True) and "\n" not in net:
-                try:  # 0.46.0 : réveil, enceintes, playlists, onglets, pause de la télé, ordres répétés, « détaille »
-                    rg = self.regler(qid, net, n, oui, dicte)
+            net, mq = texte, None
+            if refaire:
+                self.essai = False
+                mq = self.compris_maison(net, n)
+            else:
+                me = None
+                try:  # 0.49.0 : sa mémoire, avant tout le reste (« retiens que le Drive… » n'est pas une question sur le Drive)
+                    me = self.ses_tournures(texte) or self.sa_memoire(qid, texte, n)
                 except Exception as ex:
-                    log("réglage : pas lu :", ex)
+                    log("mémoire : pas lue :", ex)
                     traceback.print_exc()
-            if isinstance(rg, str):
-                texte = net = rg
-            elif rg:
-                if self.essai and self.ordre:
-                    self.ordre = None
-                    rg.update(essentiel="Essai : " + rg["essentiel"][:1].lower() + rg["essentiel"][1:], maison={"genre": "dit"})
-                rep.update(self.forme_maison(rg))
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("maison")
-                raise _Simple()
-            tr = self.trajet(qid, net, n, dicte) if not oui else None  # 0.38.0 : « la route est comment pour rentrer ? », « combien de temps pour aller à … ? »
-            if tr:
-                rep.update(self.forme_maison(tr))
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("trajet")
-                log(f"question {qid} : trajet")
-                raise _Simple()
-            sq, neuve = None, not oui
-            if neuve and self.opts.get("maison_actif", True):
-                sq = self.suite_de_question(qid, net)
-                if sq and sq[0]:
-                    texte = net = sq[0]
-                    oui = sq[1]
-            rf = None
-            if self.opts.get("maison_actif", True) and sq != ("", False) and not courses_direct(net):
-                try:
-                    rf = self.retenir(qid, net, oui, dicte) or self.le_temps_de(qid, net, oui, dicte)  # « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »
-                except Exception as ex:
-                    log("à retenir : pas lu :", ex)
-                    traceback.print_exc()
-            if rf:
-                rep.update(rf)
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("maison")
-                raise _Simple()
-            if neuve and self.opts.get("maison_actif", True):
-                rf = self.annule_ou_stop(net, dicte, qid) if not sq else None
-                if sq == ("", False):
-                    rf = {"essentiel": "D'accord, rien n'est lancé", "sous": "", "maison": {"genre": "dit"}}
-                elif not rf and self.MERCI.match(savoir.plat(net)):
-                    rf = {"essentiel": "Avec plaisir", "sous": "", "maison": {"genre": "dit"}}
-                elif not rf and not sq and self.OUI.match(savoir.plat(net)) and not str((self.etat.get("reponse") or {}).get("texte") or "").rstrip().endswith("?"):
-                    rf = {"essentiel": "D'accord", "sous": "", "maison": {"genre": "dit"}}  # « ok », sans question en attente
+                if me:
+                    rep.update(me)
+                    rep["ecrit_par"] = "réponse toute faite · gratuit" if not rep.get("cout_eur") else "claude-haiku-5-5"
+                    self.compter("question_simple")
+                    log(f"question {qid} : sa mémoire")
+                    raise _Simple()
+                tout_pret = self.deja_prepare(texte, n) if self.opts.get("questions_simples", True) else None
+                if tout_pret:
+                    rep.update(tout_pret)
+                    rep["ecrit_par"] = "réponse toute faite · gratuit"
+                    self.compter("question_simple")
+                    log(f"question {qid} : réponse toute faite")
+                    raise _Simple()
+                rp = self.sur_ses_rappels(qid, mieux.autrement(mieux.dictee(texte)), n) if self.opts.get("questions_simples", True) else None
+                if not rp and _TUILE.match(savoir.plat(re.sub(r"^ESSAI[\s:,–-]*", "", texte))):  # 0.44.0 : c'est l'écran qui sait quelle carte est devant
+                    rp = {"essentiel": "Quelle tuile je retire ?", "sous": "", "sait": True, "bouton": "", "action": dict(rep["action"]), "rappels": {"type": "tuile"},
+                          "texte": "Quelle tuile je retire ? Ouvre Skynet pour me la montrer.", "texte_court": "Quelle tuile je retire ? Ouvre Skynet pour me la montrer.", "sources": []}
+                if rp:
+                    rep.update(rp)
+                    rep["ecrit_par"] = "réponse toute faite · gratuit"
+                    self.compter("question_simple")
+                    log(f"question {qid} : ses rappels ({rp['rappels']['type']})")
+                    raise _Simple()
+                dicte = notif or qid.startswith("v")
+                if notif:
+                    rep["notif"] = True
+                # 0.36.0 : « ESSAI ferme les volets » (contrôles) : tout est lu comme une vraie demande, mais aucun ordre ne part
+                self.essai = texte.startswith("ESSAI")
+                net = re.sub(r"^ESSAI[\s:,–-]*", "", texte) if self.essai else texte
+                net = mieux.autrement(mieux.dictee(net)) if "\n" not in net else net  # 0.40.0 : ponctuation dictée, autres façons de dire
+                rg = None
+                if self.opts.get("maison_actif", True) and "\n" not in net:
+                    try:  # 0.46.0 : réveil, enceintes, playlists, onglets, pause de la télé, ordres répétés, « détaille »
+                        rg = self.regler(qid, net, n, oui, dicte)
+                    except Exception as ex:
+                        log("réglage : pas lu :", ex)
+                        traceback.print_exc()
+                if isinstance(rg, str):
+                    texte = net = rg
+                elif rg:
+                    if self.essai and self.ordre:
+                        self.ordre = None
+                        rg.update(essentiel="Essai : " + rg["essentiel"][:1].lower() + rg["essentiel"][1:], maison={"genre": "dit"})
+                    rep.update(self.forme_maison(rg))
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("maison")
+                    raise _Simple()
+                tr = self.trajet(qid, net, n, dicte) if not oui else None  # 0.38.0 : « la route est comment pour rentrer ? », « combien de temps pour aller à … ? »
+                if tr:
+                    rep.update(self.forme_maison(tr))
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("trajet")
+                    log(f"question {qid} : trajet")
+                    raise _Simple()
+                sq, neuve = None, not oui
+                if neuve and self.opts.get("maison_actif", True):
+                    sq = self.suite_de_question(qid, net)
+                    if sq and sq[0]:
+                        texte = net = sq[0]
+                        oui = sq[1]
+                rf = None
+                if self.opts.get("maison_actif", True) and sq != ("", False) and not courses_direct(net):
+                    try:
+                        rf = self.retenir(qid, net, oui, dicte) or self.le_temps_de(qid, net, oui, dicte)  # « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »
+                    except Exception as ex:
+                        log("à retenir : pas lu :", ex)
+                        traceback.print_exc()
                 if rf:
-                    rep.update(self.forme_maison(rf))
+                    rep.update(rf)
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("maison")
+                    raise _Simple()
+                if neuve and self.opts.get("maison_actif", True):
+                    rf = self.annule_ou_stop(net, dicte, qid) if not sq else None
+                    if sq == ("", False):
+                        rf = {"essentiel": "D'accord, rien n'est lancé", "sous": "", "maison": {"genre": "dit"}}
+                    elif not rf and self.MERCI.match(savoir.plat(net)):
+                        rf = {"essentiel": "Avec plaisir", "sous": "", "maison": {"genre": "dit"}}
+                    elif not rf and not sq and self.OUI.match(savoir.plat(net)) and not str((self.etat.get("reponse") or {}).get("texte") or "").rstrip().endswith("?"):
+                        rf = {"essentiel": "D'accord", "sous": "", "maison": {"genre": "dit"}}  # « ok », sans question en attente
+                    if rf:
+                        rep.update(self.forme_maison(rf))
+                        rep["ecrit_par"] = "la maison · gratuit"
+                        self.compter("question_simple")
+                        raise _Simple()
+                try:
+                    rf = self.regle_du_fil(net, oui)  # 0.36.0 : « ce type de mail, toujours dans mon fil »
+                except Exception as ex:
+                    log("règle du fil : illisible :", ex)
+                    rf = None
+                if rf:
+                    rep.update(rf)
                     rep["ecrit_par"] = "la maison · gratuit"
                     self.compter("question_simple")
                     raise _Simple()
-            try:
-                rf = self.regle_du_fil(net, oui)  # 0.36.0 : « ce type de mail, toujours dans mon fil »
-            except Exception as ex:
-                log("règle du fil : illisible :", ex)
-                rf = None
-            if rf:
-                rep.update(rf)
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("question_simple")
-                raise _Simple()
-            di = None
-            if not oui and self.opts.get("savoir_actif", True) and self.savoir.vise(net) and self.compris_table():
-                try:  # 0.40.0 : « tout va bien ? », « qu'est-ce qui est allumé ? », « je peux lancer une machine ? »
-                    di = self.savoir.direct(net)
-                except Exception as ex:
-                    log("question directe : pas lue :", ex)
-                    traceback.print_exc()
-            if di:
-                rep.update(di)
-                if (di.get("maison") or {}).get("l"):
-                    rep["maison"]["b"] = phrases.boutons(di["maison"]["l"], self.est_absent())
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("savoir")
-                raise _Simple()
-            no = None
-            if self.opts.get("maison_actif", True):
-                try:  # 0.40.0 : annonces, invité, lumière dehors, station du robot, « préviens-moi quand … »
-                    no = self.nouveaux(qid, net, n, oui, dicte)
-                except Exception as ex:
-                    log("ordre nouveau : pas lu :", ex)
-                    traceback.print_exc()
-            if no:
-                if self.essai and self.ordre:
-                    self.ordre = None
-                    no.update(essentiel="Essai : " + no["essentiel"][:1].lower() + no["essentiel"][1:], maison={"genre": "dit"})
-                rep.update(self.forme_maison(no))
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("maison")
-                raise _Simple()
-            if not oui:  # « ajoute du lait », sans dire « à la liste »
-                ar = ordres.article(net)
-                if ar and courses_direct(ar) and not self.musique_dite(net):
-                    texte = net = ar
-            if not oui and self.opts.get("maison_actif", True):  # « chauffage 21 », « télé off », « fermer volet cuisine »
-                tg = phrases.telegramme(net) if not courses_direct(net) else ""
-                if tg and tg.lower() != phrases.nettoyer(net).lower() and self.phrase_maison(tg):
-                    net = tg
-                elif not courses_direct(net) and not phrases.A_SKYNET.search(net.lower()):
-                    net = phrases.simplifier(net)  # « oui, tu peux me fermer les volets ? » → « ferme les volets »
-            if not oui and self.opts.get("maison_actif", True):  # « éteins la télé dans 30 minutes », « ferme les volets à 22 h »
-                try:
-                    rf = self.differer(qid, net, dicte)
-                except Exception as ex:
-                    log("ordre pour plus tard : pas lu :", ex)
-                    traceback.print_exc()
-                    rf = None
-                if rf:
-                    rep.update(self.forme_maison(rf))
-                    rep["ecrit_par"] = "la maison · gratuit"
-                    self.compter("maison")
-                    raise _Simple()
-            # 0.36.0 : ce que la maison sait, d'abord ; puis ses phrases ; puis les mots mal entendus. Claude ne vient qu'après.
-            pe = savoir.petite(net, n) if not oui and self.opts.get("savoir_actif", True) else None
-            if pe:  # l'heure, la date, une fête, « tu m'entends ? »
-                rep.update(self.forme_maison({"essentiel": pe[0], "sous": pe[1], "maison": {"genre": "dit"}}))
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("savoir")
-                raise _Simple()
-            mp = self.savoir.minuteur_plus(net) if not oui and self.opts.get("savoir_actif", True) and self.savoir.PLUS.search(savoir.plat(net)) and self.compris_table() else None
-            if mp:
-                rep.update(mp)
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("savoir")
-                raise _Simple()
-            ts = None
-            if not oui and self.opts.get("savoir_actif", True) and seul.parle(savoir.plat(net)) and self.compris_table():
-                try:  # « les volets se ferment à quelle heure ? », « pourquoi le chauffage est coupé ? » : ce que la maison fait toute seule
-                    ts = self.savoir.tout_seul(net)
-                except Exception as ex:
-                    log("ce que la maison fait seule : illisible :", ex)
-                    traceback.print_exc()
-            if ts:
-                if (ts.get("maison") or {}).get("l"):
-                    ts["maison"]["b"] = phrases.boutons(ts["maison"]["l"], self.est_absent())
-                rep.update(ts)
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("savoir")
-                raise _Simple()
-            be = self.savoir.besoin(net) if not oui and self.opts.get("savoir_actif", True) and self.savoir.parle_besoin(net) and self.compris_table() else None
-            if be:  # « j'ai froid », « bonne nuit », « on part » : les commandes utiles maintenant, à lui de choisir
-                rep.update(be)
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("savoir")
-                raise _Simple()
-            mq = self.compris_maison(net, n) if not oui else None
-            su = self.repond_maison(mq, n) if mq and not savoir.maison_dabord(mq) else None
-            mz = fait = None
-            if not su:
-                suite = self.savoir.ordre_suite(net, self.suite_en_cours()) if not oui and self.opts.get("savoir_actif", True) else ""
-                mu = self.musique_dite(net) if not suite and self.opts.get("maison_actif", True) and not courses_direct(net) else None
-                if mu and (mu[1] or mu[0][:1] == "?"):  # « mets du Nutella » : à écouter ou à acheter ? ; « … dans la salle de bain » : sur quelle enceinte ?
-                    rep.update(self.forme_maison(phrases.musique_ou(mu)))
-                    rep["ecrit_par"] = "la maison · gratuit"
-                    self.compter("maison")
-                    raise _Simple()
-                mz = self.phrase_maison(suite or (mu[0] if mu else "") or net)
-                plus = (bool(re.search(r"\bet\b|\bpuis\b|,", net)) or len(phrases.couper(net)) > 1) and self.opts.get("maison_actif", True) and not courses_direct(net)
-                if plus and not suite:  # deux vrais ordres (« … et ferme les volets ») d'abord : une phrase de la maison avalerait le deuxième sans le dire
-                    fait = self.faire_plusieurs(qid, net, oui, dicte, completer=False)
-                    if not fait and mz and mz.get("commande") and not mz["refus"]:  # « aspire la cuisine et la salle de bain » : deux robots, la maison n'en comprend qu'un
-                        p = phrases.prevu((self.demander_maison(qid + "~i", mz, avant=True) or {}).get("dit"))
-                        fait = self.faire_plusieurs(qid, net, oui, dicte) if p and p.get("i") else None
-                    if fait:
-                        mz = {"genre": "plusieurs", "refus": ""}
-                if not fait:
-                    fait = self.faire_maison(qid, mz, oui, dicte) if mz else None
-                if not fait and not mz and self.opts.get("maison_actif", True):
-                    fait = (self.faire_plusieurs(qid, net, oui, dicte) if plus else None) or self.tout_eteindre(qid, net, oui, dicte)
-                    mz = {"genre": "plusieurs", "refus": ""} if fait else None
-                if not fait and not mz and not oui and self.opts.get("maison_actif", True) and not courses_direct(net):
-                    try:  # « passe l'aspirateur dans l'entrée », « ferme la cuisine » : bien entendu, dit autrement
-                        mz = self.maison.reformulee(net, (self.savoir.table() or {}).get("volets") or [])
+                di = None
+                if not oui and self.opts.get("savoir_actif", True) and self.savoir.vise(net) and self.compris_table():
+                    try:  # 0.40.0 : « tout va bien ? », « qu'est-ce qui est allumé ? », « je peux lancer une machine ? »
+                        di = self.savoir.direct(net)
                     except Exception as ex:
-                        log("autre façon de dire : pas lue :", ex)
-                        mz = None
-                    if mz and mz.get("question"):
-                        rep.update(self.forme_maison(mz["question"]))
+                        log("question directe : pas lue :", ex)
+                        traceback.print_exc()
+                if di:
+                    rep.update(di)
+                    if (di.get("maison") or {}).get("l"):
+                        rep["maison"]["b"] = phrases.boutons(di["maison"]["l"], self.est_absent())
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("savoir")
+                    raise _Simple()
+                no = None
+                if self.opts.get("maison_actif", True):
+                    try:  # 0.40.0 : annonces, invité, lumière dehors, station du robot, « préviens-moi quand … »
+                        no = self.nouveaux(qid, net, n, oui, dicte)
+                    except Exception as ex:
+                        log("ordre nouveau : pas lu :", ex)
+                        traceback.print_exc()
+                if no:
+                    if self.essai and self.ordre:
+                        self.ordre = None
+                        no.update(essentiel="Essai : " + no["essentiel"][:1].lower() + no["essentiel"][1:], maison={"genre": "dit"})
+                    rep.update(self.forme_maison(no))
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("maison")
+                    raise _Simple()
+                if not oui:  # « ajoute du lait », sans dire « à la liste »
+                    ar = ordres.article(net)
+                    if ar and courses_direct(ar) and not self.musique_dite(net):
+                        texte = net = ar
+                if not oui and self.opts.get("maison_actif", True):  # « chauffage 21 », « télé off », « fermer volet cuisine »
+                    tg = phrases.telegramme(net) if not courses_direct(net) else ""
+                    if tg and tg.lower() != phrases.nettoyer(net).lower() and self.phrase_maison(tg):
+                        net = tg
+                    elif not courses_direct(net) and not phrases.A_SKYNET.search(net.lower()):
+                        net = phrases.simplifier(net)  # « oui, tu peux me fermer les volets ? » → « ferme les volets »
+                if not oui and self.opts.get("maison_actif", True):  # « éteins la télé dans 30 minutes », « ferme les volets à 22 h »
+                    try:
+                        rf = self.differer(qid, net, dicte)
+                    except Exception as ex:
+                        log("ordre pour plus tard : pas lu :", ex)
+                        traceback.print_exc()
+                        rf = None
+                    if rf:
+                        rep.update(self.forme_maison(rf))
                         rep["ecrit_par"] = "la maison · gratuit"
                         self.compter("maison")
                         raise _Simple()
-                    fait = self.faire_maison(qid, mz, False, dicte) if mz else None
-                if not fait and not mz and not oui and self.opts.get("maison_actif", True) and not courses_direct(net):
-                    mz = self.mal_entendu(net)
-                    fait = self.faire_maison(qid, mz, False, dicte) if mz else None
-                if not fait and mq:
-                    su = self.repond_maison(mq, n)
-            if mq and mq["sujets"]:
-                self._avant_neuf = mq
-            if fait and self.essai and self.ordre:
-                self.ordre = None
-                fait.update(essentiel="Essai : " + fait["essentiel"], maison={"genre": "dit"})
-            if fait:
-                rep.update(fait)
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("maison")
-                log(f"question {qid} : phrase de la maison ({mz['genre'] or 'question'}{', refusée' if mz['refus'] else ''}{', rapprochée' if mz.get('compris') else ''})")
-                raise _Simple()
-            if su:
-                if dicte and (su.get("maison") or {}).get("choix"):
-                    su["maison"]["choix"] = su["maison"]["choix"][:3]  # trois boutons au plus dans une notification
-                if (su.get("maison") or {}).get("l"):
-                    su["maison"]["b"] = phrases.boutons(su["maison"]["l"], self.est_absent())
-                rep.update(su)
-                rep["ecrit_par"] = "la maison · gratuit"
-                self.compter("savoir")
-                log(f"question {qid} : la maison sait ({', '.join(mq['sujets'])})")
-                raise _Simple()
+                # 0.36.0 : ce que la maison sait, d'abord ; puis ses phrases ; puis les mots mal entendus. Claude ne vient qu'après.
+                pe = savoir.petite(net, n) if not oui and self.opts.get("savoir_actif", True) else None
+                if pe:  # l'heure, la date, une fête, « tu m'entends ? »
+                    rep.update(self.forme_maison({"essentiel": pe[0], "sous": pe[1], "maison": {"genre": "dit"}}))
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("savoir")
+                    raise _Simple()
+                mp = self.savoir.minuteur_plus(net) if not oui and self.opts.get("savoir_actif", True) and self.savoir.PLUS.search(savoir.plat(net)) and self.compris_table() else None
+                if mp:
+                    rep.update(mp)
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("savoir")
+                    raise _Simple()
+                ts = None
+                if not oui and self.opts.get("savoir_actif", True) and seul.parle(savoir.plat(net)) and self.compris_table():
+                    try:  # « les volets se ferment à quelle heure ? », « pourquoi le chauffage est coupé ? » : ce que la maison fait toute seule
+                        ts = self.savoir.tout_seul(net)
+                    except Exception as ex:
+                        log("ce que la maison fait seule : illisible :", ex)
+                        traceback.print_exc()
+                if ts:
+                    if (ts.get("maison") or {}).get("l"):
+                        ts["maison"]["b"] = phrases.boutons(ts["maison"]["l"], self.est_absent())
+                    rep.update(ts)
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("savoir")
+                    raise _Simple()
+                be = self.savoir.besoin(net) if not oui and self.opts.get("savoir_actif", True) and self.savoir.parle_besoin(net) and self.compris_table() else None
+                if be:  # « j'ai froid », « bonne nuit », « on part » : les commandes utiles maintenant, à lui de choisir
+                    rep.update(be)
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("savoir")
+                    raise _Simple()
+                mq = self.compris_maison(net, n) if not oui else None
+                su = self.repond_maison(mq, n) if mq and not savoir.maison_dabord(mq) else None
+                mz = fait = None
+                if not su:
+                    suite = self.savoir.ordre_suite(net, self.suite_en_cours()) if not oui and self.opts.get("savoir_actif", True) else ""
+                    mu = self.musique_dite(net) if not suite and self.opts.get("maison_actif", True) and not courses_direct(net) else None
+                    if mu and (mu[1] or mu[0][:1] == "?"):  # « mets du Nutella » : à écouter ou à acheter ? ; « … dans la salle de bain » : sur quelle enceinte ?
+                        rep.update(self.forme_maison(phrases.musique_ou(mu)))
+                        rep["ecrit_par"] = "la maison · gratuit"
+                        self.compter("maison")
+                        raise _Simple()
+                    mz = self.phrase_maison(suite or (mu[0] if mu else "") or net)
+                    plus = (bool(re.search(r"\bet\b|\bpuis\b|,", net)) or len(phrases.couper(net)) > 1) and self.opts.get("maison_actif", True) and not courses_direct(net)
+                    if plus and not suite:  # deux vrais ordres (« … et ferme les volets ») d'abord : une phrase de la maison avalerait le deuxième sans le dire
+                        fait = self.faire_plusieurs(qid, net, oui, dicte, completer=False)
+                        if not fait and mz and mz.get("commande") and not mz["refus"]:  # « aspire la cuisine et la salle de bain » : deux robots, la maison n'en comprend qu'un
+                            p = phrases.prevu((self.demander_maison(qid + "~i", mz, avant=True) or {}).get("dit"))
+                            fait = self.faire_plusieurs(qid, net, oui, dicte) if p and p.get("i") else None
+                        if fait:
+                            mz = {"genre": "plusieurs", "refus": ""}
+                    if not fait:
+                        fait = self.faire_maison(qid, mz, oui, dicte) if mz else None
+                    if not fait and not mz and self.opts.get("maison_actif", True):
+                        fait = (self.faire_plusieurs(qid, net, oui, dicte) if plus else None) or self.tout_eteindre(qid, net, oui, dicte)
+                        mz = {"genre": "plusieurs", "refus": ""} if fait else None
+                    if not fait and not mz and not oui and self.opts.get("maison_actif", True) and not courses_direct(net):
+                        try:  # « passe l'aspirateur dans l'entrée », « ferme la cuisine » : bien entendu, dit autrement
+                            mz = self.maison.reformulee(net, (self.savoir.table() or {}).get("volets") or [])
+                        except Exception as ex:
+                            log("autre façon de dire : pas lue :", ex)
+                            mz = None
+                        if mz and mz.get("question"):
+                            rep.update(self.forme_maison(mz["question"]))
+                            rep["ecrit_par"] = "la maison · gratuit"
+                            self.compter("maison")
+                            raise _Simple()
+                        fait = self.faire_maison(qid, mz, False, dicte) if mz else None
+                    if not fait and not mz and not oui and self.opts.get("maison_actif", True) and not courses_direct(net):
+                        mz = self.mal_entendu(net)
+                        fait = self.faire_maison(qid, mz, False, dicte) if mz else None
+                    if not fait and mq:
+                        su = self.repond_maison(mq, n)
+                if mq and mq["sujets"]:
+                    self._avant_neuf = mq
+                if fait and self.essai and self.ordre:
+                    self.ordre = None
+                    fait.update(essentiel="Essai : " + fait["essentiel"], maison={"genre": "dit"})
+                if fait:
+                    rep.update(fait)
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("maison")
+                    log(f"question {qid} : phrase de la maison ({mz['genre'] or 'question'}{', refusée' if mz['refus'] else ''}{', rapprochée' if mz.get('compris') else ''})")
+                    raise _Simple()
+                if su:
+                    if dicte and (su.get("maison") or {}).get("choix"):
+                        su["maison"]["choix"] = su["maison"]["choix"][:3]  # trois boutons au plus dans une notification
+                    if (su.get("maison") or {}).get("l"):
+                        su["maison"]["b"] = phrases.boutons(su["maison"]["l"], self.est_absent())
+                    rep.update(su)
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("savoir")
+                    log(f"question {qid} : la maison sait ({', '.join(mq['sujets'])})")
+                    raise _Simple()
+                ap = self.appris.traduire(net) if not oui and not regle and self.opts.get("appris_actif", True) else None
+                if ap:  # 0.50.0 : sa façon de parler, apprise : la même demande avec les mots de la maison
+                    g, autre = ap
+                    log(f"question {qid} : tournure apprise {g['id']}")
+                    if not g.get("attend"):
+                        return self.question(qid, ("ESSAI " if self.essai else "") + autre, n, notif=notif, dit=texte, regle=g)
+                    rep.update(self.forme_maison({"essentiel": f"Tu veux dire « {autre} » ?", "sous": "La prochaine fois, je le ferai directement", "appris": g["id"],
+                                                  "maison": {"genre": "preciser", "defaut": 0, "choix": [{"nom": autre[:1].upper() + autre[1:], "phrase": autre, "mot": "Oui"}]}}))
+                    rep["ecrit_par"] = "la maison · gratuit"
+                    self.compter("maison")
+                    raise _Simple()
+            if regle:  # traduite, et pourtant pas comprise : Claude reçoit ses mots à lui
+                texte = net = dit
+                mq = None
             faits = rassembler(self.ha, self.opts, self.tz)
             faits["dossiers"] = self.etat.get("dossiers", [])
             aff = self.affaires.pour_les_questions()  # 0.27.0 : les affaires tenues à jour remplacent les dossiers des briefs (en pause)
@@ -9424,7 +9615,7 @@ class Cerveau:
             if prec and prec[0].get("le") and (n - dt.datetime.fromisoformat(prec[0]["le"])).total_seconds() < 600:
                 faits["echange_precedent"] = {"question": prec[0]["question"], "reponse": prec[0]["texte"]}
             faits["listes_courses"] = lire_listes_courses(self.ha)
-            direct = courses_direct(texte) if self.opts.get("courses_direct", True) else None
+            direct = courses_direct(texte) if self.opts.get("courses_direct", True) and not refaire else None
             if direct and direct.get("retirer") and direct["liste"] in faits["listes_courses"]:
                 la = faits["listes_courses"][direct["liste"]]
                 trouves = [(m, trouver_article(m, la)) for m in direct["mots"]]
@@ -9497,14 +9688,14 @@ class Cerveau:
                 self.compter("courses_direct")
                 log(f"question {qid} : ajout direct aux courses ({len(mots)} article(s))")
                 raise _Simple()
-            simple = (reponse_simple(dit_autrement(texte), faits, n) or self.affaires.repondre(texte, n)) if self.opts.get("questions_simples", True) else None
+            simple = (reponse_simple(dit_autrement(texte), faits, n) or self.affaires.repondre(texte, n)) if self.opts.get("questions_simples", True) and not refaire else None
             if simple:
                 rep.update(simple)
                 rep["ecrit_par"] = "réponse toute faite · gratuit"
                 self.compter("question_simple")
                 log(f"question {qid} : réponse toute faite")
                 raise _Simple()
-            pr = self.savoir.proches(texte, mq) if mq else None  # 0.36.0 : un ordre à la maison que personne n'a compris : les commandes proches, sans Claude
+            pr = self.savoir.proches(texte, mq) if mq and not refaire else None  # 0.36.0 : un ordre à la maison que personne n'a compris : les commandes proches, sans Claude
             if pr:
                 rep.update(pr)
                 rep["ecrit_par"] = "la maison · gratuit"
@@ -9530,7 +9721,7 @@ class Cerveau:
             if legers.get("maison_en_clair"):
                 for k in ("entites", "maison", "personnes", "home_assistant"):
                     legers.pop(k, None)
-            large = bool(_Q_SAVOIR.match(nu(texte)))
+            large = bool(_Q_SAVOIR.match(nu(texte))) and not refaire
             if large:  # la maison commence, Claude complète dessous
                 base = a_savoir(faits, n, [x.get("titre") for x in self.pret.d["recos"].values() if x.get("statut") == "montre" and not x.get("plus_tard")
                                             and (n - dt.datetime.fromisoformat(x["le"])).days < 7][:2])
@@ -9565,6 +9756,7 @@ class Cerveau:
             log(f"question {qid} : {len(json.dumps(faits, ensure_ascii=False))} caractères lus, {len(donnees)} envoyés ("
                 + ", ".join(f"{k} {t}" for t, k in sorted(((len(json.dumps(v, ensure_ascii=False)), k) for k, v in legers.items()), reverse=True)[:6]) + ")")
             consigne = (CONSIGNE_QUESTION.replace("{prenom}", prenom) + "\n\nQuestion : " + texte
+                        + (f"\n\nTu lui avais déjà répondu, et il a jugé ta réponse mauvaise ({refaire}). Cherche ce qu'il voulait vraiment, revérifie chaque fait dans les données, réponds autrement ; si tu ne peux pas savoir, dis-le." if refaire else "")
                         + "\n\nDonnées (mails déjà traités : date | de | objet | résumé) :\n" + donnees)
             r, usd = appeler_claude(self.opts, self.dep, auj, "questions", modele, effort, consignes_question(self.consignes()),
                                     [{"type": "text", "text": consigne}] + blocs if blocs else consigne, SCHEMA_REPONSE, 8000, jetons_en_plus=jetons,
@@ -9631,7 +9823,7 @@ class Cerveau:
                 t = f"{en_lettres(k)} chose{'s' if k > 1 else ''} à savoir"
                 rep.update({"essentiel": t, "lignes": base, "suite": "Claude ne répond pas : je n'ai que ce que la maison sait.", "cout_eur": 0,
                             "texte": t + "." + "".join(f"\n· {x['quoi']}" for x in base), "texte_court": t + ".", "ecrit_par": "la maison seule"})
-                return self._fin_question(rep, qid, texte, n, debut)
+                return self._fin_question(rep, qid, texte, n, debut, dit, regle, refaire)
             log("question gardée, Claude ne répond pas :", e)
             rep.update({"texte": {"credit": "Le crédit Claude est vide. Je garde ta demande et je la fais dès qu'il est rechargé.",
                                   "cle": "Claude refuse ma clé. Je garde ta demande et je la fais dès qu'elle est changée."}.get(
@@ -9644,9 +9836,24 @@ class Cerveau:
             rep.update({"texte": "Je n'ai pas pu répondre (erreur de mon côté). Réessaie dans un moment.",
                         "sait": False})
             self.noter_rate("question", texte, f"Erreur : {e}", qid)
-        self._fin_question(rep, qid, texte, n, debut)
+        self._fin_question(rep, qid, texte, n, debut, dit, regle, refaire)
 
-    def _fin_question(self, rep, qid, texte, n, debut):
+    def _fin_question(self, rep, qid, texte, n, debut, dit="", regle=None, refaire=""):
+        try:  # 0.50.0 : la part de la maison, ce qui reste à apprendre, et le « oui » à un ordre appris
+            av = self.etat.get("reponse") or {}
+            ch = ((av.get("maison") or {}).get("choix") or [{}])[0].get("phrase")
+            if av.get("appris") and ch and savoir.plat(ch) == savoir.plat(texte) and self.appris.confirmer(av["appris"]):
+                log(f"tournure {av['appris']} : confirmée")
+            if regle and not rep.get("cout_eur"):
+                rep["appris"] = regle["id"]
+                if not texte.startswith("ESSAI"):
+                    self.appris.servie(regle["id"], n)
+            if not refaire:
+                self.appris.noter(qid, dit or texte, rep, n)
+            self.publier_appris()
+        except Exception as ex:
+            log("appris : pas noté :", ex)
+        texte = dit or texte
         neuf, self._avant_neuf = getattr(self, "_avant_neuf", None), None
         vieux, self._vieux = getattr(self, "_vieux", None) or {}, None
         self._avant = (time.time(), neuf) if neuf else None  # ce dont on parle, pour la demande suivante
@@ -9674,7 +9881,7 @@ class Cerveau:
     @staticmethod
     def entree_fil(rep, n):
         e = {k: rep[k] for k in ("id", "question", "le", "sait", "essentiel", "sous", "lignes", "a_copier", "alertes", "suite", "jours", "geste", "semaine", "sources",
-                                 "bouton", "action", "mission", "maison", "module", "rappels", "lien", "fait", "attend", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+                                 "bouton", "action", "mission", "maison", "module", "rappels", "lien", "fait", "attend", "appris", "repris", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
         if "sous_ecran" in rep:  # 0.36.0 : ce qui n'est là que pour la notification ne va pas à l'écran
             e.pop("maison", None)
             e.pop("sous", None)
@@ -9804,6 +10011,20 @@ class Cerveau:
                 continue
             if (n - quand).total_seconds() > 1800:
                 log("demande trop ancienne, ignorée :", qid)
+                continue
+            if texte.startswith("ESSAI APPRENDS") and re.match(r"q[xt]", qid):  # 0.50.0 : la nuit, tout de suite ; « + phrase => réponse ¦ … » ajoute des phrases d'avant
+                try:
+                    for x in [y for y in texte[14:].strip().lstrip("+").split("¦") if "=>" in y]:
+                        a, _, b = x.partition("=>")
+                        if not any(savoir.plat(z["q"]) == savoir.plat(a) for z in self.appris.d["passees"]):
+                            self.appris.d["passees"].append({"q": a.strip(), "rep": b.strip(), "le": n.isoformat(timespec="minutes")})
+                    self.appris.sauver()
+                    if texte.endswith("GO"):
+                        self.apprendre(n)
+                    self.publier_appris()
+                except Exception as ex:
+                    log("apprendre : impossible :", ex)
+                    traceback.print_exc()
                 continue
             if texte.startswith("ESSAI BANC") and re.match(r"q[xt]", qid):  # 0.49.1 : comparer des réglages sur de vraies questions, sans rien lancer
                 if not getattr(self, "banc", None):
@@ -10327,6 +10548,7 @@ class Cerveau:
         self.publier_fil()
         self.publier_veille()
         self.publier_avis()
+        self.publier_appris()
         self.publier_memoire(None)
         dernier_retour, ha_absent = time.time(), False
         depart = time.time()
@@ -10513,6 +10735,12 @@ class Cerveau:
                 self.fait["rangement"] = auj
                 ecrire_json("fait.json", self.fait)
                 self.rangement()
+                if self.opts.get("appris_actif", True):
+                    try:
+                        self.apprendre(n)  # 0.50.0
+                    except Exception as e:
+                        log("apprendre : impossible cette nuit :", e)
+                        traceback.print_exc()
             # courses : commandes arrivées et réponses (chaque minute), propositions du jour réglé
             if self.courses.actif() and time.time() - dernier_courses >= 60:
                 dernier_courses = time.time()
