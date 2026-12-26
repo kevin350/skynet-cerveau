@@ -1,3 +1,8 @@
+# 0.46.0
+- Le réveil se règle en le disant : son, enceinte, jours, avec l'heure si elle est dite.
+- Ajouter ou enlever une enceinte, « mes playlists », « ouvre les robots », pause et reprise de la télé, « détaille ».
+- Un ordre qui se répète (« éteins la télé tous les jours à 22 h ») : toujours une confirmation, qui dit ce que la maison fait déjà seule ; au départ, le temps d'annuler reste. Rien à faire ce jour-là : silence. « Quels ordres sont programmés ? » les montre, avec « Arrêter ». (`regler.py`, `repetes.json`)
+
 # 0.45.0
 - La maison dans le brief du matin (`matin.py`, `sensor.skynet_cerveau_matin`) : températures, voiture, robots du jour, programme du chauffage, passages de la nuit, consommation d'hier, ce qui manque ou ne répond pas. Tous les matins, gratuit ; ce qui est à regarder passe devant.
 

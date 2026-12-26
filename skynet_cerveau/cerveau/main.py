@@ -35,6 +35,7 @@ import matin
 import savoir
 import mieux
 import oral
+import regler
 import ordres
 import veille
 import plus_tard
@@ -44,7 +45,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.45.0"
+VERSION = "0.46.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -8455,6 +8456,241 @@ class Cerveau:
             return ordre("annonce::dire", "Je l'annonce partout", "Annoncé partout", f"« {a[0]} »", texte=a[0])
         return None
 
+    # -- 0.46.0 (a-faire n° 4) : ce qui manquait (regler.py)
+    def regler(self, qid, texte, n, oui=False, dicte=False):
+        """La réponse à montrer (l'ordre est dans self.ordre), une phrase à la place de la sienne (« détaille »), ou None."""
+        self.ordre = None
+        dit = lambda e, *i, **k: dict({"essentiel": e, "sous": "\n".join(x for x in i if x), "maison": {"genre": "dit"}}, **k)
+        choix = lambda e, s, *C: {"essentiel": e, "sous": s, "maison": {"genre": "preciser", "choix": [{"nom": a, "phrase": b, "mot": m} for a, b, m in C]}}
+        if not oui and regler.DETAILLE.match(regler.nu(texte)):
+            return self.detaille(n, dit)
+        if not oui:
+            o = regler.onglet(texte)
+            if o:
+                return dit("J'ouvre " + o, "Touche pour l'ouvrir" if dicte else "")
+        rr = self.repeter(qid, texte, n, oui, dicte, dit)
+        if rr:
+            return rr
+        if not self.compris_table():
+            return None
+        S, T = self.savoir, self.savoir.table() or {}
+        loin = self.est_absent()
+
+        def ordre(ligne, t, f, sous="", attente=None, suite=(), b=None):
+            if loin and not oui:
+                return {"essentiel": "Tu n'es pas chez toi", "sous": f"{t} : je le fais quand même ?", "maison": {"genre": "absent", "phrase": texte, "oui": "Oui, vas-y"}}
+            a = 0 if oui else attente if attente is not None else 10 if dicte else 5
+            b = phrases.boutons(ligne, loin) if b is None else b
+            self.ordre = {"phrase": _court(texte, 60), "l": ligne, "attente": a, "f": f, "s": sous, "b": b, "notif": bool(dicte), **({"suite": [{"phrase": "", "l": x} for x in suite]} if suite else {})}
+            return {"essentiel": t, "sous": sous, "maison": {"genre": "depart", "l": ligne, "a": a, "f": f, "b": b}}
+        # le réveil
+        O = [str(x) for x in S.a("reveil_son", "options") or []]
+        r = regler.reveil(texte, O)
+        if r:
+            son, enc = S.s("reveil_son") or "", (S.s("reveil_enceinte") or "").lower()
+            if r["quoi"] == "sons":
+                L = [x for x in O if x != son]
+                return dit("Je n'ai pas ce son-là" if r.get("inconnu") else f"Le réveil : {son}, {'au salon' if enc == 'salon' else 'au bureau'}", "Autres sons : " + ", ".join(L), "Dis « mets le réveil avec la pluie »" if not r.get("inconnu") else "")
+            if r["quoi"] == "son":
+                x = O[r["i"]]
+                return dit(f"C'est déjà ce son : {x}") if x == son else ordre(f"reveil:son:{r['i']}", f"Le réveil passe à : {x}", f"Réveil : {x}", f"Avant : {son}", b=[])
+            if r["quoi"] == "enceinte":
+                ou = "au salon" if r["e"] == "salon" else "au bureau"
+                return dit(f"Le réveil sonne déjà {ou}") if r["e"] == enc else ordre(f"reveil:enceinte:{r['e']}", f"Le réveil sonnera {ou}", f"Le réveil sonnera {ou}", b=[])
+            av = [k for k, e in enumerate(T.get("reveil_jours") or []) if S.s(e) == "on"]
+            ap = sorted(r["j"]) if r["quoi"] == "jours" else sorted(set(av) | set(r["j"]) if r["on"] else set(av) - set(r["j"]))
+            h = r.get("h") or ""
+            hh = f"{h[:2]}:{h[2:]}" if h else (S.s("reveil_heure") or "")[:5]
+            if ap == av and not (h and hh != (S.s("reveil_heure") or "")[:5]) and (S.s("reveil") == "on" or not ap):
+                return dit(f"C'est déjà ça : {regler.dire_jours(ap)}" if ap else "Aucun jour n'est coché", f"Réveil à {hh}" if ap else "")
+            if not ap:
+                return dict(ordre("reveil:jours:0000000", "Plus aucun jour de réveil", "Plus aucun jour de réveil", b=[]))
+            t = f"Réveil à {hh}, {regler.dire_jours(ap)}"
+            return ordre("reveil:jours:" + "".join("1" if k in ap else "0" for k in range(7)), t, t, f"Avant : {(S.s('reveil_heure') or '')[:5]}, {regler.dire_jours(av) if av else 'aucun jour'}", suite=[f"reveil::{h}"] if h else (), b=[])
+        # les enceintes
+        x = regler.enceinte(texte)
+        if x:
+            L = T.get("lecteurs") or []
+            cle = x[1].replace("_", " ")
+            moi = next((l for l in L if l[0] == cle), None)
+            etat = lambda e: str((self.ha.etat(e) or {}).get("state") or "")
+            src = next((l for l in L if etat(l[2]) in ("playing", "paused") and ((self.ha.etat(l[2]) or {}).get("attributes") or {}).get("app_id") == "music_assistant"), None)
+            if not moi:
+                return None
+            if not src:
+                return dit("Pas de musique en ce moment", f"Dis « joue … {moi[1]} »")
+            G = ((self.ha.etat(src[2]) or {}).get("attributes") or {}).get("group_members") or []
+            dedans = {src[0]} | {l[0] for l in L if l[2] in G}
+            if x[0] == "ajouter":
+                if cle in dedans:
+                    return dit(f"La musique joue déjà {moi[1]}")
+                if etat(moi[2]) in ("unavailable", "unknown", ""):
+                    return dit(f"{phrases._maj(moi[1])}, l'enceinte ne répond pas", "Elle est peut-être éteinte")
+                if cle == "salon" and S.s("tele") == "on":
+                    return dit("La télé est allumée", "Elle garde l'enceinte du salon")
+                return ordre(f"musique:ajouter:{x[1]}", f"La musique joue aussi {moi[1]}", f"La musique joue aussi {moi[1]}", attente=0, b=[])
+            if cle not in dedans:
+                return dit(f"La musique ne joue pas {moi[1]}")
+            if len(dedans) < 2:
+                return choix("C'est la seule enceinte qui joue", "", ("Couper la musique", "coupe la musique", "Couper"))
+            return ordre(f"musique:enlever:{x[1]}", f"Plus de musique {moi[1]}", f"Plus de musique {moi[1]}", attente=0, b=[])
+        if not oui and regler.PLAYLISTS.match(regler.nu(texte)) and T.get("musique_ma"):
+            L = [(p.get("uri"), p.get("name")) for p in (self.ha.lire("music_assistant", "get_library", {"config_entry_id": T["musique_ma"], "favorite": True, "limit": 100, "media_type": "playlist"}) or {}).get("items") or []]
+            L = [p for p in L if p[1] and re.fullmatch(r"library://playlist/\d+", str(p[0]))]
+            R = (str((self.ha.etat("input_text.musique_playlists_recentes_uris") or {}).get("state") or "")).split("|")
+            L.sort(key=lambda p: (R.index(p[0]) if p[0] in R else 99, savoir.plat(p[1])))
+            if L:
+                return {"essentiel": f"{len(L)} playlists", "sous": ", ".join(p[1] for p in L[:8]) + ("…" if len(L) > 8 else "") if dicte else "Les dernières écoutées d'abord", "maison": {"genre": "choix", "choix": [{"nom": p[1][:40], "uri": p[0]} for p in L[:6]]}}
+        t = regler.tele(texte)
+        if t:
+            if S.s("tele") != "on":
+                return dit("La télé est éteinte")
+            return ordre(t[0], t[1], t[2], attente=0, b=[{"nom": "Reprendre", "l": "tele::lecture"}] if t[0].endswith("pause") else [{"nom": "Pause", "l": "tele::pause"}])
+        return None
+
+    def detaille(self, n, dit):
+        """« détaille » : la même question, en plus complet. Les températures sans Claude ; le reste part à Claude avec sa question d'avant."""
+        e = (self.etat.get("echanges") or [])[-1:]
+        try:
+            frais = bool(e) and 0 <= (n - dt.datetime.fromisoformat(e[0]["le"])).total_seconds() < 600
+        except (KeyError, ValueError, TypeError):
+            frais = False
+        if not frais:
+            return dit("Je détaille quoi ?", "Pose-moi d'abord ta question")
+        q0 = re.sub(r"^ESSAI[\s:,–-]*", "", str(e[0].get("question") or ""))
+        s = savoir.plat(q0)
+        if re.search(r"\b(?:temperatures?|degres|chaud|froid|fait combien)\b", s) and not re.search(r"\b(?:hier|nuit|demain|semaine|mois|dehors)\b", s):
+            return "températures de toutes les pièces"
+        return f"Détaille ta réponse d'avant : je t'avais demandé « {q0[:200]} » et tu avais répondu « {str(e[0].get('texte') or '')[:300]} ». Donne les chiffres et les dates que tu as, une ligne chacun."
+
+    def repetes(self):
+        if getattr(self, "_repetes", None) is None:
+            self._repetes = [d for d in lire_json("repetes.json", []) if isinstance(d, dict) and d.get("phrase") and d.get("h") and d.get("j")]
+        return self._repetes
+
+    def garder_repetes(self, L):
+        self._repetes = L
+        ecrire_json("repetes.json", L)
+
+    @staticmethod
+    def dire_repete(d):
+        return phrases._maj(f"{regler.dire_repete(d['j'])} à {d['h']}, {d['dit']}")
+
+    SUJET = {"volet": "volets", "robot": "robots", "chauffage": "chauffage", "recharge": "voiture", "sapin": "sapin"}
+
+    def deja_seule(self, ligne, n):
+        """Ce que la maison fait déjà toute seule au même appareil : à dire avant d'accepter un ordre répété."""
+        k = self.SUJET.get(str(ligne or "").split(":")[0])
+        if not k or not self.compris_table():
+            return ""
+        L = []
+        for x in seul.prevus(self.savoir.lire(n), n, n + dt.timedelta(days=1), (k,)):
+            mod, cible, o = str(ligne).split(":")[:3]
+            if mod in ("volet", "sapin") and bool(re.search(r"ferme|éteint", x["dit"])) != (o in ("fermer", "off")) or mod == "robot" and cible in ("rdc", "1er") and ("étage" in x["dit"]) != (cible == "1er"):
+                continue  # l'inverse, ou l'autre robot : pas le même geste
+            if x["dit"] not in [y[0] for y in L]:
+                L.append((x["dit"], f"{'vers ' if x['vers'] else 'à '}{x['q']:%H:%M}"))
+        return " ; ".join(f"{a} {b}" if ", " not in a else a.replace(",", f" {b},", 1) for a, b in L[:2])
+
+    def repeter(self, qid, texte, n, oui, dicte, dit):
+        """0.46.0 : « éteins la télé tous les jours à 22 h ». Toujours une confirmation, et il dit si la maison le fait déjà seule."""
+        t, L = savoir.plat(phrases.nettoyer(texte)), self.repetes()
+        annule = lambda d: {"nom": f"Arrêter {d['h']}", "ligne": self.dire_repete(d), "mot": "Arrêter", "phrase": f"arrête l'ordre répété de {d['h']} {d['id'][-4:]}"}
+        m = re.match(r"^(?:arrete|annule|supprime|enleve|retire) (?:l |les |tous les |mes )?ordres? repetes?(?: de (\d{1,2}) ?h? ?(\d{2})?(?: (\w{4}))?)?$", t)
+        if m:
+            K = [d for d in L if (not m[1] or d["h"] == f"{int(m[1]):02d}:{m[2] or '00'}") and (not m[3] or d["id"].endswith(m[3]))]
+            if not K:
+                return dit("Aucun ordre répété" if not L else "Je ne trouve pas cet ordre")
+            if len(K) > 1 and not re.search(r"\b(?:les|mes|tous)\b", t):
+                return {"essentiel": "Lequel ?", "sous": "", "maison": {"genre": "preciser", "choix": [annule(d) for d in K[:3 if dicte else 6]]}}
+            if not self.essai:
+                self.garder_repetes([d for d in L if d not in K])
+            return dit("Arrêté, il ne se répète plus" if len(K) == 1 else "Arrêtés, plus rien ne se répète", self.dire_repete(K[0]) if len(K) == 1 else "")
+        if L and self.PROGRAMMES.search(t) and len(t.split()) < 12 and not re.search(r"\b(?:rappels?|reveil|minuteurs?|briefs?|missions?|mails?|recettes?|drive|amazon|tele)\b", t) or re.match(r"^(?:quels? sont |montre |liste )?(?:les |mes )?ordres? repetes?$", t):
+            if not L:
+                return dit("Aucun ordre répété", "Dis par exemple « éteins la télé tous les jours à 22 h »")
+            D = sorted(self.differes(), key=lambda d: d["a"])
+            h = lambda d: dt.datetime.fromtimestamp(d["a"], self.tz).strftime("%H:%M")
+            C = [annule(d) for d in L] + [{"nom": f"Annuler {h(d)}", "ligne": self.dire_differe(d, n), "mot": "Annuler", "phrase": f"annule l'ordre de {h(d)}"} for d in D if not d.get("rep")]
+            return {"essentiel": f"{len(C)} ordre{'s' if len(C) > 1 else ''} programmé{'s' if len(C) > 1 else ''}", "sous": ". ".join(c["ligne"] for c in C[:4]) if dicte else "", "maison": {"genre": "preciser", "vu": True, "choix": C[:3 if dicte else 6]}}
+        r = regler.repete(texte)
+        if not r or courses_direct(texte):
+            return None
+        j0 = n.replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(seconds=60)
+        ph = r["phrase"]
+        x = plus_tard.lire(phrases.nettoyer(ph), j0)
+        nue = (x or {}).get("phrase") or phrases.nettoyer(ph)
+        mu = self.musique_dite(nue)
+        nue = mu[0] if mu and mu[0] and mu[0][0] != "?" else nue
+        mz = self.phrase_maison(nue)
+        if not mz or mz["refus"] or not (mz["commande"] or mz["genre"] in phrases.DITS):
+            return None  # pas un ordre à la maison : la demande suit son chemin
+        p, d = None, ""
+        if mz["commande"]:
+            p = phrases.prevu((self.demander_maison(qid + "~p", mz, avant=True) or {}).get("dit"))
+            if not p or p.get("r") and not p.get("l"):
+                return None if not p else dit(str(p["r"]), str(p.get("s") or ""))
+            if p.get("q"):
+                return dit(str(p["q"]), "Redis-le avec la pièce")
+            if str(p.get("l") or "").startswith("cameras:"):
+                return dit("Pas ça tous les jours", "Le silence des alertes se demande à chaque fois")
+            d = str(p.get("t") or "") or self.DIT_LIGNE.get(p.get("l"), "")
+        else:
+            d = phrases.annonce(mz)["t"]
+        d = (d[:1].lower() + d[1:]) if d else f"« {nue} »"
+        if not x or not x.get("quand"):
+            H = {"matin": ("7:00", "8:00", "9:00"), "soir": ("20:00", "21:00", "22:00"), "midi": ("12:00", "13:00", "14:00"), "nuit": ("22:00", "23:00", "0:30")}.get(r["part"], ("8:00", "18:00", "22:00"))
+            return {"essentiel": "À quelle heure ?", "sous": f"{phrases._maj(regler.dire_repete(r['j']))}, {d}", "maison": {"genre": "preciser", "choix": [{"nom": h, "mot": "Choisir", "phrase": f"{nue} {self._les_jours(r['j'])} à {h}"} for h in H]}}
+        q = x["quand"]
+        if r["part"] == "soir" and q.hour < 12:
+            q += dt.timedelta(hours=12)
+        if r["part"] == "matin" and q.hour >= 12:
+            return None
+        o = {"id": qid, "phrase": nue, "h": f"{q:%H:%M}", "j": r["j"], "dit": d, "le": n.isoformat(timespec="minutes"), "vu": n.date().isoformat() if f"{q:%H:%M}" <= f"{n:%H:%M}" else ""}
+        if any(y["h"] == o["h"] and y["phrase"] == o["phrase"] and y["j"] == o["j"] for y in L):
+            return {"essentiel": "C'est déjà prévu", "sous": self.dire_repete(o), "maison": {"genre": "preciser", "vu": True, "choix": [annule(next(y for y in L if y["h"] == o["h"] and y["phrase"] == o["phrase"] and y["j"] == o["j"]))]}}
+        if self.essai:
+            return dit("Essai : " + self.dire_repete(o))
+        if not oui:
+            a = self.deja_seule((p or {}).get("l"), n)
+            return {"essentiel": self.dire_repete(o) + " ?", "sous": "\n".join(z for z in (f"Attention, la maison agit déjà seule : {a}" if a else "", "Les deux se feront, l'un n'arrête pas l'autre" if a else "", "Sans toi : seulement éteindre ou fermer") if z), "maison": {"genre": "absent", "phrase": texte, "oui": "Oui, tous les jours" if len(o["j"]) == 7 else "Oui"}}
+        if len(L) >= 10:
+            return dit("Déjà 10 ordres répétés", "Arrêtes-en un d'abord")
+        self.garder_repetes(L + [o])
+        log(f"ordre répété gardé : {o['h']}, {len(o['j'])} jour(s)")
+        return {"essentiel": self.dire_repete(o), "sous": "C'est noté", "maison": {"genre": "preciser", "vu": True, "choix": [dict(annule(o), ligne="Si tu changes d'avis")]}}
+
+    @staticmethod
+    def _les_jours(J):
+        return "tous les jours" if len(J) == 7 else "du lundi au vendredi" if J == [0, 1, 2, 3, 4] else "tous les " + " et ".join(savoir.JOURS[k] + "s" for k in J)
+
+    def guetter_repetes(self):
+        """Une minute avant l'heure, l'ordre répété du jour rejoint les ordres programmés : même départ, mêmes 10 s pour annuler. Rien à faire (« déjà éteinte ») ou absent sans que ça ferme : il se tait."""
+        n = maintenant(self.tz)
+        for d in list(self.repetes()):
+            if n.weekday() not in d["j"] or d.get("vu") == n.date().isoformat():
+                continue
+            h, m = d["h"].split(":")
+            q = n.replace(hour=int(h), minute=int(m), second=0, microsecond=0)
+            if (q - n).total_seconds() > 2:
+                continue
+            d["vu"] = n.date().isoformat()
+            self.garder_repetes(self.repetes())
+            if (n - q).total_seconds() > 900:  # le cerveau était arrêté : pas en retard
+                log("ordre répété manqué aujourd'hui :", d["phrase"])
+                continue
+            try:
+                mz = self.maison.reconnaitre(d["phrase"])
+                p = phrases.prevu((self.demander_maison("v" + str(int(time.time() * 1000)) + "~p", mz, avant=True) or {}).get("dit")) if mz and mz["commande"] else None
+                if p and p.get("r") and not p.get("t") or self.est_absent() and not (p and self.DOUX.search(str(p.get("l") or "")) or mz and mz["genre"] == "stop_musique"):
+                    log("ordre répété, rien à faire :", d["phrase"])
+                    continue
+            except Exception as ex:
+                log("ordre répété : pas vérifié, laissé de côté :", ex)
+                continue
+            self._differes = self.differes() + [{"id": "rep" + d["id"][-10:], "phrase": d["phrase"], "a": q.timestamp(), "dit": d["dit"], "le": n.isoformat(timespec="minutes"), "rep": 1}]
+            ecrire_json("differes.json", self._differes)
+
     def veilles(self):
         if getattr(self, "_veilles", None) is None:
             d = lire_json("veilles.json", {})
@@ -8832,6 +9068,23 @@ class Cerveau:
             self.essai = texte.startswith("ESSAI")
             net = re.sub(r"^ESSAI[\s:,–-]*", "", texte) if self.essai else texte
             net = mieux.autrement(mieux.dictee(net)) if "\n" not in net else net  # 0.40.0 : ponctuation dictée, autres façons de dire
+            rg = None
+            if self.opts.get("maison_actif", True) and "\n" not in net:
+                try:  # 0.46.0 : réveil, enceintes, playlists, onglets, pause de la télé, ordres répétés, « détaille »
+                    rg = self.regler(qid, net, n, oui, dicte)
+                except Exception as ex:
+                    log("réglage : pas lu :", ex)
+                    traceback.print_exc()
+            if isinstance(rg, str):
+                texte = net = rg
+            elif rg:
+                if self.essai and self.ordre:
+                    self.ordre = None
+                    rg.update(essentiel="Essai : " + rg["essentiel"][:1].lower() + rg["essentiel"][1:], maison={"genre": "dit"})
+                rep.update(self.forme_maison(rg))
+                rep["ecrit_par"] = "la maison · gratuit"
+                self.compter("maison")
+                raise _Simple()
             tr = self.trajet(qid, net, n, dicte) if not oui else None  # 0.38.0 : « la route est comment pour rentrer ? », « combien de temps pour aller à … ? »
             if tr:
                 rep.update(self.forme_maison(tr))
@@ -9881,6 +10134,7 @@ class Cerveau:
         self.fin_en_cours()
         while True:
             try:
+                self.guetter_repetes()
                 self.guetter_differes()
             except Exception as e:
                 log("ordre programmé impossible :", e)
