@@ -29,6 +29,7 @@ import urllib.request
 import uuid
 from zoneinfo import ZoneInfo
 
+import banc
 import demandes_rappels
 import maison as phrases
 import matin
@@ -47,7 +48,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.49.0"
+VERSION = "0.49.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -9803,6 +9804,11 @@ class Cerveau:
                 continue
             if (n - quand).total_seconds() > 1800:
                 log("demande trop ancienne, ignorée :", qid)
+                continue
+            if texte.startswith("ESSAI BANC") and re.match(r"q[xt]", qid):  # 0.49.1 : comparer des réglages sur de vraies questions, sans rien lancer
+                if not getattr(self, "banc", None):
+                    self.banc = banc.Banc(self, appeler_claude, globals())
+                self.banc.recevoir(texte)
                 continue
             if est_rappel_ecrit(texte) and self.opts.get("rappels_voix_actif", True) and self.rappel_voix(qid, texte, n, ecrit=True):
                 continue

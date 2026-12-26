@@ -1,3 +1,6 @@
+# 0.49.1
+- Le banc (`banc.py`) : de vraies questions rejouées avec plusieurs réglages de modèle et d'effort, notées à l'aveugle. Contrôle seulement : rien n'est lancé ni montré, les questions ne sont jamais dans ce dépôt.
+
 # 0.49.0
 - La mémoire (`memoire.py`) : « retiens que… », « oublie que… », « qu'est-ce que tu sais de moi ? ». Chaque nuit, le rangement retient aussi ce qui a été dit de durable dans la journée (5 lignes au plus ; jamais santé, argent, code ni mot de passe).
 - Nouveau capteur `sensor.skynet_cerveau_memoire` : ce que la maison doit ajouter à la liste, ou en retirer. Le cerveau n'écrit toujours rien lui-même.
