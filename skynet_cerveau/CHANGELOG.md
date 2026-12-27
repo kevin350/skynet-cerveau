@@ -1,3 +1,6 @@
+# 0.52.1
+- Brief du matin : la même prévision météo que l'écran d'accueil.
+
 # 0.52.0
 - Brief du matin (`matin.py`) : la nuit (passages, recharge finie, coupures), l'état à date (ce qui tourne, températures, météo, consommation d'hier seulement si elle sort de l'ordinaire, ce qui manque), puis Skynet (mails arrivés dans la nuit, colis du jour, ce qui a été appris). Le programme des robots et du chauffage n'y est plus.
 - Imprimante : l'état « tray_empty » ne veut plus dire « sans papier », ni dans le brief, ni dans les réponses, ni dans les conseils.

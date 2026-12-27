@@ -9,6 +9,7 @@ import re
 import seul
 from savoir import maj, nb, pl
 
+METEO = "input_text.skynet_meteo_jours"
 DEBUT, FIN = 5, 13  # les heures du brief du matin
 J, H = dt.timedelta(days=1), dt.timedelta(hours=1)
 
@@ -118,10 +119,16 @@ CIEL = {"clear-night": "Ciel clair", "sunny": "Soleil", "partlycloudy": "Éclair
 
 def _meteo(S):
     F = {}
-    for x in S._prevision("daily"):
-        d = S.q(x.get("datetime"))
-        if d:
-            F.setdefault(d.astimezone(S.tz).date(), x)
+    try:  # 0.52.1 : la prévision de l'écran d'accueil, pour dire partout les mêmes chiffres
+        for x in json.loads(re.sub(r"^[^\[]*", "", str((S.E.get(METEO) or {}).get("state") or "")) or "[]"):
+            F[dt.date.fromisoformat(x["d"])] = {"condition": x.get("c"), "temperature": x.get("x"), "precipitation": x.get("p")}
+    except (KeyError, TypeError, ValueError):
+        F = {}
+    if S.n.date() not in F:
+        for x in S._prevision("daily"):
+            d = S.q(x.get("datetime"))
+            if d:
+                F.setdefault(d.astimezone(S.tz).date(), x)
 
     def dit(x):
         c = x.get("condition") or ""
