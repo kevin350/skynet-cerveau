@@ -329,6 +329,10 @@ def heures(t):
     if m:
         h, fin = _hm(m[1], m[2]), "00:00" if m[5] else _hm(m[3], m[4])
         return h, fin, t.replace(m[0], " # ")
+    m = re.search(r"\b(\d{1,2}) ?h(\d{2})? (?:a )?(\d{1,2}) ?h(\d{2})?\b", t)  # 0.54.2 : « 8h-16h », « 18h--00h »
+    if m:
+        h, fin = _hm(m[1], m[2]), _hm(m[3], m[4])
+        return h, fin, re.sub(r"\b(?:du |le |au )?(?:soir|midi)\b", " # ", t.replace(m[0], " # "))
     m = re.search(r"\b(?:a |vers |pour |des |a partir de )?" + _H + r"\b", t)
     if m:
         h = _hm(m[1], m[2])
@@ -370,10 +374,91 @@ _PAS_NOUS = re.compile(r"\b(?:colis|livraisons?|paquets?|commandes?|meubles?|mai
 _QUEST = re.compile(r"^(?:est ce qu|qui |quand |ou |quel|combien|on a quoi|y a quoi|il y a quoi|c est quoi|qu est ce|suis je|sommes nous|quoi )|\bquoi\b|\bou (?=#|$)|\bqui est ou\b|\best ce que?\b")
 
 
+# 0.54.2 : « ajoute lundi 28 jusqu'à 16h30 : Mamisa chez moi », « rajoute à l'agenda Papi mardi 8h-16h », « Mamie est chez moi lundi »
+_AJOUT = re.compile(r"^(?:(?:ok|bon|alors|et|dis|skynet|stp|s il te plait|du coup|non|oui|euh|hey|finalement|en fait|donc|tu peux|peux tu|est ce que tu peux|on va|on peut|je veux|je voudrais|il faut|faut|faudrait|essai) )*(?:(?:me |le |la |l )?(?:r?ajoute[rsz]?|note[rsz]?|mets|met|mettre|inscris|inscrire|prevois|prevoir|programme[rsz]?)\b(?: (?:moi|le|la|les|ca|cela|aussi)\b)*)")
+_AGENDA = re.compile(r"\b(?:(?:a|dans|sur|pour) )?(?:(?:l|mon|notre|le|ton|ce) )?(?:agenda|planning)\b(?: (?:de )?(?:skynet|la famille))?")
+_PROCHE = re.compile(r"^(?:(?:mes|nos|ma|mon|la|le|les|des) )?(?:pap[iy]\w*|papa|mam(?:ie|i|y|an)\w*|tat(?:a|ie)|tonton|oncle|tante|(?:beaux? |grands? )?(?:parents?|frere|pere)|(?:belle |grand )?(?:soeur|mere|famille)|belle famille|cousine?s?|copains?|copines?|amie?s?|voisine?s?|marraine|parrain|filleule?|neveux?|nieces?)\b")
+_PLUSIEURS = re.compile(r"^(?:mes|nos|les|des)\b|\bfamille\b|\bet\b|\bparents\b")
+_IDEE = re.compile(r"[\s,;.(-]*\b(?:(?:avec (?:une |comme )?|en |une )?id[ée]es? (?:de |pour le |du )?(repas|menu|plat)|(en note))\s*:?\s+(.{3,120})$", re.I)
+
+
 def comprendre(texte, n, ag, attend=None):
-    """La phrase → {"type": …} ou None si elle parle d'autre chose. « attend » : ce que Skynet vient de demander (jour ou nombre)."""
+    """La phrase → {"type": …} ou None si elle parle d'autre chose. « attend » : ce que Skynet vient de demander (jour, nombre, ou tout)."""
     brut = re.sub(r"\s+", " ", str(texte or "").replace("’", "'")).strip()
-    t = _TETE.sub("", plat(brut)).strip()
+    note = ""
+    m = _IDEE.search(brut)
+    if m and m.start() > 8 and "?" not in brut:  # « … idée repas wraps » : c'est la note, pas le nom des invités
+        note, brut = (_propre(m[3]) if m[2] else f"Idée {m[1].lower()} : {_propre(m[3])}"), re.sub(r"\s+en plus$", "", brut[:m.start()].rstrip(" ,;.(-"))
+    t0 = plat(brut)
+    a, tout = _AJOUT.match(t0), bool(attend and attend.get("quoi") == "tout")
+    if tout and re.match(r"^(?:non|laisse tomber|annule|rien|oublie)(?: (?:merci|ca|finalement))*$", t0):
+        return {"type": "rien"}
+    d = _comprendre(brut, _TETE.sub("", t0).strip(), n, ag, None if tout else attend)
+    if d and d["type"] == "manque" and d.get("quoi") == "nombre" and _PROCHE.match(plat(d["e"].get("q"))) and not _PLUSIEURS.search(plat(d["e"]["q"])):
+        d = {"type": "noter", "e": dict(d["e"], a=1)}  # « on reçoit Papi demain » : une personne
+    if (not d or d["type"] in ("ou", "quoi")) and "?" not in brut and len(t0.split()) <= 40:
+        dit = bool(a and _AGENDA.search(t0))
+        reste = _AGENDA.sub(" ", t0[a.end():] if a else t0).strip() if a or tout else ""
+        if a or tout:
+            b = _AJOUT.match(reste)
+            reste = reste[b.end():] if b else reste
+            reste = re.sub(r"\s+", " ", re.sub(r"^(?:(?:que|qu|aussi|ceci|cela|ca) )+", "", reste.strip() + " ")).strip()
+            x = _comprendre(brut, reste, n, ag) if reste and (dit or tout) else None
+            d = x if x and x["type"] in ("noter", "planning", "manque", "retirer") else _libre(brut, reste, n, ag, dit, tout, bool(a and re.search(r"\b(?:pre|programme)\w*$", a[0].strip()))) or d
+        else:
+            d = d or _chez_nous(brut, t0, n, ag)
+    if d and note and isinstance(d.get("e"), dict) and d["type"] in ("noter", "manque"):
+        d["e"].setdefault("n", note)
+    return d
+
+
+# « Non, agenda », « mets-le dans l'agenda » : la demande d'avant, à noter là
+REPRISE = re.compile(r"^(?:(?:non|ok|mais|et|alors|si|je veux|je voulais|je parle de|plutot|stp|skynet|pas (?:un |en |dans les |de )?rappels?|c est pour|c etait pour) )*(?:(?:mets|met|note|ajoute|rajoute|inscris)(?: (?:le|la|ca|les|moi|cela))* )?(?:(?:a|dans|sur|pour|de) )?(?:l |mon |notre |le )?agenda(?: (?:stp|pas (?:un |en |dans les |de )?rappels?|plutot|skynet))*$")
+
+
+def _libre(brut, t, n, ag, dit, tout, prevu=False):
+    """Ce qui suit « ajoute … ». « dit » : il a nommé l'agenda ; sinon il faut un jour, et un proche, « chez moi » ou deux heures : « ajoute du lait » n'est pas pour l'agenda."""
+    if _PAS_NOUS.search(t) or _QUEST.search(t):
+        return None
+    t = re.sub(r"\b(?:et )?(?:dis moi|dit moi|demande moi|pose moi)\b.*$|\b(?:stp|s il te plait|merci)\b", " ", t).strip()
+    D, facon, r = dates(t, n.date(), n.hour)
+    h, fi, s = heures(r)
+    a, e, s = nombres(s, ag.foyer)
+    chez = re.search(r"\b(?:chez (?:moi|nous)|a la maison)\b", s)
+    s = re.sub(r"\b(?:chez (?:moi|nous)|a la maison)\b|\b(?:est|sera|sont|seront|vient|viennent|viendra|viendront|passe|passent)\b", " # ", s)
+    L = [x for x in (re.sub(r"^(?:(?:" + _VIDE_L + r") )+|(?: (?:" + _VIDE_L + r"))+$", "", x.strip()).strip() for x in s.split("#")) if x and not re.fullmatch(_VIDE_L, x)]
+    qui = max(L, key=len) if L else ""
+    if not qui:
+        return {"type": "manque", "quoi": "tout"} if dit and not D else None
+    p = bool(_PROCHE.match(qui))
+    if re.match(r"^(?:je|tu|il|elle|on|nous|ils|elles)\b", qui) or len(qui.split()) > 9:
+        return None
+    seul = p or not re.match(r"^(?:le|la|les|l|mon|ma|mes|un|une|des|du|notre|nos)\b", qui)  # « Kilian est chez moi », pas « la voiture est chez nous »
+    if not dit and not (D and (chez and seul or p and (tout or h or fi or len(qui.split()) <= 4) or h and fi and not prevu or tout and h)):
+        return None
+    o = {"t": "r" if chez or p else "s", **({"h": h} if h else {}), **({"fi": fi} if fi else {}), **({"a": a} if a else {}), **({"e": e} if e else {}), "q": _garde_casse(brut, qui)}
+    o["q"] = o["q"][:1].upper() + o["q"][1:] if o["t"] == "s" else o["q"]
+    if o["t"] == "r" and a is None and e is None and not _PLUSIEURS.search(qui):
+        o["a"] = 1
+    if not D:
+        return {"type": "manque", "quoi": "jour", "e": o}
+    o["j"] = cle(D[0])
+    if o["t"] == "r" and not o.get("a") and not o.get("e"):
+        return {"type": "manque", "quoi": "nombre", "e": o}
+    return {"type": "noter", "e": o}
+
+
+def _chez_nous(brut, t, n, ag):
+    """« Mamie est chez moi lundi jusqu'à 16h30 » : dit, sans « ajoute »."""
+    m = re.match(r"^(?:.* )?(?:est|sera|sont|seront) (?:.* )?chez (?:moi|nous)\b", t)
+    if not m or re.match(r"^(?:.* )?(?:je|on|nous|qui|quoi|quand|ou|filles|enfants|" + (plat(ag.noms["A"]) or "x") + r")\b.*\b(?:est|sera|sont|seront)\b", t):
+        return None
+    if re.match(r"^(?:le|la|les|l|un|une|des|du|mon|ma|mes|notre|nos|ton|ta)\b", t) and not _PROCHE.match(t):  # « la voiture est chez nous »
+        return None
+    return _libre(brut, t, n, ag, False, False)
+
+
+def _comprendre(brut, t, n, ag, attend=None):
     auj, quest = n.date(), "?" in brut
     if not t or len(t.split()) > 40:
         return None
@@ -567,6 +652,7 @@ def _garde_casse(brut, mots):
     return _propre(mots)
 
 
+_VIDE_L = r"(?:et|avec|a|au|aux|pour|du|de|le|la|vers|en|plus|aussi|que|qu|il y a|y a|soir|midi|matin|apres|debut|fin)"
 _VIDE = r"(?:et|avec|dont|a|pour|au|du|des|de|vers|chez|nous|nos|invites?|gens|amis?|monde|personnes?|manger|diner|dejeuner|maison|soir|midi|soiree|apero|ici|environ|adultes?|enfants?|ils?|elles?|on)"
 
 
@@ -622,6 +708,8 @@ def repondre(d, ag, n, rappels=()):
     jour = lambda x: quel(x, auj)
     if ty == "rien":
         return _rep("D'accord, je ne note rien"), None, None
+    if ty == "manque" and d["quoi"] == "tout":
+        return _rep("Vas-y : qui ou quoi, quel jour et à quelle heure ?", "Je le note dans l'agenda"), None, {"quoi": "tout"}
     if ty == "manque":
         if d["quoi"] == "jour":
             return _rep("C'est quel jour ?"), None, {k: d[k] for k in ("quoi", "e", "pl") if k in d}
@@ -722,7 +810,10 @@ def repondre(d, ag, n, rappels=()):
 
 def _moment_dit(ag, e, auj):
     d = ag.detail(e)
-    return f"{moment(e, auj)}, {ag.dire(e)[:1].lower() + ag.dire(e)[1:]}" + (f" ({d})" if d else "")
+    q, fin = moment(e, auj), ("minuit" if e["fi"] == "00:00" else e["fi"]) if e.get("fi") and not e.get("do") else ""
+    if fin:  # « mardi de 08:00 à 16:00 », « demain jusqu'à 16:30 »
+        q = q.replace(f" à {e['h']}", f" de {e['h']} à {fin}") if re.fullmatch(r"\d\d:\d\d", e.get("h") or "") else f"{q} jusqu'à {fin}"
+    return f"{q}, {ag.dire(e)[:1].lower() + ag.dire(e)[1:]}" + (f" ({d})" if d else "")
 
 
 def _rdv(r):

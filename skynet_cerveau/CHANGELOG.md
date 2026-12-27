@@ -1,3 +1,8 @@
+# 0.54.2
+- Agenda : « ajoute lundi 28 jusqu'à 16h30 : Mamie chez moi », « rajoute Papi mardi 8h-16h », « ajoute à l'agenda … », « Mamie est chez moi lundi » sont notés tout de suite, avec « Annuler ». « Rajoute à l'agenda » seul : une question, puis la phrase suivante est notée. « … idée repas … » devient la note de la réception.
+- « Non, agenda », « mets-le dans l'agenda » : la demande d'avant est notée là.
+- Claude ne dit plus qu'il ne sait pas écrire dans l'agenda : il propose « Noter », et c'est la maison qui écrit.
+
 # 0.54.1
 - Vent : une prévision qui ne donne pas de vent par jour (Météo-France) ne répond plus « 0 km/h » ; c'est le plus fort de ses heures. « Du vent ce week-end ? » et « cette semaine ? » répondent sur ces jours-là, plus sur aujourd'hui.
 

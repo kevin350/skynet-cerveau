@@ -52,7 +52,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.54.1"
+VERSION = "0.54.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -639,6 +639,7 @@ SCHEMA_REPONSE = _obj({
     "sources": {"type": "array", "items": S_SOURCE},
     "bouton": {"type": "string"},
     "action": S_ACTION_REPONSE,
+    "agenda": {"type": "string"},  # 0.54.2 : ce qu'il veut noter dans l'agenda, dit comme la maison le comprend
     "module": {"type": "string", "enum": ["", "volets", "volets_bas", "volets_etage", "chauffage", "robots", "tele", "recharge", "cameras", "sapin"]},  # 0.36.0 : les boutons à montrer sous la réponse
     "manque": {"type": "string"},
 })
@@ -779,6 +780,8 @@ CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds
 - « maison_en_clair » (s'il existe) : tout ce que la maison sait en ce moment, une ligne par sujet, avec les durées d'aujourd'hui et des jours d'avant. « regles_maison » (s'il existe) : comment ses automatismes se comportent, écrit par la maison elle-même. Appuie-toi dessus pour expliquer (« pourquoi le chauffage est coupé ? ») et conseiller, en le disant simplement : ni ces noms, ni ceux des automatismes. Si la cause n'y est pas, dis-le.
 - « module » : les boutons d'un appareil de la maison, montrés sous ta réponse. Choisis-en un seulement si un de ces gestes répond à son besoin : « chauffage » (19, 21, 22, arrêt) quand il a froid ou chaud, « volets », « volets_bas » ou « volets_etage » (ouvrir, fermer), « tele », « robots », « recharge » (la voiture), « cameras » (silence des alertes), « sapin ». Il appuie lui-même : ne dis jamais que c'est fait. Vide sinon.
 - S'il demande d'agir sur la maison (volets, chauffage, musique, robots, télé, recharge…), c'est que la maison n'a pas reconnu sa phrase : dis que rien n'est lancé, donne le « module » s'il existe, et une tournure courte qu'elle connaît (« ferme le volet du bureau », « mets le chauffage à 21 », « nettoie la cuisine », « allume la télé », « ferme les volets à 22 h », « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »), sans action. Ne dis jamais que c'est fait.
+- Agenda du foyer (« agenda_du_foyer ») : la maison sait y écrire, d'un appui de sa part. Ne dis JAMAIS que tu ne sais pas écrire dans l'agenda ni qu'il doit le faire lui-même, et ne propose pas un rappel à la place, sauf s'il parle d'un rappel. S'il veut y noter quelque chose, donne dans « agenda » une seule phrase, avec le jour en toutes lettres et les heures qu'il a dites, sous une de ces formes : « on reçoit Mamie lundi 28 décembre jusqu'à 16h30, 1 adulte », « on reçoit les cousins samedi 2 janvier de 18h à minuit, 4 adultes et 2 enfants », « on est invités chez Paul samedi 9 janvier à 19h », « ajoute à l'agenda : Decathlon mercredi 30 décembre de 14h à 17h », « on est absents du 13 au 20 janvier », « jeudi 7 janvier je suis en télétravail ». N'invente ni heure ni nombre. « essentiel » dit alors ce qui sera noté, action « aucune », « bouton », « lignes », « texte » et « manque » vides. S'il manque le jour, demande-le, « agenda » vide. S'il veut noter plusieurs choses, donne la première et dis-lui de donner les autres une par une. « agenda » est vide dans tous les autres cas.
+- Il a un ancien écran d'accueil : s'il veut y aller (« accueil maison », « accueil standard »), dis-lui d'écrire « ouvre l'accueil maison », sans rien ajouter d'autre.
 - S'il demande un rappel qui ressemble à un rappel existant, signale-le dans le texte, puis propose quand même rappel_creer s'il l'a demandé.
 - S'il demande de décaler, reporter ou avancer un rappel qui existe (« décale mon rappel pharmacie à demain 8 h ») : rappel_reporter, cible = l'uid de ce rappel ouvert, quand = la nouvelle heure locale (AAAA-MM-JJTHH:MM), titre = le titre du rappel, bouton = « Décaler à demain 8 h ». Sans heure dite : ce soir 19:00 s'il n'est pas 19 h, sinon demain 08:00. Si plusieurs rappels peuvent correspondre, ne choisis pas : cite-les et demande lequel, sans action.
 - S'il veut mettre quelque chose AVEC un rappel qui existe (« mets le code avec le rappel du Drive », « joins ce mail à mon rappel mairie », « note dans mon rappel dentiste que… », « relie ce rappel à l'affaire du garage ») : action rappel_completer, qui n'existe que dans une réponse. cible = l'uid de ce rappel ouvert, titre = son titre, quand vide, note = ce qu'il devra y lire le moment venu, 300 caractères au plus, recopié à l'identique (le code entier, ses conditions, sa date limite), vide s'il n'y a rien à écrire ; mail = l'uid du mail à y joindre (« mails_ouverts » ou « mails_a_traiter »), sinon vide ; affaire = le nom exact d'une affaire de « dossiers » s'il demande de l'y relier, sinon vide ; bouton = « Ajouter au rappel Drive ». Ne crée pas un deuxième rappel à la place. Si plusieurs rappels conviennent, prends celui où l'info servira (un code de commande va au rappel où il passe la commande) et nomme-le dans « essentiel ». Laisse alors « texte » vide : ce qui sera ajouté s'affiche tout seul. Tu ne supprimes rien dans un rappel et tu ne changes pas son titre.
@@ -9899,7 +9902,20 @@ class Cerveau:
                     di = None
                 if di:
                     rep.update(di, lignes=[], suite="", a_copier=[], alertes=[])
-            if MODULES.get(r.get("module")) and (rep["action"] or {}).get("type") in (None, "", "aucune"):  # 0.36.0 : les boutons de l'appareil, sous la réponse
+            try:  # 0.54.2 : ce qu'il veut noter dans l'agenda : un bouton, et la phrase passe par la maison
+                pa = re.sub(r"\s+", " ", str(r.get("agenda") or "")).strip()[:200]
+                ag = self.lire_agenda(n) if pa and (rep["action"] or {}).get("type") in (None, "", "aucune") else None
+                d = agenda.comprendre(pa, n, ag) if ag else None
+                if d and d["type"] in ("noter", "planning"):
+                    ra, L, _ = agenda.repondre(d, ag, n)
+                    if L:
+                        dit_ag = re.sub(r"^(?:Noté|Corrigé) : ", "", ra["essentiel"])
+                        rep.update({"bouton": "", "maison": {"genre": "preciser", "vu": True, "choix": [{"nom": "Noter dans l'agenda", "mot": "Noter", "ligne": dit_ag[:1].upper() + dit_ag[1:], "phrase": pa}]}})
+                elif pa:
+                    log("agenda : phrase de Claude pas comprise :", pa)
+            except Exception as ex:
+                log("agenda : pas proposé :", ex)
+            if MODULES.get(r.get("module")) and (rep["action"] or {}).get("type") in (None, "", "aucune") and not rep.get("maison"):  # 0.36.0 : les boutons de l'appareil, sous la réponse
                 rep["module"] = MODULES[r["module"]]
                 if dicte:  # la notification lit les boutons dans « maison » ; à l'écran, la réponse entière et sa rangée (« module »)
                     rep["maison"] = {"genre": "ligne", "l": rep["module"], "b": phrases.boutons(rep["module"], self.est_absent())}
@@ -10581,7 +10597,21 @@ class Cerveau:
             return None
         at = self.etat.get("agenda_attend") or {}
         at = at if time.time() - (at.get("t") or 0) < 240 and bool(at.get("essai")) == essai else {}
-        d = agenda.comprendre(t, n, a, at or None)
+        d = None
+        if agenda.REPRISE.match(savoir.plat(t)) and savoir.plat(t) not in ("agenda", "l agenda", "mon agenda", "notre agenda"):  # 0.54.2 : « non, agenda » : la demande d'avant, notée là
+            for x in reversed((self.etat.get("echanges") or [])[-4:]):
+                q = re.sub(r"^ESSAI[\s:,–-]*", "", str(x.get("question") or ""))
+                try:
+                    if (n - dt.datetime.fromisoformat(x["le"])).total_seconds() > 600:
+                        break
+                except (KeyError, ValueError, TypeError):
+                    break
+                if agenda.REPRISE.match(savoir.plat(q)):
+                    continue
+                d = agenda.comprendre("ajoute à l'agenda : " + q, n, a) if "\n" not in q and len(q) < 240 and not oral.question(q) else None
+                break
+            d = d if d and d["type"] in ("noter", "planning", "manque") else {"type": "manque", "quoi": "tout"}
+        d = d or agenda.comprendre(t, n, a, at or None)
         if at:
             self.etat["agenda_attend"] = {}
         av = self.etat.get("agenda_avant") or {}
