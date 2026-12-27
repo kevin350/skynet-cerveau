@@ -1,3 +1,7 @@
+# 0.53.0
+- Brief du retour et brief du soir (`matin.py`) : l'état à date (ce qui tourne, voiture, volets le soir, températures), puis Skynet (mails et colis de l'absence, ce qu'il a fini tout seul : Drive à la facture, poubelle vue à la caméra). Le soir, le temps de demain.
+- Prêts dès le retour, puis refaits toutes les 5 minutes tant qu'un brief est d'actualité.
+
 # 0.52.1
 - Brief du matin : la même prévision météo que l'écran d'accueil.
 

@@ -51,7 +51,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.52.1"
+VERSION = "0.53.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -78,7 +78,7 @@ VEILLE = "sensor.skynet_cerveau_veille"  # 0.40.0 : « préviens-moi quand » : 
 APPRIS = "sensor.skynet_cerveau_appris"  # 0.50.0 : les tournures apprises, et la part des demandes traitées sans Claude
 AVIS = "sensor.skynet_cerveau_avis"  # 0.40.0 : les pouces de Kevin sur les réponses, relus par la revue du dimanche
 MEMOIRE = "sensor.skynet_cerveau_memoire"  # 0.49.0 : ce que la maison doit ajouter au carnet, ou en retirer (memoire.py)
-MATIN = "sensor.skynet_cerveau_matin"  # 0.45.0 : la maison dans le brief du matin, sept lignes (matin.py)
+MATIN = "sensor.skynet_cerveau_matin"  # 0.45.0 : la maison et Skynet dans les briefs du matin, du retour et du soir (matin.py)
 SAIT = "sensor.skynet_cerveau_sait"  # 0.36.0 : les questions auxquelles la maison répond seule
 FIL = "sensor.skynet_cerveau_fil"  # 0.30.0 : les demandes des derniers jours et leurs réponses, lues par la feuille Demander
 RATES = "sensor.skynet_cerveau_rates"  # 0.29.0 : ce qu'il n'a pas su faire, relu chaque semaine
@@ -8160,13 +8160,37 @@ class Cerveau:
         except Exception as ex:
             log("savoir : publication impossible :", ex)
 
+    def derniere_absence(self, n):
+        """(départ, retour) de sa dernière absence finie depuis moins de 3 h 10, sinon None. L'historique n'est relu que si sa présence a changé."""
+        pe = self.opts.get("personne")
+        s = (self.ha.etat(pe) if pe else None) or {}
+        if s.get("state") != "home":
+            return None
+        if getattr(self, "_abs", (0,))[0] != s.get("last_changed"):
+            deb = (n - dt.timedelta(days=15)).astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+            self._abs = (s.get("last_changed"), matin.absence(next(iter(self.ha.historique([pe], deb)), []), n, self.tz))
+        a = self._abs[1]
+        return a if a and (n - a[1]).total_seconds() < 11400 else None
+
     def publier_matin(self):
-        """0.52.0 : la nuit, l'état à date et Skynet, pour le brief du matin, de 5 h à 13 h. L'écran ne lit que celles du jour."""
+        """0.53.0 : ce que la maison et Skynet disent dans le brief du matin (5 h à 13 h), du retour (3 h après son retour) et du soir (dès 18 h). L'écran ne lit que les lignes du jour."""
         n = maintenant(self.tz)
-        if not matin.DEBUT <= n.hour < matin.FIN or not self.opts.get("savoir_actif", True) or not self.savoir.table():
+        if not self.opts.get("savoir_actif", True) or not self.savoir.table():
             return
-        L = matin.lignes(self.savoir.lire(n), log, self.opts.get("liste_mails") or "todo.skynet_mails", APPRIS, self.etat.get("memoire"))
-        self.ha.publier(MATIN, str(len(L)), {"friendly_name": "Skynet · la maison ce matin", "icon": "mdi:weather-sunset-up", "version": VERSION, "le": n.isoformat(timespec="seconds"), "lignes": L})
+        le_matin, le_soir = matin.DEBUT <= n.hour < matin.FIN, n >= n.replace(hour=matin.SOIR, minute=0, second=0, microsecond=0) - dt.timedelta(minutes=10)
+        ab = self.derniere_absence(n)
+        if not le_matin and not le_soir and not ab:
+            return
+        S, L = self.savoir.lire(n), []
+        mails, suivis, rappels = self.opts.get("liste_mails") or "todo.skynet_mails", self.opts.get("liste_suivis") or "todo.skynet_suivis", self.opts.get("liste_rappels") or "todo.skynet_rappels"
+        if le_matin:
+            L += matin.lignes(S, log, mails, APPRIS, self.etat.get("memoire"))
+        if ab:
+            L += matin.lignes_retour(S, ab[0], ab[1], log, mails, suivis, rappels)
+        if le_soir:
+            L += matin.lignes_soir(S, log, suivis, rappels)
+        self.ha.publier(MATIN, str(len(L)), {"friendly_name": "Skynet · la maison dans les briefs", "icon": "mdi:weather-sunset-up", "version": VERSION, "le": n.isoformat(timespec="seconds"),
+                                             "retour": ab[1].isoformat(timespec="seconds") if ab else "", "lignes": L})
 
     def memoire_des_jours(self):
         """Une fois par jour : les durées d'hier (télé, chauffage, robots, recharge, électricité…) entrent dans la mémoire."""
@@ -10622,7 +10646,7 @@ class Cerveau:
         dernier_courses = 0.0
         dernier_envoi = 0.0
         dernier_jour = 0.0
-        dernier_matin = 0.0
+        dernier_matin, dernier_chez, chez = 0.0, 0.0, None
         self.publier_sait()
         derniere_verif_gmail = 0.0
         dernier_pret = 0.0
@@ -10664,6 +10688,15 @@ class Cerveau:
                 except Exception as e:
                     log("mémoire des jours impossible :", e)
                     self.fait["jours"] = maintenant(self.tz).date().isoformat()  # pas deux fois dans la même journée
+            if time.time() - dernier_chez >= 20 and self.opts.get("personne"):  # il vient de rentrer : le brief du retour est prêt tout de suite
+                dernier_chez = time.time()
+                try:
+                    pr = (self.ha.etat(self.opts["personne"]) or {}).get("state")
+                    if pr == "home" and chez not in (None, "home"):
+                        dernier_matin = 0.0
+                    chez = pr
+                except Exception:  # au tour suivant
+                    pass
             if time.time() - dernier_matin >= 300 and time.time() - depart > 40:  # 0.45.0 : après la mémoire des jours, pour la conso d'hier
                 dernier_matin = time.time()
                 try:

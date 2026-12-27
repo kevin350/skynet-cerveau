@@ -1,6 +1,6 @@
-"""La maison et Skynet dans le brief du matin. 0.52.0 : la nuit, l'état à date, puis ce que Skynet a reçu ou fait. Calculé ici, gratuit ; l'écran le dessine.
+"""La maison et Skynet dans les briefs du matin, du retour et du soir (0.53.0) : ce qui s'est passé, l'état à date, puis ce que Skynet a reçu ou fait. Calculé ici, gratuit ; l'écran le dessine.
 
-Une ligne : {"b": bloc, "k": sujet, "t": l'essentiel, "s": le détail, "l": la page à ouvrir, "o": ce qu'elle ouvre dans Skynet, "or": 1 si c'est à regarder, "r": sa version courte pour la carte}.
+Une ligne : {"m": "retour" ou "soir" (absent = matin), "b": bloc, "k": sujet, "t": l'essentiel, "s": le détail, "l": la page à ouvrir, "o": ce qu'elle ouvre dans Skynet, "or": 1 si c'est à regarder, "r": sa version courte pour la carte}.
 Un capteur muet = sa ligne manque, jamais un chiffre inventé."""
 import datetime as dt
 import json
@@ -10,6 +10,8 @@ import seul
 from savoir import maj, nb, pl
 
 METEO = "input_text.skynet_meteo_jours"
+POUBELLE = "script.poubelle_regarder"
+SOIR = 18  # dès cette heure, le brief du soir (préparé dix minutes avant)
 DEBUT, FIN = 5, 13  # les heures du brief du matin
 J, H = dt.timedelta(days=1), dt.timedelta(hours=1)
 
@@ -100,7 +102,7 @@ def _tourne(S):
     for i in range(len(S.t.get("robots") or [])):
         t, s, on = S._robot(i)
         if on and "souci" not in t:
-            L.append({"t": t, "s": s, "l": "#robots"})
+            L.append({"t": t, "s": s, "l": "#robots", "r": f"{S.t['robots'][i][1]} en route"})
     q = {"texte": "", "marques": set(), "moment": "", "moments": [], "lieux": []}
     if S.s("linge") == "run":
         x = S.r_linge(q)
@@ -117,24 +119,31 @@ CIEL = {"clear-night": "Ciel clair", "sunny": "Soleil", "partlycloudy": "Éclair
         "lightning": "Orages", "lightning-rainy": "Orages et pluie", "hail": "Grêle", "windy": "Vent", "windy-variant": "Vent et nuages"}
 
 
-def _meteo(S):
+def _previsions(S):
+    """{jour: temps, maxi, mini, pluie}."""
     F = {}
     try:  # 0.52.1 : la prévision de l'écran d'accueil, pour dire partout les mêmes chiffres
         for x in json.loads(re.sub(r"^[^\[]*", "", str((S.E.get(METEO) or {}).get("state") or "")) or "[]"):
-            F[dt.date.fromisoformat(x["d"])] = {"condition": x.get("c"), "temperature": x.get("x"), "precipitation": x.get("p")}
+            F[dt.date.fromisoformat(x["d"])] = {"condition": x.get("c"), "temperature": x.get("x"), "precipitation": x.get("p"), "bas": x.get("n")}
     except (KeyError, TypeError, ValueError):
         F = {}
     if S.n.date() not in F:
         for x in S._prevision("daily"):
             d = S.q(x.get("datetime"))
             if d:
-                F.setdefault(d.astimezone(S.tz).date(), x)
+                F.setdefault(d.astimezone(S.tz).date(), dict(x, bas=x.get("templow")))
+    return F
 
-    def dit(x):
-        c = x.get("condition") or ""
-        n = "Pluie" if c in ("cloudy", "partlycloudy", "sunny") and (x.get("precipitation") or 0) >= 1 else CIEL.get(c, "")
-        return f"{n}, {nb(x['temperature'], 0)}° au plus".replace("-", "−") if n and x.get("temperature") is not None else ""
-    a, d = (dit(F.get(S.n.date() + k * J) or {}) for k in (0, 1))
+
+def _temps_dit(x):
+    c = x.get("condition") or ""
+    n = "Pluie" if c in ("cloudy", "partlycloudy", "sunny") and (x.get("precipitation") or 0) >= 1 else CIEL.get(c, "")
+    return f"{n}, {nb(x['temperature'], 0)}° au plus".replace("-", "−") if n and x.get("temperature") is not None else ""
+
+
+def _meteo(S):
+    F = _previsions(S)
+    a, d = (_temps_dit(F.get(S.n.date() + k * J) or {}) for k in (0, 1))
     return {"t": f"{a} aujourd'hui", "s": f"Demain : {d[:1].lower() + d[1:]}" if d else ""} if a else None
 
 
@@ -176,9 +185,8 @@ def _fiches(S, liste_, statuts):
             continue
 
 
-def _mails(S, liste_, a, b):
-    """Les mails arrivés dans la nuit, et ce qu'il reste à en faire."""
-    n, T = 0, []
+def _recus(S, liste_, a, b):
+    """Les mails reçus entre deux moments : [(fiche, ligne, encore ouvert)]."""
     for i, d in _fiches(S, liste_, ["needs_action", "completed"]):
         m = re.fullmatch(r"(\d\d)/(\d\d) (\d\d):(\d\d)", str(d.get("recu") or ""))
         if not m:
@@ -188,13 +196,24 @@ def _mails(S, liste_, a, b):
         except ValueError:
             continue
         if a <= q < b:
-            n += 1
-            if d.get("tas") == "traiter" and i.get("status") != "completed" and not d.get("fait"):
-                T.append(str(d.get("de") or ""))
-    if not n:
+            yield i, d, i.get("status") != "completed" and not d.get("fait")
+
+
+def _mails(S, liste_, a, b, quand=" cette nuit", sauf=None):
+    """Les mails arrivés entre deux moments, et ce qu'il reste à en faire."""
+    M = [(i, d, o) for i, d, o in _recus(S, liste_, a, b) if not (sauf and re.search(sauf, f"{d.get('de')} {i.get('summary')}", re.I))]
+    if not M:
         return None
+    n, T = len(M), [str(d.get("de") or "") for _, d, o in M if o and d.get("tas") == "traiter"]
     k = len(T)
-    return {"t": f"{pl(n, 'mail')} arrivé{'s' if n > 1 else ''} cette nuit", "s": f"{k} à traiter : {', '.join(dict.fromkeys(x for x in T if x))}"[:90].rstrip(" :") if k else "Aucun à traiter" if n > 1 else "Rien à traiter", "o": "mails", "r": f"{pl(k, 'mail')} à traiter" if k else "aucun mail à traiter"}
+    lus = "" if quand or any(o for _, _, o in M) else ", tu les as déjà lus" if n > 1 else ", tu l'as déjà lu"
+    return {"t": f"{pl(n, 'mail')} arrivé{'s' if n > 1 else ''}{quand}", "s": f"{k} à traiter : {', '.join(dict.fromkeys(x for x in T if x))}"[:90].rstrip(" :") if k else ("Aucun à traiter" if n > 1 else "Rien à traiter") + lus, "o": "mails", "r": f"{pl(k, 'mail')} à traiter" if k else "aucun mail à traiter"}
+
+
+def _produit(d):
+    p = [y.strip() for y in str((d.get("art") or [""])[0]).split(" - ") if y.strip()] or [""]
+    x = re.split(r"[,(|]", p[1] if len(p) > 1 and len(p[0].split()) < 3 else p[0])[0].strip()  # « Marque - Produit - Détail » : le produit
+    return (x if len(x) <= 44 else x[:44].rsplit(" ", 1)[0]) or str(d.get("exp") or d.get("de") or "")
 
 
 def _colis(S):
@@ -202,12 +221,93 @@ def _colis(S):
     C = [d for _, d in _fiches(S, S.id("colis"), ["needs_action"]) if d.get("etat") == "tournee" or d.get("etat") == "route" and str(d.get("j") or "")[:10] == S.n.date().isoformat()]
     if not C:
         return None
+    return {"t": "Un colis arrive aujourd'hui" if len(C) == 1 else f"{len(C)} colis arrivent aujourd'hui", "s": ", ".join(x for x in map(_produit, C[:3]) if x), "o": "colis"}
 
-    def quoi(d):
-        p = [y.strip() for y in str((d.get("art") or [""])[0]).split(" - ") if y.strip()] or [""]
-        x = re.split(r"[,(|]", p[1] if len(p) > 1 and len(p[0].split()) < 3 else p[0])[0].strip()  # « Marque - Produit - Détail » : le produit
-        return (x if len(x) <= 44 else x[:44].rsplit(" ", 1)[0]) or str(d.get("exp") or d.get("de") or "")
-    return {"t": "Un colis arrive aujourd'hui" if len(C) == 1 else f"{len(C)} colis arrivent aujourd'hui", "s": ", ".join(x for x in map(quoi, C[:3]) if x), "o": "colis"}
+
+def _livres(S, a, b):
+    """Les colis livrés pendant l'absence."""
+    C = []
+    for _, d in _fiches(S, S.id("colis"), ["needs_action", "completed"]):
+        q = next((S.q(x[0]) for x in d.get("h") or [] if len(x) > 1 and x[1] == "livre"), None)
+        if q:
+            q = q if q.tzinfo else q.replace(tzinfo=S.tz)
+            if a <= q <= b:
+                C.append((q, d))
+    if not C:
+        return None
+    C.sort(key=lambda x: x[0])
+    t = "Un colis livré" if len(C) == 1 else f"{len(C)} colis livrés"
+    return {"t": f"{t} à {C[-1][0]:%H:%M}" if len(C) == 1 else t, "s": ", ".join(x for x in (_produit(d) for _, d in C[:3]) if x), "o": "colis", "r": t[:1].lower() + t[1:]}
+
+
+def _faits(S, suivis, rappels, a, b):
+    """Ce que Skynet a fini tout seul entre deux moments : le Drive à sa facture, la poubelle vue à la caméra."""
+    L, R = [], None
+
+    def coches():
+        nonlocal R
+        if R is None:
+            r = S.ha.lire("todo", "get_items", {"entity_id": rappels, "status": ["completed"]}) or {}
+            R = (r.get(rappels) or {}).get("items") or []
+        return R
+    for _, d in _fiches(S, suivis, ["needs_action", "completed"]):
+        q = S.q(d.get("fa")) if d.get("k") == "drive" and d.get("fa") else None
+        if q and a <= q <= b:
+            c = next((str(i.get("summary") or "").split(" · ")[0].strip() for i in coches() if d.get("ra") and i.get("uid") == d["ra"]), "")
+            L.append({"k": "drive", "t": "Le Drive est terminé", "s": f"Facture reçue {S.le(q)}" + (f", « {c} » coché" if c else ""), "r": "Drive terminé"})
+    v = S.q(((S.E.get(POUBELLE) or {}).get("attributes") or {}).get("last_triggered"))
+    if v and a <= v <= b:  # le rappel coché dans la minute qui suit le regard : c'est elle qui l'a coché, pas lui
+        for i in coches():
+            q = S.q(i.get("completed"))
+            if q and "poubelle" in str(i.get("summary") or "").lower() and 0 <= (q - v).total_seconds() <= 240:
+                L.append({"k": "poubelle", "t": "La poubelle est en place", "s": f"Vue à la caméra {S.le(v)}, rappel coché", "r": "poubelle en place"})
+                break
+    return L
+
+
+def _auto(S):
+    """La voiture en ce moment, si elle est là."""
+    b = S.f("auto_batterie")
+    b = b if b is not None else S.f("auto_batterie2")
+    if b is None or S.s("auto_lieu") not in (None, "home"):
+        return None
+    km, nom, si = S.f("auto_autonomie"), (S.t.get("noms") or {}).get("voiture", "La voiture"), S.s("auto_situation")
+    if si == "deplacement":
+        return None
+    court, p = re.sub(r"^La ", "", nom), nb(b, 0)
+    if si == "en_charge":
+        return {"t": f"{nom} charge, {p} %", "s": f"{nb(km, 0)} km d'autonomie" if km is not None else "", "l": "#bmw", "r": f"{court} en charge"}
+    L = [f"{nb(km, 0)} km" if km is not None else ""]
+    if S.s("auto_cable") in ("on", "off"):
+        L.append("branchée" if S.s("auto_cable") == "on" else "pas branchée")
+    if si == "attente":
+        f = next((z for a, z in S.t.get("heures_pleines") or [] if a <= S.n.hour + S.n.minute / 60 < z), None)
+        L.append(f"reprise à {int(f):02d}:{int(f % 1 * 60):02d}" if f is not None else "recharge en attente")
+    return {"t": f"{nom} est à {p} %", "s": ", ".join(x for x in L if x), "l": "#bmw", "r": f"{court} à {p} %", **({"or": 1} if b < 20 else {})}
+
+
+def _volets(S):
+    """Le soir : tous fermés et depuis quand, ou ceux qui restent ouverts une fois la nuit tombée."""
+    V = [(v, (S.E.get(v[3]) or {}).get("state")) for v in S.t.get("volets") or []]
+    O = [v[1] for v, e in V if e in ("open", "opening")]
+    if not V or any(e in (None, "unknown", "unavailable") for _, e in V):
+        return None
+    if O:
+        if not S._nuit():
+            return None
+        return {"t": f"{pl(len(O), 'volet')} encore ouvert{'s' if len(O) > 1 else ''}", "s": maj(", ".join(O[:4])) + (f" et {len(O) - 4} autres" if len(O) > 4 else ""), "l": "#volets", "or": 1}
+    d = max((S.q((S.E.get(v[3]) or {}).get("last_changed")), v[3]) for v, _ in V)[1]
+    q = S.dep(d)
+    return {"t": "Tous les volets sont fermés", "s": maj(S.le(q)) if q else "", "l": "#volets", "r": "volets fermés"}
+
+
+def _demain(S):
+    F = _previsions(S)
+    x = F.get(S.n.date() + J) or {}
+    t = _temps_dit(x)
+    if not t:
+        return None
+    return {"t": t, "s": f"{nb(x['bas'], 0)}° au plus bas".replace("-", "−") if x.get("bas") is not None else "", "dm": 1, "r": t.split(",")[0].lower() + " demain"}
 
 
 def _retenu(S, appris, mem, a):
@@ -226,21 +326,72 @@ def _retenu(S, appris, mem, a):
     return L
 
 
+def _blocs(out, journal, m=""):
+    def bloc(b, k, f):
+        try:
+            x = f()
+        except Exception as ex:  # une ligne en moins, jamais un brief en moins
+            journal(f"brief {m or 'matin'} : « {k} » illisible :", ex)
+            x = None
+        for y in x if isinstance(x, list) else [x] if x else []:
+            out.append(dict({"k": k}, **y, b=b, **({"m": m} if m else {})))
+        return bool(x)
+    return bloc
+
+
+def absence(serie, n, tz, mini=30):
+    """(départ, retour) de la dernière absence d'au moins 30 min finie, d'après l'historique de la personne ; None s'il n'est pas là."""
+    E = []
+    for s in serie or []:
+        e, q = s.get("state"), s.get("last_changed") or s.get("last_updated")
+        if e in (None, "unknown", "unavailable") or not q:
+            continue
+        ici = e == "home"
+        if not E or E[-1][1] != ici:
+            E.append((dt.datetime.fromisoformat(str(q)).astimezone(tz), ici))
+    if not E or not E[-1][1]:
+        return None
+    for i in range(len(E) - 1, 1, -1):  # E[0] est l'état au début de la période lue : son heure n'est pas un vrai départ
+        if E[i][1] and (E[i][0] - E[i - 1][0]).total_seconds() >= mini * 60:
+            return E[i - 1][0], E[i][0]
+    return None
+
+
+def lignes_retour(S, dep, ret, journal=print, mails="", suivis="", rappels=""):
+    """En rentrant : l'état à date, puis ce que Skynet a reçu ou fait pendant l'absence. Ce qui a tourné et qui est passé : l'écran le lit dans le journal de la maison."""
+    out = []
+    bloc = _blocs(out, journal, "retour")
+    bloc("la", "chauffage", lambda: _chauffage(S, S.n.replace(hour=0, minute=0, second=0, microsecond=0) + J))
+    bloc("la", "tourne", lambda: _tourne(S))
+    bloc("la", "auto", lambda: _auto(S))
+    bloc("la", "temp", lambda: _temperatures(S))
+    bloc("sky", "colis", lambda: _livres(S, dep, ret))
+    bloc("sky", "faits", lambda: _faits(S, suivis, rappels, dep, ret))
+    drive = any(x["k"] == "drive" for x in out)
+    bloc("sky", "mails", lambda: _mails(S, mails, dep, ret, "", r"intermarch.*facture" if drive else None))
+    return out
+
+
+def lignes_soir(S, journal=print, suivis="", rappels=""):
+    """Le soir : l'état à date, le temps de demain, puis ce que Skynet a fait seul dans la journée."""
+    z, out = S.n.replace(hour=0, minute=0, second=0, microsecond=0), []
+    bloc = _blocs(out, journal, "soir")
+    bloc("la", "chauffage", lambda: _chauffage(S, z + J))
+    bloc("la", "tourne", lambda: _tourne(S))
+    bloc("la", "auto", lambda: _auto(S))
+    bloc("la", "volets", lambda: _volets(S))
+    bloc("la", "temp", lambda: _temperatures(S))
+    bloc("dem", "meteo", lambda: _demain(S))
+    bloc("sky", "faits", lambda: _faits(S, suivis, rappels, z, S.n))
+    return out
+
+
 def lignes(S, journal=print, mails="", appris="", mem=None):
     """Les lignes du matin, par bloc (b) : « nuit » = ce qui s'est passé, « la » = l'état à date, « sky » = ce que Skynet a reçu ou fait. Une chose est dite une seule fois."""
     z = S.n.replace(hour=0, minute=0, second=0, microsecond=0)
     soir, nuit, matin_ = z - 4 * H, z - 2 * H, z + 7 * H
     out = []
-
-    def bloc(b, k, f):
-        try:
-            x = f()
-        except Exception as ex:  # une ligne en moins, jamais un brief en moins
-            journal(f"brief du matin : « {k} » illisible :", ex)
-            x = None
-        for y in x if isinstance(x, list) else [x] if x else []:
-            out.append(dict(y, k=k, b=b))
-        return bool(x)
+    bloc = _blocs(out, journal)
     bloc("nuit", "nuit", lambda: _nuit(S))
     dite = bloc("nuit", "auto", lambda: _recharge(S, soir))
     bloc("nuit", "coupures", lambda: _coupures(S, soir))
