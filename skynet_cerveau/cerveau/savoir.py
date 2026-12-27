@@ -1506,8 +1506,8 @@ class Savoir:
             p = self.f("imprimante_pages")
             return {"ess": f"{nb(p, 0)} pages imprimées en tout"} if p is not None else None
         if re.search(r"\bencres?\b|\bcartouches?\b|\bcouleur\b|\bnoir", q["texte"]) and encre:
-            return {"ess": encre, "sous": "Plus de papier dans le bac" if s == "tray_empty" else ""}
-        return {"ess": {"tray_empty": "L'imprimante n'a plus de papier", "idle": "L'imprimante est prête", "printing": "L'imprimante imprime"}.get(s, "L'imprimante est éteinte ou ne répond pas" if not s else f"Imprimante : {s}"), "sous": encre}
+            return {"ess": encre, "sous": ""}
+        return {"ess": {"tray_empty": "L'imprimante est prête", "idle": "L'imprimante est prête", "printing": "L'imprimante imprime"}.get(s, "L'imprimante est éteinte ou ne répond pas" if not s else f"Imprimante : {s}"), "sous": encre}
 
     def r_piles(self, q):
         L = sorted((self.f(e), n) for n, e in self.t.get("piles") or [] if self.f(e) is not None)

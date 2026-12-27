@@ -1175,8 +1175,6 @@ class Mieux(savoir.Savoir):
         for i, r in enumerate(self.t.get("robots") or []):
             if self.s(r[4] + "error") not in (None, "no_error"):
                 S.append(f"le {r[1]} a un souci")
-        if self.s("imprimante") == "tray_empty":
-            S.append("l'imprimante sans papier")
         v = (self.E.get(self.id("vigilance")) or {}).get("attributes") or {}
         if any(y in ("Orange", "Rouge") for y in v.values()):
             S.append("une vigilance météo")

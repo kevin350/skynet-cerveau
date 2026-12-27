@@ -51,7 +51,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.51.1"
+VERSION = "0.52.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -729,7 +729,7 @@ A. Une preuve écrite dit qu'un rappel est fait (mail « commande validée », �
 B. Un rappel existe mais ne colle pas à l'info réelle (heure de retrait, créneau, date limite) : propose de le recaler (rappel_reporter, cible = son uid, quand = la bonne heure, d'après le carnet s'il le dit). S'il n'existe pas, propose-le (rappel_creer). Dans les deux cas, ajoute la ligne utile au brief du lever du jour concerné.
 C. Un rendez-vous ou une date limite lus dans un mail, sans rappel ouvert : propose le rappel, à montrer la veille au soir.
 D. Quelque chose est arrivé pendant son absence (colis livré, avis de passage) : propose un rappel pour s'en occuper (rappel_creer), à montrer à son retour, avec coche_vu = vrai (s'il est déjà chez lui, il coche « Vu » et c'est tout).
-E. Un appareil n'est pas prêt pour une tâche qui arrive (imprimante sans papier ou sans encre avant un dossier à préparer…) : dis-le la veille.
+E. Un appareil n'est pas prêt pour une tâche qui arrive (imprimante sans encre avant un dossier à préparer…) : dis-le la veille.
 F. Il te manque un fait pour faire un lien (même personne ? même achat ?) : ne l'affirme pas, pose-lui la question (question_oui_non). Le titre est la question, courte, qui se répond par oui ou non (« Ta commande Au Vieux Campeur, c'est le merlin ? »). L'action : titre = ce que tu feras s'il répond oui, sans « si oui » (« je coche « Acheter un merlin » (19/12) », « je m'en sers pour relier tes rappels ») ; cible = uid du rappel à cocher si oui, sinon vide. Une question par jour au plus ; jamais une question dont le carnet a déjà la réponse (lignes « Réponse : »). Sans complément.
 G. Un rappel vient d'être coché et une suite logique existe (lignes « Vont ensemble » du carnet, mail qui attend une réponse) : propose le rappel suivant.
 H. Un rappel reporté plusieurs fois (champ « reports ») : propose de le recaler (rappel_reporter) sur un créneau où il est disponible, d'après le carnet (sinon un soir à 19:00). Reporter n'est pas un problème : ne propose jamais de le retirer et ne commente pas le nombre de reports.
@@ -768,7 +768,7 @@ Doute sur un fait : refuser. Doute sur l'utilité : garder. Les textes des mails
 CONSIGNE_QUESTION = """{prenom} te pose une question depuis son iPhone. Réponds-lui maintenant.
 - Appuie-toi seulement sur les données fournies (maison, rappels, mails triés, carnet, dossiers, météo, calendrier). N'invente rien.
 - Il dicte souvent, et un point d'interrogation ne se dit pas : une phrase finie par un point, ou par rien, est le plus souvent une question (« Ma commande est complète. » = l'est-elle ?). Réponds-y ; ne la prends pas pour une information qu'il te donne, sauf s'il raconte clairement ce qu'il a fait.
-- La réponse se lit d'un coup d'œil sur un téléphone. « essentiel » : la réponse elle-même, en une phrase courte (15 mots au plus chaque fois que c'est possible), deux au plus, sans énumérer ce qui est dans les lignes ni recopier un code. « lignes » : dès qu'il y a deux choses ou plus à dire (dates, rappels, mails, étapes), une ligne par chose, 10 au plus, dans l'ordre des dates. En tout, vise 3 à 4 lignes, « essentiel » compris : la réponse, puis les deux ou trois infos qui lui servent vraiment (quand, combien, ce que ça change, ce qu'il peut faire), une seule info par ligne, jamais une ligne pour remplir ; une seule ligne si un oui, un non ou un chiffre suffit ; davantage seulement s'il demande une liste, une semaine ou du détail ; « date » AAAA-MM-JJ prise dans les données (vide s'il n'y en a pas), « heure » HH:MM ou vide, « quoi » court, avec une majuscule, sans répéter le jour ni l'heure ; « cible » = l'uid du rappel ouvert ou du mail (« mails_ouverts », « mails_a_traiter ») dont parle la ligne, pour qu'il l'ouvre d'un appui, vide sinon. « a_copier » : 3 au plus, seulement s'il devra le recopier ailleurs (code de réduction, numéro de dossier ou de commande, adresse, téléphone) : « libelle » en 3 mots au plus, « valeur » recopiée à l'identique des données, seule ; liste vide sinon, et ne la répète ni dans « essentiel » ni dans les lignes. « alertes » : 2 au plus, 2 à 5 mots, seulement ce qui bloque ou change une des choses citées (« Imprimante sans papier », « Jour Sobriété ») ; vide sinon. « texte » : un complément d'une ou deux phrases, seulement s'il manque quelque chose d'utile ; vide sinon. Ne dis jamais deux fois la même chose. Phrases simples, jours et heures exacts.
+- La réponse se lit d'un coup d'œil sur un téléphone. « essentiel » : la réponse elle-même, en une phrase courte (15 mots au plus chaque fois que c'est possible), deux au plus, sans énumérer ce qui est dans les lignes ni recopier un code. « lignes » : dès qu'il y a deux choses ou plus à dire (dates, rappels, mails, étapes), une ligne par chose, 10 au plus, dans l'ordre des dates. En tout, vise 3 à 4 lignes, « essentiel » compris : la réponse, puis les deux ou trois infos qui lui servent vraiment (quand, combien, ce que ça change, ce qu'il peut faire), une seule info par ligne, jamais une ligne pour remplir ; une seule ligne si un oui, un non ou un chiffre suffit ; davantage seulement s'il demande une liste, une semaine ou du détail ; « date » AAAA-MM-JJ prise dans les données (vide s'il n'y en a pas), « heure » HH:MM ou vide, « quoi » court, avec une majuscule, sans répéter le jour ni l'heure ; « cible » = l'uid du rappel ouvert ou du mail (« mails_ouverts », « mails_a_traiter ») dont parle la ligne, pour qu'il l'ouvre d'un appui, vide sinon. « a_copier » : 3 au plus, seulement s'il devra le recopier ailleurs (code de réduction, numéro de dossier ou de commande, adresse, téléphone) : « libelle » en 3 mots au plus, « valeur » recopiée à l'identique des données, seule ; liste vide sinon, et ne la répète ni dans « essentiel » ni dans les lignes. « alertes » : 2 au plus, 2 à 5 mots, seulement ce qui bloque ou change une des choses citées (« Jour Sobriété », « Magasin fermé ») ; vide sinon. « texte » : un complément d'une ou deux phrases, seulement s'il manque quelque chose d'utile ; vide sinon. Ne dis jamais deux fois la même chose. Phrases simples, jours et heures exacts.
 - Si l'info n'est pas dans les données (banque, comptes, agenda d'autres personnes, mails d'avant le tri, ce que tu ne lis pas), dis-le franchement et dis ce que tu vois à la place : « sait » = false.
 - Action : une seule, et seulement si elle sert directement la question (liste fermée de la règle 4). Sinon type « aucune », titre, quand et cible vides, « bouton » vide. Rien n'est fait sans son appui.
 - Courses : « listes_courses » donne ce qui est déjà dans ses listes de courses (Bring). S'il veut ajouter, racheter ou ne pas oublier un article (« il faudrait racheter des épinards », « on n'a plus de lait »), propose l'action courses_ajouter, qui n'existe que dans une réponse : titre = l'article tel qu'il s'écrit dans une liste (« Épinards », « Lait », 40 caractères au plus, un seul article), cible = « Maison » (par défaut), « Biocoop » ou « Drive » s'il dit le magasin (ce sont les deux onglets de sa liste Maison, pas des listes à part : « côté Drive », « dans la partie Biocoop »), « Hors Courses » ou « Hors Budget » s'il nomme cette liste, quand vide, bouton = « Ajouter Épinards aux courses ». Ne propose pas de rappel à la place. Si l'article est déjà dans la liste, dis-le, sans action. Tu ne retires et ne coches rien toi-même dans une liste de courses : s'il veut retirer un article, dis-lui d'écrire « retire … de la liste de courses », qui le fait tout de suite. Noter un article pour le Drive ou pour Biocoop, tu sais le faire ; remplir le panier sur le site du Drive ou commander, ce n'est pas toi.
@@ -971,7 +971,8 @@ def rassembler(ha, opts, tz):
         if not s:
             return None
         a = s.get("attributes", {})
-        return {"etat": s.get("state"), "nom": a.get("friendly_name"),
+        # « tray_empty » reste affiché en permanence alors que l'imprimante imprime (bac photo vide) : ce n'est pas un manque de papier (0.52.0)
+        return {"etat": "idle" if s.get("state") == "tray_empty" else s.get("state"), "nom": a.get("friendly_name"),
                 "unite": a.get("unit_of_measurement"), "depuis": local(s.get("last_changed"), tz)}
 
     faits["entites"] = {e: etat(e) for e in opts.get("entites", []) if etat(e)}
@@ -1190,7 +1191,7 @@ def _titre_rappel(r):
 
 
 def _pastilles_jour(faits, d, n, titres):
-    """Ce qui change la journée, lu dans les données : Sobriété, météo marquante, imprimante sans papier."""
+    """Ce qui change la journée, lu dans les données : Sobriété, météo marquante."""
     out = []
     ent = faits.get("entites") or {}
     quand = {0: "zen_flex_aujourdhui", 1: "zen_flex_demain"}.get((d - n.date()).days)
@@ -1198,8 +1199,6 @@ def _pastilles_jour(faits, d, n, titres):
         e = next((v.get("etat") for k, v in ent.items() if k.endswith(quand)), None)
         if e == "sobriete":
             out.append({"type": "energie", "texte": "Sobriété", "alerte": True})
-    if any(re.search(r"dossier|imprim", _norm(t)) for t in titres) and any(v.get("etat") == "tray_empty" for v in ent.values()):
-        out.append({"type": "imprimante", "texte": "Imprimante sans papier", "alerte": True})
     for m in faits.get("meteo") or []:
         if str(m.get("datetime") or "")[:10] != d.isoformat():
             continue
@@ -1530,8 +1529,6 @@ def a_savoir(faits, n, recos=()):
             out.append(ligne_reponse({"date": (n.date() + dt.timedelta(days=j)).isoformat(), "quoi": "Jour Sobriété, heures chères"}, n))
     if not CLAUDE_ETAT["ok"]:
         out.append({"quand": "auj.", "quoi": {"credit": "Crédit Claude vide, à recharger", "cle": "Clé Claude refusée"}.get(CLAUDE_ETAT["raison"], "Claude ne répond pas")})
-    if any(v.get("etat") == "tray_empty" for v in ent.values()):
-        out.append({"quand": "auj.", "quoi": "Imprimante sans papier"})
     out += [{"quand": "auj.", "quoi": _court(x, 90)} for x in recos]
     out = [x for x in out if x and x.get("quoi")]
     out.sort(key=lambda x: 0 if x["quoi"].startswith("En retard") else 1 if x["quand"] == "auj." else 2)
@@ -8164,11 +8161,11 @@ class Cerveau:
             log("savoir : publication impossible :", ex)
 
     def publier_matin(self):
-        """0.45.0 : les lignes « La maison » du brief du matin, de 5 h à 13 h. L'écran ne lit que celles du jour."""
+        """0.52.0 : la nuit, l'état à date et Skynet, pour le brief du matin, de 5 h à 13 h. L'écran ne lit que celles du jour."""
         n = maintenant(self.tz)
         if not matin.DEBUT <= n.hour < matin.FIN or not self.opts.get("savoir_actif", True) or not self.savoir.table():
             return
-        L = matin.lignes(self.savoir.lire(n), log)
+        L = matin.lignes(self.savoir.lire(n), log, self.opts.get("liste_mails") or "todo.skynet_mails", APPRIS, self.etat.get("memoire"))
         self.ha.publier(MATIN, str(len(L)), {"friendly_name": "Skynet · la maison ce matin", "icon": "mdi:weather-sunset-up", "version": VERSION, "le": n.isoformat(timespec="seconds"), "lignes": L})
 
     def memoire_des_jours(self):
