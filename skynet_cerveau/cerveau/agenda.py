@@ -374,7 +374,7 @@ _PAS_NOUS = re.compile(r"\b(?:colis|livraisons?|paquets?|commandes?|meubles?|mai
 _QUEST = re.compile(r"^(?:est ce qu|qui |quand |ou |quel|combien|on a quoi|y a quoi|il y a quoi|c est quoi|qu est ce|suis je|sommes nous|quoi )|\bquoi\b|\bou (?=#|$)|\bqui est ou\b|\best ce que?\b")
 
 
-# 0.54.2 : « ajoute lundi 28 jusqu'à 16h30 : Mamisa chez moi », « rajoute à l'agenda Papi mardi 8h-16h », « Mamie est chez moi lundi »
+# 0.54.2 : « ajoute lundi 28 jusqu'à 16h30 : Mamie chez moi », « rajoute à l'agenda Papi mardi 8h-16h », « Mamie est chez moi lundi »
 _AJOUT = re.compile(r"^(?:(?:ok|bon|alors|et|dis|skynet|stp|s il te plait|du coup|non|oui|euh|hey|finalement|en fait|donc|tu peux|peux tu|est ce que tu peux|on va|on peut|je veux|je voudrais|il faut|faut|faudrait|essai) )*(?:(?:me |le |la |l )?(?:r?ajoute[rsz]?|note[rsz]?|mets|met|mettre|inscris|inscrire|prevois|prevoir|programme[rsz]?)\b(?: (?:moi|le|la|les|ca|cela|aussi)\b)*)")
 _AGENDA = re.compile(r"\b(?:(?:a|dans|sur|pour) )?(?:(?:l|mon|notre|le|ton|ce) )?(?:agenda|planning)\b(?: (?:de )?(?:skynet|la famille))?")
 _PROCHE = re.compile(r"^(?:(?:mes|nos|ma|mon|la|le|les|des) )?(?:pap[iy]\w*|papa|mam(?:ie|i|y|an)\w*|tat(?:a|ie)|tonton|oncle|tante|(?:beaux? |grands? )?(?:parents?|frere|pere)|(?:belle |grand )?(?:soeur|mere|famille)|belle famille|cousine?s?|copains?|copines?|amie?s?|voisine?s?|marraine|parrain|filleule?|neveux?|nieces?)\b")
