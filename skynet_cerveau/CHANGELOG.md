@@ -1,3 +1,9 @@
+# 0.54.0
+- L'agenda du foyer (`agenda.py`) : qui est où, réceptions, invitations, sorties, absences. Comprend sans Claude « jeudi je suis en télétravail », « on reçoit 6 adultes et 2 enfants samedi soir », « on est absents du 13 au 20 », « qui est où jeudi ? », « on a quoi ce week-end ? » ; une seule question s'il manque le jour ou le nombre, « Annuler » ensuite. La liste, les prénoms et les noms viennent de la table privée de la maison.
+- `sensor.skynet_cerveau_agenda` : quatre semaines du planning, les réceptions validées et les sorties avec un lieu, pour les automatismes. `sensor.skynet_cerveau_agenda_lot` : ce que la maison doit écrire ; le cerveau n'écrit pas la liste.
+- Recettes : les idées de la semaine tiennent compte des réceptions (nombre, note) et des soirs où on ne dîne pas là ; « prépare des idées de recettes pour la réception de samedi » en ajoute trois.
+- Réponses aux mails et questions : elles regardent l'agenda. « Demain on fait quoi ? » dit aussi qui est où.
+
 # 0.53.0
 - Brief du retour et brief du soir (`matin.py`) : l'état à date (ce qui tourne, voiture, volets le soir, températures), puis Skynet (mails et colis de l'absence, ce qu'il a fini tout seul : Drive à la facture, poubelle vue à la caméra). Le soir, le temps de demain.
 - Prêts dès le retour, puis refaits toutes les 5 minutes tant qu'un brief est d'actualité.
