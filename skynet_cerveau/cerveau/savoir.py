@@ -861,6 +861,14 @@ class Savoir:
         r = self.ha.lire("weather", "get_forecasts", {"entity_id": m, "type": genre}) if m else {}
         return ((r or {}).get(m) or {}).get("forecast") or []
 
+    def _vent(self, x, jour):
+        """0.54.1 : le vent d'un jour ; une prévision sans vent par jour (Météo-France) = le plus fort de ses heures ; None si personne ne le donne."""
+        if x.get("wind_speed") is not None:
+            return x["wind_speed"]
+        if "vent" not in self._vu:  # une seule lecture par demande
+            self._vu["vent"] = [(d.date(), y["wind_speed"]) for d, y in ((self.q(y.get("datetime")), y) for y in self._prevision("hourly")) if d and y.get("wind_speed") is not None]
+        return max((v for d, v in self._vu["vent"] if d == jour), default=None)
+
     _meteo = ""
 
     def r_meteo(self, q):
@@ -923,10 +931,11 @@ class Savoir:
         if mot == "gel":
             g = [k for k in sorted(jours) if k >= auj and (jours[k].get("templow") or 9) <= 0]
             return {"ess": f"Gel prévu {self.jour(dt.datetime.combine(g[0], dt.time(6), self.tz))}, {nb(jours[g[0]]['templow'])}°" if g else "Pas de gel prévu cette semaine", "sous": "" if g else f"Au plus froid : {nb(min((jours[k].get('templow') or 9) for k in jours if k >= auj))}°"}
+        vent = self._vent(x, d) if mot == "vent" or cible else None
         if mot == "vent":
-            return {"ess": f"Vent à {nb(x.get('wind_speed') or 0, 0)} km/h {self.jour(dt.datetime.combine(d, dt.time(12), self.tz))}"}
+            return None if vent is None else {"ess": f"Vent à {nb(vent, 0)} km/h {self.jour(dt.datetime.combine(d, dt.time(12), self.tz))}"}
         if cible:
-            return {"ess": f"{maj(JOURS[d.weekday()] if q['moment'][:1] == 'j' else self.jour(dt.datetime.combine(d, dt.time(12), self.tz)))} : {ligne(d)[:1].lower() + ligne(d)[1:]}", "sous": f"Vent {nb(x.get('wind_speed') or 0, 0)} km/h" if (x.get("wind_speed") or 0) >= 30 else ""}
+            return {"ess": f"{maj(JOURS[d.weekday()] if q['moment'][:1] == 'j' else self.jour(dt.datetime.combine(d, dt.time(12), self.tz)))} : {ligne(d)[:1].lower() + ligne(d)[1:]}", "sous": f"Vent {nb(vent, 0)} km/h" if (vent or 0) >= 30 else ""}
         ici = self.f("dehors")
         w = self.E.get(self._meteo or next((e for e in self.E if e.startswith("weather.")), "")) or {}
         return {"ess": f"{maj(self.TEMPS.get(w.get('state'), '') or dit(x))}" + (f", {nb(ici)}° dehors" if ici is not None else ""), "sous": f"Aujourd'hui de {nb(x.get('templow') or 0, 0)} à {nb(x.get('temperature') or 0, 0)}°" + (f", {nb(x['precipitation'])} mm de pluie" if (x.get("precipitation") or 0) >= 0.3 else ", pas de pluie")}

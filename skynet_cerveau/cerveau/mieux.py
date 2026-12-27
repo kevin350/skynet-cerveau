@@ -684,9 +684,20 @@ class Mieux(savoir.Savoir):
                 return {"ess": f"Pas de brouillard prévu {dit}", "infos": [self._ciel(H)]}
             suite = next((d for d, y in H if d > F[0] and y.get("condition") != "fog"), None)
             return {"ess": f"Oui, du brouillard {dit}", "infos": [(f"De {F[0].hour} h à {suite.hour} h" if suite else f"À partir de {F[0].hour} h"), f"De {nb(x.get('templow') or 0, 0)} à {nb(x.get('temperature') or 0, 0)}°, {eau(x)}"]}
+        juge_vent = lambda v: "Presque pas de vent" if v < 12 else "Un peu de vent" if v < 30 else "Du vent" if v < 50 else "Beaucoup de vent"
+        if mot == "vent" and m in ("weekend", "semaine"):
+            js = [auj + dt.timedelta(days=i) for i in ([(5 - auj.weekday()) % 7, (5 - auj.weekday()) % 7 + 1] if m == "weekend" else range(7))]
+            V = [(v, j) for v, j in ((self._vent(D[j], j), j) for j in js if j in D) if v is not None]
+            if not V:
+                return None
+            v, j = max(V, key=lambda y: y[0])
+            nom = lambda j: {0: "aujourd'hui", 1: "demain"}.get((j - auj).days) or JOURS[j.weekday()]
+            return {"ess": f"{juge_vent(v)} {'ce week-end' if m == 'weekend' else 'cette semaine'}, {nb(v, 0)} km/h au plus", "infos": [", ".join(f"{nom(b)} {nb(a, 0)} km/h" for a, b in V) if m == "weekend" else f"Le plus fort : {nom(j)}"]}
         if mot == "vent" and x is not None:
-            v = x.get("wind_speed") or 0
-            juge = "Presque pas de vent" if v < 12 else "Un peu de vent" if v < 30 else "Du vent" if v < 50 else "Beaucoup de vent"
+            v = self._vent(x, auj + dt.timedelta(days=k or 0))
+            if v is None:
+                return None
+            juge = juge_vent(v)
             H = [(y.get("wind_speed") or 0, d) for d, y in self.heures(max(self.n - dt.timedelta(hours=1), jour(auj + dt.timedelta(days=k or 0))), jour(auj + dt.timedelta(days=(k or 0) + 1)))]
             p = max(H) if H else None
             return {"ess": f"{juge} {dit}, {nb(v, 0)} km/h", "infos": [f"Au plus fort vers {p[1].hour} h, {nb(p[0], 0)} km/h" if p and p[0] else "", f"De {nb(x.get('templow') or 0, 0)} à {nb(x.get('temperature') or 0, 0)}°, {eau(x)}"]}

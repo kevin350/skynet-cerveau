@@ -1,3 +1,6 @@
+# 0.54.1
+- Vent : une prévision qui ne donne pas de vent par jour (Météo-France) ne répond plus « 0 km/h » ; c'est le plus fort de ses heures. « Du vent ce week-end ? » et « cette semaine ? » répondent sur ces jours-là, plus sur aujourd'hui.
+
 # 0.54.0
 - L'agenda du foyer (`agenda.py`) : qui est où, réceptions, invitations, sorties, absences. Comprend sans Claude « jeudi je suis en télétravail », « on reçoit 6 adultes et 2 enfants samedi soir », « on est absents du 13 au 20 », « qui est où jeudi ? », « on a quoi ce week-end ? » ; une seule question s'il manque le jour ou le nombre, « Annuler » ensuite. La liste, les prénoms et les noms viennent de la table privée de la maison.
 - `sensor.skynet_cerveau_agenda` : quatre semaines du planning, les réceptions validées et les sorties avec un lieu, pour les automatismes. `sensor.skynet_cerveau_agenda_lot` : ce que la maison doit écrire ; le cerveau n'écrit pas la liste.
