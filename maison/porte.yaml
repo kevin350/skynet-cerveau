@@ -16,7 +16,7 @@ sequence:
       c: "{{ {'lot': state_attr('sensor.skynet_cerveau_lot', 'lot'), 'e': state_attr('sensor.skynet_cerveau_lot', 'empreinte'), 'sorte': state_attr('sensor.skynet_cerveau_lot', 'sorte')} }}"
       ops: "{{ state_attr('sensor.skynet_cerveau_lot', 'ops') or [] }}"
       num: "{{ state_attr('sensor.skynet_cerveau_lot', 'numeros') or {} }}"
-      accepte: "{{ state_attr('sensor.skynet_cerveau_lot', 'accepte') or ops | map(attribute='s') | list }}"
+      accepte: "{{ state_attr('sensor.skynet_cerveau_lot', 'accepte') or [] }}"  # aucune de ces lignes n'en lit une autre : leur ordre peut changer à l'enregistrement
       par_lui: "{{ context.user_id is not none }}"
   - if: "{{ c.lot != lot or c.e != empreinte }}"
     then:

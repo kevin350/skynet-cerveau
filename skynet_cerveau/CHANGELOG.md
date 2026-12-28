@@ -1,3 +1,10 @@
+# 0.60.0
+
+- Le socle est branché : toute demande que la maison ne sait pas faire seule (échange, voix, sujet, rappel, agenda) passe par un seul chemin. Il cherche, prépare une proposition, la contrôle ; la maison écrit après l'appui ; il relit et dit ce qui a été fait.
+- Une proposition se corrige au doigt ou en parlant ; les corrections simples ne coûtent rien. Annuler et Refaire pour tout.
+- Les appuis n'attendent plus la fin d'une réponse de Claude.
+- Interrupteur sans nouvelle version : « ESSAI SOCLE OUI » / « ESSAI SOCLE NON ». Sans la liste des appuis, le chemin d'avant répond.
+
 # 0.59.5
 
 - Socle : le magasin d'un article est l'habituel, sauf si la demande en nomme un.
