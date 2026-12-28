@@ -361,7 +361,10 @@ class Lots:
                 if e["verbe"] == "ajouter":
                     g["ne"] = b.poser(dict(e["champs"], sorte=e["sorte"] or "note", etat="valide", confiance=DIT, plus=e["plus"]), qui="lui", lot=L["id"])[0]
                 else:
-                    a = b.chose(e["id"])
+                    e["id"] = self._id_de(L, e["id"])  # une chose née de ce même lot a maintenant son vrai numéro
+                    a = b.chose(e["id"]) if e["id"] else None
+                    if not a:
+                        continue
                     e["avant"] = {k: a[k] for k in ("titre", "debut", "fin", "lieu", "qui", "quantite", "unite", "prix", "etat", "plus")}
                     b.poser(dict(e["champs"], id=e["id"], **({"plus": dict(a["plus"], **e["plus"])} if e["plus"] else {}), **({"etat": "fait" if e["verbe"] == "cocher" else "retire"} if e["verbe"] != "changer" else {})), qui="lui", lot=L["id"])
                     if a["source"] in self.internes:

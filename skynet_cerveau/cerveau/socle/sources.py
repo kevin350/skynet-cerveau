@@ -618,6 +618,8 @@ class Agenda(Porteur):
             return self.sur_element(E, g, c)
         l, i, d = self._corps(E, c)
         q, f = str(g.get("quand") or ""), str(g.get("fin") or "")
+        if q:
+            self._jours(q, "")  # une date illisible est refusée, jamais écrite
         if q and d.get("f"):  # une absence déplacée garde sa durée
             a, _ = self._jours(q, "")
             d["f"] = (a + (dt.date.fromisoformat(d["f"]) - dt.date.fromisoformat(d["j"]))).isoformat()

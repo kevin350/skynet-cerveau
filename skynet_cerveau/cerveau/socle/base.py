@@ -20,7 +20,7 @@ import uuid
 
 from savoir import plat
 
-VERSION = 1
+VERSION = 2
 
 VIDES = set("le la les l un une des du de d a au aux et en dans sur pour par avec mon ma mes ton ta tes son sa ses ce cet cette ces que qui quoi quand est ai il elle on je tu me moi y ne pas plus faut faire fait ont ils qu se si ou".split())
 
@@ -65,6 +65,10 @@ CREATE TABLE sorte (nom TEXT PRIMARY KEY, plus TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE savoir_faire (nom TEXT PRIMARY KEY, texte TEXT NOT NULL, par TEXT NOT NULL DEFAULT 'depot', maj TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE ancien (fichier TEXT NOT NULL, cle TEXT NOT NULL, rang INTEGER NOT NULL, contenu TEXT NOT NULL, PRIMARY KEY (fichier, cle)) WITHOUT ROWID;
 CREATE TABLE ancien_fichier (fichier TEXT PRIMARY KEY, forme TEXT NOT NULL, nombre INTEGER NOT NULL, empreinte TEXT NOT NULL, lu_le TEXT NOT NULL) WITHOUT ROWID;
+"""
+SCHEMA_2 = """
+CREATE TABLE IF NOT EXISTS echange (le TEXT NOT NULL, sujet TEXT NOT NULL DEFAULT '', page TEXT NOT NULL DEFAULT '', lui TEXT NOT NULL, toi TEXT NOT NULL, corps TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS echange_sujet ON echange(sujet);
 """
 MOTS = "CREATE VIRTUAL TABLE mots USING fts5(texte, chose UNINDEXED, tokenize = 'unicode61 remove_diacritics 2', prefix = '3 4')"
 
@@ -127,6 +131,8 @@ class Base:
             raise RuntimeError(f"base plus récente ({v}) que le code ({VERSION})")
         if v < 1:
             self.db.executescript("BEGIN;" + SCHEMA_1 + "PRAGMA user_version=1;COMMIT;")
+        if v < 2:  # la conversation, une seule, rangée par sujet
+            self.db.executescript("BEGIN;" + SCHEMA_2 + "PRAGMA user_version=2;COMMIT;")
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='mots'").fetchone():
             try:
                 self.db.execute(MOTS)
