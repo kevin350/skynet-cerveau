@@ -22,9 +22,15 @@ def _obj(p):
 VERBES = ["ajouter", "changer", "retirer", "cocher", "lier", "delier"]
 GESTE = _obj({"verbe": {"type": "string", "enum": VERBES}, "sorte": _T, "ref": _T, "titre": _T, "quand": _T, "fin": _T, "lieu": _T, "qui": _T, "quantite": _N, "unite": _T, "prix": _N, "ou": _T,
               "detail": _T, "pourquoi": _T, "vers": _T, "regle": _T, "apres": _T})
-SCHEMA = _obj({"reponse": _T, "gestes": {"type": "array", "items": GESTE}, "clair": {"type": "boolean"}, "question": _T, "choix": {"type": "array", "items": _T}})
+SCHEMA = _obj({"reponse": _T, "gestes": {"type": "array", "items": GESTE}, "clair": {"type": "boolean"}, "question": _T, "choix": {"type": "array", "items": _T}, "ordre": _T})
 
 CONSIGNE = """Tu prépares ce que {prenom} demande, en entier. Tu rends une réponse et des gestes ; il verra une seule liste, qu'il peut retoucher ligne par ligne, puis il dira un seul Oui. La maison écrit ensuite, et le résultat est relu.
+
+Chercher d'abord
+- Les données jointes sont l'essentiel du moment. S'il manque quoi que ce soit, cherche avec tes outils, plusieurs à la fois, et avec d'autres mots si la première recherche ne donne rien. « Je ne sais pas » seulement après avoir cherché aux deux ou trois endroits possibles.
+- Il dicte ou écrit vite : mots mal entendus, pas de « ? ». « Elle », « ça », « celui-ci » = ce dont il parlait juste avant ou le sujet d'où il parle.
+- Une question : réponds, sans geste, en trois ou quatre lignes, avec la date des faits qui comptent. S'il t'apprend quelque chose, tires-en les gestes utiles ; une règle qui restera vraie des mois = ajouter un « savoir ».
+- Un ordre à la maison (volets, chauffage, robot, musique, écran à ouvrir, annonce) ne passe pas par les gestes : « ordre » = la phrase à dire à la maison. Vide sinon.
 
 Les gestes
 - ajouter, changer, retirer, cocher, lier, delier. Autant de gestes qu'il en faut : trente articles = trente gestes. Jamais une liste entière dans un seul texte : une chose = un geste.
@@ -61,31 +67,71 @@ INDICES = {"reception": "recoit reception invite invites repas anniversaire aper
            "achat": "acheter achat modele comparer prix cadeau choisir commander", "rendez_vous": "rdv rendez vous docteur coiffeur garage ecole", "travaux": "mur travaux devis macon artisan reparer peinture installer", "projet": "projet organiser prevoir preparer voyage vacances"}
 
 
+class Vue:
+    """Ce que Claude voit : des choses courtes, désignées par c1, c2… Ce qu'il trouve en cherchant reçoit aussi une référence, donc peut être changé."""
+
+    def __init__(self, travail):
+        self.t, self.b, self.R, self._r = travail, travail.b, {}, {}
+
+    def ref(self, c):
+        if c["id"] not in self._r:
+            self._r[c["id"]] = f"c{len(self.R) + 1}"
+            self.R[self._r[c["id"]]] = c["id"]
+        return self._r[c["id"]]
+
+    def court(self, c, m=600):
+        x = {"ref": self.ref(c), "sorte": c["sorte"], "titre": c["titre"], "etat": None if c["etat"] == "valide" else {"propose": "pas réglé", "parti": "parti"}.get(c["etat"], c["etat"]), "quand": (c["debut"] or "")[:16], "fin": (c["fin"] or "")[:16],
+             "lieu": c["lieu"], "qui": c["qui"], "quantite": dire_quantite(c["quantite"], c["unite"] or "") if c["quantite"] is not None else None}
+        x.update({k: v[:m] if isinstance(v, str) else v for k, v in c["plus"].items() if not k.startswith("_") and k not in ("tags", "cle", "la", "lo", "lien", "uid", "id", "nombre", "corps", "relance", "apres")})
+        return {k: v for k, v in x.items() if v not in (None, "", [])}
+
+    # ---- les outils de Claude sur la base : lecture seule
+    OUTILS = [
+        {"name": "trouver", "description": "Cherche dans tout ce que Skynet garde, par mots simples : rappels et routines, mails (60 jours), agenda, sujets et ce qu'ils contiennent, courses, recettes, colis, magasins, ce qu'il a dit. Rend des références utilisables dans les gestes. « sorte » facultative : "
+         "rappel, routine, mail, evenement, sujet, article, recette, colis, magasin, savoir, attente, achat, note… Mots vides = tout ce qui est ouvert dans cette sorte. « fini » vrai = aussi ce qui est fait ou passé.",
+         "input_schema": {"type": "object", "properties": {"mots": _T, "sorte": _T, "fini": {"type": "boolean"}}, "required": ["mots"]}},
+        {"name": "ouvrir", "description": "Ouvre une chose en entier par sa référence : tout ce qu'elle contient, ce qui y est lié, son histoire. Pour un mail : son texte complet et ses pièces jointes.", "input_schema": {"type": "object", "properties": {"ref": _T}, "required": ["ref"]}},
+        {"name": "prix", "description": "Les prix relevés d'un produit dans ses magasins, avec leur date, et ses derniers achats.", "input_schema": {"type": "object", "properties": {"produit": _T}, "required": ["produit"]}}]
+
+    def executer(self, nom, e, ailleurs=None):
+        """ailleurs(nom, entrée) : les outils de l'app (appareils, historique, Gmail, mail ouvert…)."""
+        e = e if isinstance(e, dict) else {}
+        if nom == "trouver":
+            S = [plat(e["sorte"]).replace(" ", "_")] if e.get("sorte") else None
+            etats = None if e.get("fini") else OUVERTS
+            L = self.b.chercher(e.get("mots") or "", S, 40, etats, large=True) if (e.get("mots") or "").strip() else self.b.choses(S, etats or OUVERTS, n=60)
+            if not L and not e.get("fini"):
+                L = self.b.chercher(e.get("mots") or "", S, 15, None, large=True)
+            return json.dumps([self.court(c, 240) for c in L if c["etat"] != "retire"][:40], ensure_ascii=False)[:9000] if L else "Rien trouvé avec ces mots.", False
+        if nom == "ouvrir":
+            c = self.b.chose(self.R.get(e.get("ref"), ""))
+            if not c:
+                return "Référence inconnue : cherche d'abord.", True
+            if c["source"] == "mails" and ailleurs:
+                return ailleurs("ouvrir_mail", {"uid": c["ref"]})
+            f = self.b.fiche(c["id"])
+            return json.dumps({"chose": self.court(c, 4000), "contient": [self.court(x) for x in f["contient"] if x["etat"] != "retire"], "avec": [self.court(x, 240) for x in f["avec"] if x["etat"] != "retire"][:20], "dans": [self.court(x, 240) for x in f["dans"]],
+                               "histoire": [f"{h['le'][:16]} {h['qui']} : {h['quoi']}" for h in f["histoire"][:10]]}, ensure_ascii=False)[:12000], False
+        if nom == "prix":
+            P = {o: p for o, k in (("Drive", "D"), ("Biocoop", "B")) if (p := self.t.sav.prix(e.get("produit") or "", None, None, k))["prix"] is not None}
+            A = [dict(f["valeur"], produit=f["sur"][8:]) for f in self.b.faits(attribut="achat") if set(cle(e.get("produit") or "¤").split()) <= set(f["sur"][8:].split())][:6]
+            return json.dumps({"prix": P, "derniers_achats": A}, ensure_ascii=False) if P or A else "Aucun prix relevé : à estimer, en le disant.", False
+        return ailleurs(nom, e) if ailleurs else ("Outil inconnu.", True)
+
+
 class Travail:
     def __init__(self, base, registre, savoirs, lots, cerveau=None, prenom="lui"):
-        """cerveau(consigne, donnees, demande, schema) → l'objet rendu par Claude. None : hors ligne, seuls les lots simples se préparent."""
+        """cerveau(consigne, donnees, demande, schema, vue) → l'objet rendu par Claude. None : hors ligne, seuls les lots simples se préparent."""
         self.b, self.reg, self.sav, self.lots, self.cerveau, self.prenom = base, registre, savoirs, lots, cerveau, prenom
         for k, t in SAVOIRS_FAIRE.items():
             base.regler_savoir_faire(k, t, "depot")
 
     # ------------------------------------------------------------ chercher
-    def dossier(self, demande, sujet=None, large=True):
-        """Ce que Claude reçoit : la fiche du sujet, ce qui y ressemble, les jours, les goûts, les tournées, les prix utiles. Rend (données, références)."""
-        b, n, R, D = self.b, self.b.horloge(), {}, {}
-
-        def ref(c):
-            for k, v in R.items():
-                if v == c["id"]:
-                    return k
-            R[f"c{len(R) + 1}"] = c["id"]
-            return f"c{len(R)}"
-
-        def court(c):
-            p = c["plus"]
-            x = {"ref": ref(c), "sorte": c["sorte"], "titre": c["titre"], "etat": None if c["etat"] == "valide" else {"propose": "pas réglé", "parti": "parti"}.get(c["etat"], c["etat"]), "quand": (c["debut"] or "")[:16], "fin": (c["fin"] or "")[:16],
-                 "lieu": c["lieu"], "qui": c["qui"], "quantite": dire_quantite(c["quantite"], c["unite"] or "") if c["quantite"] is not None else None}
-            x.update({k: v for k, v in p.items() if not k.startswith("_") and k not in ("tags", "cle", "la", "lo", "lien", "uid", "id", "nombre", "corps")})
-            return {k: v for k, v in x.items() if v not in (None, "", [])}
+    def dossier(self, demande, sujet=None, plus=None):
+        """Ce que Claude reçoit d'office : la fiche du sujet, ce qui y ressemble, les jours, les goûts, les tournées. Rend (données, vue) ; il cherche le reste lui-même."""
+        b, n, D = self.b, self.b.horloge(), dict(plus or {})
+        vue = Vue(self)
+        court, R = vue.court, vue.R
         s = b.chose(sujet) if sujet else None
         if s:
             f = b.fiche(sujet)
@@ -118,23 +164,23 @@ class Travail:
         T = set(plat(demande + " " + ((s or {}).get("titre") or "") + " " + ((s or {}).get("sorte") or "")).split())
         noms = [k for k, m in INDICES.items() if T & set(m.split())] or ["projet"]
         D["savoir_faire"] = {k: b.savoir_faire(k) for k in noms[:3]}
-        return {k: v for k, v in D.items() if v not in (None, [], {})}, R
+        return {k: v for k, v in D.items() if v not in (None, [], {})}, vue
 
     # ------------------------------------------------------------ préparer
     def consigne(self):
         S = sorted(k for k in self.reg.par_sorte if k not in ("mail", "colis", "routine", "anniversaire", "magasin", "etape")) + ["achat", "attente", "note", "apres"]
         return CONSIGNE.replace("{prenom}", self.prenom).replace("{sortes}", ", ".join(S))
 
-    def demander(self, demande, sujet=None):
+    def demander(self, demande, sujet=None, plus=None):
         """→ {lot, reponse, question, choix}. Une réponse sans geste n'est pas un lot."""
         simple = self.simple(demande)
         if simple:
             return simple
         if not self.cerveau:
             return {"lot": None, "reponse": "", "question": "", "choix": []}
-        D, R = self.dossier(demande, sujet)
-        o = self.cerveau(self.consigne(), json.dumps(D, ensure_ascii=False), demande, SCHEMA)
-        return self.depuis_claude(o, R, demande, sujet)
+        D, vue = self.dossier(demande, sujet, plus)
+        o = self.cerveau(self.consigne(), json.dumps(D, ensure_ascii=False), demande, SCHEMA, vue)
+        return dict(self.depuis_claude(o, vue.R, demande, sujet), ordre=o.get("ordre") or "")
 
     def depuis_claude(self, o, R, demande, sujet=None):
         """Les références inventées sont écartées et dites ; elles ne touchent jamais autre chose."""

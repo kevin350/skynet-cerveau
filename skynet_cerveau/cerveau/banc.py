@@ -40,6 +40,10 @@ class Banc:
             m = re.match(r"VRAI\s+([\d.]+)", t)
             self.actif = True
             threading.Thread(target=self.vrai, args=(float(m[1]) if m else 1.0,), daemon=True).start()
+        elif t.startswith("SOCLE") and not self.actif:  # 0.59.0 : le socle de la refonte, sur une copie en mémoire des listes ; rien n'est écrit nulle part
+            m = re.match(r"SOCLE\s+([\d.]+)", t)
+            self.actif = True
+            threading.Thread(target=self.socle, args=(float(m[1]) if m else 1.0,), daemon=True).start()
         elif t.startswith("STOP"):
             self.actif = False
         elif t.startswith("GO") and not self.actif:
@@ -90,6 +94,50 @@ class Banc:
                 total += x.get("eur") or 0
                 self.res.append(x)
                 self.publier("en cours")
+        finally:
+            self.actif = False
+            self.publier("fini")
+
+    def socle(self, budget):
+        """Une demande peut être du JSON : {"q": phrase, "s": mots du sujet d'où il parle, "fil": [{"lui", "toi"}…]}."""
+        import outils
+        import reflexion
+        from socle import essai
+        c, o, total = self.c, self.o, 0.0
+        O = o["OUTILS"]
+        try:
+            n, t0 = o["maintenant"](c.tz), time.time()
+            ph = essai.photo(c.ha)
+            O.log(f"essai du socle : photo de {len(ph['listes'])} listes en {time.time() - t0:.1f} s")
+            T = c.savoir.table() or {}
+            for brut in self.questions[len(self.res):]:
+                if not self.actif or total > budget - 0.2:
+                    break
+                d = json.loads(brut) if brut.startswith("{") else {"q": brut}
+                x, t0, vus, eur = {"q": d["q"]}, time.time(), [], [0.0, 0]
+
+                def tete(consigne, donnees, demande, schema, vue):
+                    t = outils.Outils(c, O, n)
+
+                    def executer(nom, e):
+                        vus.append(nom + " " + " ".join(str(v) for v in (e or {}).values())[:60])
+                        return vue.executer(nom, e, t.executer)
+                    r, usd, k = reflexion.converser(O, c.opts, c.dep, n.date().isoformat(), "essai", "claude-sonnet-5-6", "medium", consigne, "Données du moment :\n" + donnees, "Il te dit : " + demande, schema,
+                                                    vue.OUTILS + [y for y in outils.DEFINITIONS if y["name"] not in ("chercher", "ouvrir_mail", "maison")] + [outils.WEB], executer, 16000)
+                    eur[0], eur[1] = usd, k
+                    return r
+                try:
+                    x.update(essai.essayer(ph, d["q"], d.get("s"), tete, (c.opts.get("prenom") or "lui").strip(), lambda: o["maintenant"](c.tz), {"vos_derniers_echanges": d.get("fil"), "a_savoir_sur_la_maison": T.get("pour_claude")}))
+                except Exception as ex:
+                    x["erreur"] = f"{type(ex).__name__} : {ex}"[:300]
+                    traceback.print_exc()
+                x.update(sec=round(time.time() - t0, 1), eur=round(eur[0], 4), tours=eur[1], outils=vus[:14])
+                total += eur[0]
+                self.res.append(x)
+                self.publier("en cours")
+        except Exception as ex:
+            self.res.append({"q": "(essai)", "erreur": f"{type(ex).__name__} : {ex}"[:300]})
+            traceback.print_exc()
         finally:
             self.actif = False
             self.publier("fini")

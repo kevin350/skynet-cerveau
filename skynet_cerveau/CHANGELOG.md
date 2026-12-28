@@ -1,3 +1,8 @@
+# 0.59.0
+
+- Le socle de la refonte (dossier « socle ») est présent dans l'app, pas branché : aucun changement à l'usage, aucun fichier créé.
+- Banc : « ESSAI BANC SOCLE 2 » fait préparer des demandes par le socle sur une copie en mémoire des listes. Rien n'est écrit dans la maison.
+
 # 0.58.1
 
 - Le plafond de dépense peut être relevé pour la journée en cours seulement (« ESSAI PLAFOND 15 », 20 € au plus).
