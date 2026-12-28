@@ -1,3 +1,8 @@
+# 0.56.4
+- « Pourquoi le mode invité est allumé ? », « le mode invité, c'est pour qui ? » : réponse sans Claude, d'après l'agenda et les heures réglées dans la maison (pour qui, depuis quand, jusqu'à quand), avec « Couper ». Réglé à la main, ou coupé avant l'heure : c'est dit aussi.
+- Une question sur la maison qui va jusqu'à Claude lui donne toujours l'agenda d'aujourd'hui et de demain, heures de fin comprises.
+- « Retire le mode invité stp pour aujourd'hui » est compris.
+
 # 0.56.3
 - « On garde le rappel » retire ce qui était préparé ; ce qui dépend d'une réponse attend la réponse, pas l'envoi ; adresse d'un nouveau magasin rangée au bon endroit.
 

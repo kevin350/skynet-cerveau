@@ -53,7 +53,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.56.3"
+VERSION = "0.56.4"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -3096,6 +3096,7 @@ def officiel(url):
 
 FAMILLE_PILES = re.compile(r"^sensor\.(sonde_|h5075_|heiman_|capteur_\d|ewelink_|sonde_exterieure).*batter", re.I)
 NOM_PILE = re.compile(r"\s+(batterie\+?|battery( level)?|niveau de batterie)$", re.I)
+INVITE = {"on": "binary_sensor.invite_a_la_maison", "debut": "input_datetime.invite_debut", "fin": "input_datetime.invite_fin", "pose": "input_text.skynet_agenda_invite"}
 MODES = ["binary_sensor.invite_a_la_maison", "input_datetime.invite_fin", "input_boolean.clim_en_manuel",
          "input_boolean.recharge_bmw_pause_securite", "input_datetime.cameras_silence_jusqu_a"]
 
@@ -9704,6 +9705,7 @@ class Cerveau:
                 une = self.affaires.detail_question(texte)
                 if une:
                     faits["affaire_dont_il_parle"] = une
+            ag = None
             try:
                 ag = self.lire_agenda(n)
                 if ag:
@@ -9848,6 +9850,15 @@ class Cerveau:
                 log("question : choix des mails impossible :", e)
             if de_maison:
                 legers = {k: v for k, v in legers.items() if k in ("maintenant", "calendrier", "meteo", "maison_en_clair", "regles_maison", "carnet", "echange_precedent")}
+                if faits.get("agenda_du_foyer"):  # 0.56.4 : le mode invité, le 22° ou les robots suivent l'agenda : aujourd'hui et demain, toujours
+                    legers["agenda_du_foyer"] = faits["agenda_du_foyer"][:2]
+                if "invite" in mq["sujets"]:
+                    try:
+                        ri = self.pourquoi_invite(ag, n)[0] if ag else None
+                        if ri:
+                            legers["mode_invite_raison"] = " ".join(x.rstrip(".") + "." for x in ri if x)
+                    except Exception as ex:
+                        log("mode invité : raison pas lue :", ex)
             elif self.opts.get("questions_themes", True):
                 legers = alleger_themes(legers, ["mails", "rappels", "carnet", "dossiers"] if large else self.themes)
                 if large:
@@ -10607,6 +10618,9 @@ class Cerveau:
         a = self.lire_agenda(n)
         if not a:
             return None
+        if agenda.demande_pourquoi_invite(t):  # 0.56.4 : la réponse est dans l'agenda, pas dans l'état de la maison
+            r, on = self.pourquoi_invite(a, n)
+            return agenda._rep(r[0], r[1], (), [{"nom": "Couper le mode invité", "mot": "Couper", "phrase": "coupe le mode invité"}] if on else (), sources=[{"quoi": "Ton agenda et la maison", "detail": "Mode invité"}]) if r else None
         at = self.etat.get("agenda_attend") or {}
         at = at if time.time() - (at.get("t") or 0) < 240 and bool(at.get("essai")) == essai else {}
         d = None
@@ -10657,6 +10671,13 @@ class Cerveau:
         elif L:
             r["essentiel"] = "Essai : " + r["essentiel"][:1].lower() + r["essentiel"][1:]
         return r
+
+    def pourquoi_invite(self, a, n):
+        """((la raison, le complément), allumé ?), ou (None, False) si la maison ne répond pas."""
+        E = {k: (self.ha.etat(v) or {}).get("state") for k, v in INVITE.items()}
+        if E["on"] not in ("on", "off"):
+            return None, False
+        return agenda.raison_invite(a, E["on"] == "on", E["debut"], E["fin"], E["pose"], n), E["on"] == "on"
 
     def avec_agenda(self, r, texte, n):
         q = quel_jour(nu(dit_autrement(texte)))

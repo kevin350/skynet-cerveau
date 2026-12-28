@@ -160,7 +160,7 @@ class Agenda:
         for i in range(jours):
             d = n.date() + dt.timedelta(days=i)
             k = cle(d)
-            x = [self.ligne(e) for e in self.evs(k)] + [f"rendez-vous {r['deb'][11:16]} {r.get('p') or ''}" + (f" pour {r['q']}" if r.get("q") else "") for r in self.rdvs(k)]
+            x = [self.ligne(e) + (f", jusqu'à {e['fi']}" if e.get("fi") else "") + (", mode invité accepté" if e["t"] == "r" and e.get("inv") == 1 else "") for e in self.evs(k)] + [f"rendez-vous {r['deb'][11:16]} {r.get('p') or ''}" + (f" pour {r['q']}" if r.get("q") else "") for r in self.rdvs(k)]
             out.append(f"{JL[d.weekday()]} {d.day} {MA[d.month - 1]} : {self.resume(k)}" + (" ; " + " ; ".join(x) if x else ""))
         for e in sorted(self.ev, key=lambda e: e["j"]):
             if e["j"] > cle(n.date() + dt.timedelta(days=jours - 1)):
@@ -198,6 +198,52 @@ class Agenda:
              if e["t"] in "vs" and e.get("l") and re.fullmatch(r"\d\d:\d\d", e.get("h") or "") and f"{e['j']} {e['h']}" > f"{n:%Y-%m-%d %H:%M}" and lit(e["j"]) <= d0 + dt.timedelta(days=14)]
         dort = [cle(b.date()) for e, a, b in rec if e.get("do")]
         return {"jours": "|".join([cle(d0), K, A, F, X, R]), "invites": I[:6], "departs": L[:6], "dort": dort[:4]}
+
+
+# -- 0.56.4 : pourquoi le mode invité est allumé (ou ne l'est plus)
+_POURQUOI_INVITE = re.compile(r"\b(?:pourquoi|comment ca se fait|pour (?:quelle raison|qui|quoi)|a cause de (?:qui|quoi)|qui (?:a|est ce qui a)|c est qui|d ou (?:ca )?vient|(?:quelle|la) raison)\b")
+# il parle d'autre chose que de sa cause : ce que le mode change, une proposition, un autre jour
+_PAS_LA_CAUSE = re.compile(r"\b(?:robots?|aspirateurs?|volets?|chauffage|clim|annonces?|cameras?|alertes?|sirenes?|sapin|musique|reveil|propos\w*|demain|hier|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b")
+
+
+def demande_pourquoi_invite(texte):
+    t = plat(texte)
+    return bool(re.search(r"\bmodes? invites?\b", t) and _POURQUOI_INVITE.search(t) and not _PAS_LA_CAUSE.search(t))
+
+
+def raison_invite(ag, on, debut, fin, pose, n):
+    """(la réponse, le complément). debut, fin : les heures réglées dans la maison ; pose : ce que l'agenda y a mis (« id|début|fin »). Rien n'est deviné :
+    les heures de l'agenda et celles de la maison sont les mêmes, ou c'est quelqu'un qui l'a réglé."""
+    p = (str(pose or "").split("|") + ["", "", ""])[:3]
+    d, f = str(debut or ""), str(fin or "")
+    e = next((x for x in ag.ev if x["id"] == p[0] and x["t"] == "r"), None) if p[0] else None
+    hm = lambda x: x[11:16]
+
+    def jour(x):
+        try:
+            return quel(lit(x[:10]), n.date())
+        except ValueError:
+            return ""
+    a = lambda x: ("" if jour(x) == "aujourd'hui" else jour(x) + " ") + f"à {hm(x)}"
+
+    def jusqua(x):
+        if hm(x) in ("00:00", "23:59"):  # minuit d'une réception : la fin de la veille
+            j = jour(cle(lit(x[:10]) - dt.timedelta(days=1)) if hm(x) == "00:00" else x)
+            return "jusqu'à " + ("" if j == "aujourd'hui" else j + " ") + "minuit"
+        return "jusqu'à " + ("" if jour(x) == "aujourd'hui" else jour(x) + " ") + hm(x)
+    qui = lambda x: ag.dire(x).replace("On reçoit ", "vous recevez ", 1)
+    pour = f"{qui(e)} {jour(e['j'])}" if e else ""
+    if on:
+        if e and p[1] == d and p[2] == f:
+            defaut = "" if e.get("h") else ", l'heure mise d'office quand l'arrivée n'est pas notée"
+            return f"Parce que {pour}", f"C'est dans ton agenda, et tu avais dit oui au mode invité. Allumé {a(d)}{defaut}, {jusqua(f)}"
+        return "Il a été allumé à la main, pas par l'agenda", (f"Allumé {a(d)}, " if len(d) > 15 else "") + jusqua(f) if len(f) > 15 else ""
+    k = f"{n:%Y-%m-%d %H:%M:%S}"
+    if e and p[1] == d and p[1] <= f < p[2] and p[1] <= k < p[2]:
+        return "Il n'est plus allumé", f"Il l'était parce que {pour}, prévu {jusqua(p[2])} ; il a été coupé {a(f)}"
+    if e and p[1] == d and p[2] == f and k < d:
+        return "Il n'est pas allumé", f"Il s'allumera {a(d)}, parce que {pour}"
+    return "Il n'est pas allumé", ""
 
 
 def heure(e, defaut="00:00"):

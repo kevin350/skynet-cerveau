@@ -46,7 +46,7 @@ def annonce(texte, noms=(), prenom=""):
 
 INVITE_ON = re.compile(r"^(?:(?:active|allume|mets|lance|passe en|mets la maison en|demarre) )?(?:le )?mode invites?\b(.*)$|^on a (?:des|un|de l) invites?\b(.*)$|^(?:il y a|on a) (?:du monde|quelqu un) qui dort(?: a la maison)?\b(.*)$")
 INVITE_ETAT = re.compile(r"^(?:le )?mode invites? (?:(?:est|c est|il est) )?(?:toujours |encore |bien )?(?:actif|active|allume|en cours|en marche|lance|mis|eteint|coupe|desactive|fini|termine)\b")
-INVITE_OFF = re.compile(r"^(?:coupe|arrete|eteins?|desactive|enleve|retire|stoppe|annule) (?:le )?mode invites?$|^(?:les |l )?invites? (?:sont|est) partis?$|^fin du mode invites?$")
+INVITE_OFF = re.compile(r"^(?:(?:il )?faut (?:que tu )?|tu (?:me )?|me )?(?:coupe[rs]?|arrete[rs]?|eteins?|eteindre|eteignes|desactive[rs]?|enleve[rs]?|retire[rs]?|stoppe[rs]?|annule[rs]?) (?:moi )?(?:le )?mode invites?(?: (?:pour )?(?:aujourd hui|ce matin|cet apres midi|ce soir|la journee|le moment|l instant|tout de suite|stp|svp|s il te plait|merci))*$|^(?:les |l )?invites? (?:sont|est) partis?$|^fin du mode invites?$")
 
 
 def invite(texte, n):
