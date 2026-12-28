@@ -82,14 +82,14 @@ class Sujet:
 
     # ------------------------------------------------------------ ce qui vit dedans
     def morceaux(self, id):
-        """Tout ce qui est dans le sujet, et où ça en est : a_demander, prete, guet, decide, fait. C'est aussi ce que montre l'écran."""
+        """(Les étapes écrites d'avance, robot ou repas à chaque réception, n'en sont plus : c'est lui qui voit ce qu'il faut.)
+        Tout ce qui est dans le sujet, et où ça en est : a_demander, prete, guet, decide, fait. C'est aussi ce que montre l'écran."""
         L, vus = [], set()
         for c in self.b.lies(id, "dans", "de") + [x for x in self.b.lies(id, sens="de") + self.b.lies(id) if x["lien"] not in ("dans", "pas_pareil", "preuve")]:
-            if c["id"] in vus or c["id"] == id or c["etat"] == "retire" or c["sorte"] in TETES and not (c["sorte"] == "evenement" and c["lien"] in ("dans", "vient_de")):
+            if c["id"] in vus or c["id"] == id or c["etat"] == "retire" or c["sorte"] == "etape" or c["sorte"] in TETES and not (c["sorte"] == "evenement" and c["lien"] in ("dans", "vient_de")):
                 continue
             vus.add(c["id"])
-            ou = "fait" if c["etat"] in ("fait", "abandonne", "perime", "remplace") else {"question": "a_demander", "prete": "prete", "guet": "guet", "attente": "guet"}.get(c["sorte"]) or \
-                ("a_demander" if c["sorte"] == "etape" and c["etat"] == "propose" else "decide")
+            ou = "fait" if c["etat"] in ("fait", "abandonne", "perime", "remplace") else {"question": "a_demander", "prete": "prete", "guet": "guet", "attente": "guet"}.get(c["sorte"]) or "decide"
             L.append(dict(c, ou=ou))
         return L
 

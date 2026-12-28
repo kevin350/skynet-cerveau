@@ -49,12 +49,16 @@ def missions(base, L, liens=None):
             P = m.get("propositions") or []
             r = base.par_ref("rappels", par_mission.get(m["id"])) if m["id"] in par_mission else None
             s = r or ressemble(base, m["titre"], m.get("demande"))
+            s = next((t for t in base.lies(s["id"], "dans") if t["etat"] in OUVERTS), s) if s and s["sorte"] == "rappel" else s  # préparé pour un rappel : ça va dans le sujet du rappel
+            mail = m.get("mail") or {}
             genre = "choix" if m.get("forme") == "choix" or P else "mail" if m.get("mail") else "texte"
             lignes = [" · ".join(str(y) for y in (p.get("titre"), p.get("budget"), p.get("pourquoi"), p.get("lien")) if y) for p in P] or [str(x) for x in m.get("etapes") or []]
+            if mail.get("texte"):
+                lignes = [f"Objet : {mail.get('sujet') or ''}"] + [x for x in str(mail["texte"]).split("\n") if x.strip()]
             choisi = P[m["choix"]].get("titre") if P and isinstance(m.get("choix"), int) and m["choix"] < len(P) and m["statut"] == "choisie" else None
             x = {"sorte": "prete", "titre": m["titre"][:160], "source": "entrer", "ref": "m/" + m["id"], "etat": "valide", "confiance": PROUVE,
-                 "plus": {k: v for k, v in {"genre": genre, "lignes": lignes[:8], "resume": m.get("resume"), "suppose": m.get("hypotheses"), "choisi": choisi, "contexte": m.get("contexte"), "mail": m.get("mail"),
-                                            "question": None if choisi or not P else "Lequel tu prends ?"}.items() if v}}
+                 "plus": {k: v for k, v in {"genre": genre, "lignes": lignes[:30 if mail else 8], "resume": m.get("resume"), "suppose": m.get("hypotheses"), "choisi": choisi, "contexte": m.get("contexte"), "mail": m.get("mail"),
+                                            "question": "Tu le relis et tu l'envoies ?" if mail else None if choisi or not P else "Lequel tu prends ?"}.items() if v}}
             i = _ranger(base, x, s and s["id"], m["titre"])
             k = s["id"] if s else i
             if genre == "choix" and k in vus:
@@ -75,6 +79,8 @@ def affaires(base, L):
             _ranger(base, {"sorte": "note", "titre": "Où on en est", "source": "entrer", "ref": "a/" + a["id"], "etat": "valide", "confiance": DEDUIT, "plus": {"detail": a.get("resume") or ""}}, s["id"])
             for k, v in enumerate(a.get("a_verifier") or []):
                 y = ressemble(base, v.get("texte")) if a.get("parties") else None  # une affaire en plusieurs parties : chaque question va dans la sienne
+                if a.get("parties") and not y:
+                    continue  # on ne sait pas de quelle partie elle parle : pas rangée au hasard
                 _ranger(base, {"sorte": "question", "titre": str(v.get("texte"))[:160], "source": "entrer", "ref": f"a/{a['id']}/{k}", "etat": "valide", "confiance": DEDUIT, "plus": {"detail": v.get("pourquoi") or ""}}, y["id"] if y and y["sorte"] in ("sujet", "evenement") else s["id"])
 
 
