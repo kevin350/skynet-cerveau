@@ -66,6 +66,13 @@ def quantite(t):
 def en_paquets(g):
     """Le compteur « ×N » : dit tel quel, ou « 6 boîtes », ou « 2 » tout court. 8 tranches ou 44 galettes ne sont pas des paquets."""
     q, u = g.get("quantite"), cle(g.get("unite"))
+    if g.get("nombre"):  # « ×6 » et « 6 boîtes » : une seule fois
+        if u in PAQUETS or not u and q == g["nombre"]:
+            g.pop("quantite", None)
+            g.pop("unite", None)
+        d = quantite(g.get("detail"))
+        if d and d[0] == g["nombre"] and cle(d[1]) in PAQUETS:
+            g.pop("detail")
     if not g.get("nombre") and q is not None and 0 < float(q) <= 99 and float(q) == int(q) and (u in PAQUETS or not u and float(q) <= 24):
         g["nombre"] = int(q)
         g.pop("quantite", None)

@@ -228,6 +228,14 @@ W.cerveau = tete
 r = W.demander("peindre")
 W.cerveau = None
 ok("une ligne refusée par la maison est refaite avant d'être montrée, une seule fois", len(tours) == 2 and "Il me faut un jour" in tours[1] and T.lire(r["lot"])["gestes"][0]["etat"] == "a_faire")
+g = T.lire(T.preparer("x", [A("Thon", nombre=6, quantite=6, unite="boîtes", detail="6 boîtes"), A("Galettes", nombre=4, quantite=32, unite="galettes")]))["gestes"]
+ok("« ×6 » et « 6 boîtes » : dit une seule fois", "quantite" not in g[0] and "detail" not in g[0] and g[1]["quantite"] == 32, g)
+from socle.travail import Vue  # noqa: E402
+ml = lambda t, o, r, de="Vidéo": i(o, {"de": de, "titre": t, "recu": r, "bref": t + ".", "tas": "info"}, st="completed")
+ha3, s3 = monde(**{"todo.skynet_mails": [ml("Essai Trucflix", "Vous avez souscrit à Trucflix", "23/12 20:30"), ml("Trucflix résilié", "Modification de votre abonnement Trucflix", "23/12 20:31"), ml("Autre chose", "Votre avis", "24/12 10:00")]})
+V3 = Vue(s3.travail)
+r = {c["titre"]: V3.court(c).get("depuis_ce_mail") for c in s3.base.choses("mail", ("fait",))}
+ok("un mail se lit avec celui qui l'a suivi", len(r["Essai Trucflix"] or []) == 1 and "résilié" in r["Essai Trucflix"][0] and not r["Autre chose"] and not r["Trucflix résilié"], r)
 print("La nuit")
 R = s.nuit()
 ok("la nuit passe", s.base.saine() and R["perimes"] == 0)

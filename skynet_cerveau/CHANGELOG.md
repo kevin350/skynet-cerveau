@@ -1,3 +1,7 @@
+# 0.59.4
+
+- Socle : un mail est lu avec ceux du même expéditeur qui l'ont suivi (abonnement pris puis résilié, commande puis livraison) ; quantité dite une seule fois.
+
 # 0.59.3
 
 - Socle : une réponse de Claude sans la forme voulue est redemandée une fois (essai seulement), agenda réservé à ce qui en est, titres écrits comme à l'écran.

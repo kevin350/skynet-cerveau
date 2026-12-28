@@ -76,7 +76,7 @@ class Vue:
     """Ce que Claude voit : des choses courtes, désignées par c1, c2… Ce qu'il trouve en cherchant reçoit aussi une référence, donc peut être changé."""
 
     def __init__(self, travail):
-        self.t, self.b, self.R, self._r = travail, travail.b, {}, {}
+        self.t, self.b, self.R, self._r, self._m = travail, travail.b, {}, {}, None
 
     def ref(self, c):
         if c["id"] not in self._r:
@@ -88,7 +88,23 @@ class Vue:
         x = {"ref": self.ref(c), "sorte": c["sorte"], "titre": c["titre"], "etat": None if c["etat"] == "valide" else {"propose": "pas réglé", "parti": "parti"}.get(c["etat"], c["etat"]), "quand": (c["debut"] or "")[:16], "fin": (c["fin"] or "")[:16],
              "lieu": c["lieu"], "qui": c["qui"], "quantite": dire_quantite(c["quantite"], c["unite"] or "") if c["quantite"] is not None else None}
         x.update({k: v[:m] if isinstance(v, str) else v for k, v in c["plus"].items() if not k.startswith("_") and k not in ("tags", "cle", "la", "lo", "lien", "uid", "id", "nombre", "corps", "relance", "apres")})
+        if c["sorte"] == "mail":
+            x["depuis_ce_mail"] = self.suite(c)
         return {k: v for k, v in x.items() if v not in (None, "", [])}
+
+    def suite(self, c):
+        """Ce que le même expéditeur a écrit après, sur la même chose : un mail d'inscription se lit avec celui qui l'annule, une commande avec sa livraison."""
+        if self._m is None:  # les mots de chaque mail, une fois ; un mot rare (un nom de service, un produit) suffit à faire le lien, un mot courant non
+            self._m, self._n = {}, {}
+            for m in self.b.lire("SELECT id, titre, qui, debut, plus FROM chose WHERE sorte='mail' AND etat<>'retire'"):
+                W = {w for w in cle(f"{m['titre']} {json.loads(m['plus'] or '{}').get('objet') or ''}").split() if len(w) > 4} - set(cle(m["qui"]).split()) - {"votre", "notre", "commande", "confirmation", "nouveau", "nouvelle", "message", "information"}
+                self._m[m["id"]] = (m["qui"], m["debut"] or "", W)
+                for w in W:
+                    self._n[w] = self._n.get(w, 0) + 1
+        qui, debut, T = self._m.get(c["id"], ("", "", set()))
+        L = sorted((d, i) for i, (q, d, W) in self._m.items() if qui and q == qui and d > debut and d[:10] <= (dt.date.fromisoformat(debut[:10]) + dt.timedelta(days=21)).isoformat() and any(self._n[w] <= 5 for w in T & W)) if debut else []
+        L = [self.b.chose(i) for _, i in L[-2:]]
+        return [f"{m['debut'][:16]} : {m['plus'].get('bref') or m['titre']}"[:220] for m in L]
 
     # ---- les outils de Claude sur la base : lecture seule
     OUTILS = [
