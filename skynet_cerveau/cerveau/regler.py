@@ -154,7 +154,7 @@ def tele(texte):
 # ---------------------------------------------------------------- ouvrir un onglet
 
 ONGLETS = (("les robots", r"robots?|aspirateurs?"), ("la musique", r"musique|sonos|enceintes"), ("le chauffage", r"chauffage|clim"), ("les caméras", r"cameras?"), ("la voiture", r"bmw|voiture|recharge"),
-           ("les courses", r"courses|liste de courses|drive"), ("les indicateurs", r"indicateurs?|energie|consommation"), ("tes mails", r"mails?"), ("les volets", r"volets?"), ("l'accueil maison", r"(?:ancien |vieil |vieux )?accueil(?: (?:maison|standard|classique|normal|habituel|avant))+|ancien accueil"), ("tes sujets", r"sujets?|suivis?"))
+           ("les courses", r"(?:liste )?(?:(?:de )?courses|drive|biocoop)|liste"), ("les indicateurs", r"indicateurs?|energie|consommation"), ("tes mails", r"mails?"), ("les volets", r"volets?"), ("l'accueil maison", r"(?:ancien |vieil |vieux )?accueil(?: (?:maison|standard|classique|normal|habituel|avant))+|ancien accueil"), ("tes sujets", r"sujets?|suivis?"))
 _ECRAN = r"(?:pop ?ups?|onglets?|pages?|ecrans?|fenetres?|feuilles?|menus?|tuiles?|cartes?)"
 
 
@@ -164,7 +164,11 @@ def onglet(texte):
     if not m:
         return None
     ecran = bool(re.search(rf"\b{_ECRAN}\b", m["r"]))
-    n = re.sub(r"\s+", " ", re.sub(rf"\b{_ECRAN}\b|\b(?:le|la|les|l|de|du|des|d|mon|ma|mes|sur)\b", " ", m["r"].replace("liste de courses", "courses"))).strip()
+    n = re.sub(r"\s+", " ", re.sub(rf"\b{_ECRAN}\b|\b(?:le|la|les|l|de|du|des|d|mon|ma|mes|sur|a|au|aux|correspondante?|concernant|s appelle|nommee?|avec|pour|qui|parle|app|application|skynet|stp|merci)\b", " ", m["r"].replace("liste de courses", "courses"))).strip()
+    if ecran and len(n.split()) <= 5:  # 0.57.2 : « le pop-up correspondant aux courses » : un seul écran nommé, c'est lui
+        L = [nom for nom, r in ONGLETS if re.search(rf"\b(?:{r})\b", n)]
+        if len(L) == 1 and not re.search(r"\b(?:recettes?|rappels?|agenda|colis|missions?|affaires?)\b", n):
+            return L[0]
     return next((nom for nom, r in ONGLETS if re.fullmatch(rf"(?:(?:{r})(?: |$))+", n) and (ecran or nom != "les volets")), None)  # 0.57.0 : « pop-up voiture BMW », « la tuile BMW »
 
 # ---------------------------------------------------------------- « détaille »

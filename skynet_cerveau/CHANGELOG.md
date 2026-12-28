@@ -1,3 +1,7 @@
+# 0.57.2
+- « Ouvre la liste courses », « ouvre le pop-up correspondant à courses » : l'écran s'ouvre.
+- « Rajoute chez … dans le texte », juste après un rappel : ce n'est plus un article de courses, le rappel est complété.
+
 # 0.57.1
 - Les détails d'un appareil donnés à Claude vont à l'essentiel (pièces, programmes), et les notes des rappels lointains sont raccourcies.
 

@@ -56,7 +56,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.57.1"
+VERSION = "0.57.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -8104,6 +8104,19 @@ class Cerveau:
         apres = f"{'demain ' if a.date() > n.date() else ''}à {a:%H}h{a.minute + 1:02d}"
         return {"essentiel": f"Il se coupe seul {q}, heures pleines", "sous": f"Jusqu'à {b:%H:%M}. Je peux le rallumer juste après", "maison": {"genre": "preciser", "choix": [{"nom": f"Le rallumer {apres.replace('h', ':')}", "phrase": f"mets le chauffage à 21 {apres}", "mot": "Oui"}]}}
 
+    def parle_d_autre_chose(self, article, n):
+        """0.57.2 : « rajoute … » juste après un rappel, une mission ou une chose de l'agenda : ce n'est une course que si la maison connaît cet article."""
+        x = (reflexion.fil(self, OUTILS, n, 0.1, 1) or [{}])[-1]  # six minutes
+        if not (x.get("fait") or re.match(r"\(dans un sujet\)", str(x.get("lui")))) or courses_direct(str(x.get("lui"))) or re.search(r"liste|courses", str(x.get("fait"))):
+            return False
+        try:
+            dits = {norme_article(m) for m in (courses_direct(article) or {}).get("mots") or []}
+            connus = {norme_article(i.get("summary")) for i in self.courses._liste(self.courses.o("liste_courses_ub", "todo.courses_ub"), ["needs_action"])}
+            return not dits <= connus
+        except Exception as ex:
+            log("article : contexte pas lu :", ex)
+            return False
+
     def rappel_tout_juste(self):
         """Le rappel que Skynet vient de créer, si c'est la dernière chose de l'échange (10 min) et que la maison l'a bien créé."""
         l = [x for x in lire_json("fil.json", []) if isinstance(x, dict) and not re.match(r"q[xt]", str(x.get("id")))]
@@ -9666,7 +9679,7 @@ class Cerveau:
                     raise _Simple()
                 if not oui:  # « ajoute du lait », sans dire « à la liste »
                     ar = ordres.article(net)
-                    if ar and courses_direct(ar) and not self.musique_dite(net):
+                    if ar and courses_direct(ar) and not self.musique_dite(net) and not self.parle_d_autre_chose(ar, n):
                         texte = net = ar
                 if not oui and self.opts.get("maison_actif", True):  # « chauffage 21 », « télé off », « fermer volet cuisine »
                     tg = phrases.telegramme(net) if not courses_direct(net) else ""
@@ -10003,6 +10016,13 @@ class Cerveau:
                     rep.update(di, lignes=[], suite="", a_copier=[], alertes=[])
                 elif self.essai and r.get("action_claire"):
                     rep["essai_fait"] = dict(rep["action"])
+            if travail and r.get("action_claire") and (rep["action"] or {}).get("type") == "rappel_completer":  # 0.57.2 : il l'a demandé : la maison l'écrit tout de suite
+                a = rep["action"]
+                if self.essai:
+                    rep["essai_fait"] = dict(a)
+                else:
+                    rep.update({"bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""},
+                                "rappels": {"type": "completer", "uid": a["cible"], "titre": a.get("titre") or "Le rappel", "p": {k: a.get(k) or "" for k in ("note", "mail", "de", "affaire")}}})
             try:  # 0.54.2 : ce qu'il veut noter dans l'agenda : un bouton, et la phrase passe par la maison
                 pa = re.sub(r"\s+", " ", str(r.get("agenda") or "")).strip()[:200]
                 ag = self.lire_agenda(n) if pa and (rep["action"] or {}).get("type") in (None, "", "aucune") else None

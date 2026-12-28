@@ -131,7 +131,7 @@ def autres(texte):
 
 # « ajoute du lait », sans dire « à la liste »
 AJOUT = re.compile(r"^(?:rajoute|ajoute|il (?:nous |me )?faut|il (?:nous |me )?faudrait|on (?:n'a|a) plus (?:de|d')|il n'y a plus (?:de|d')|il manque|rach[eè]te|note)\s+(?:du |de la |de l'|des |de |d'|les? |la |l'|\d+ |deux |trois |quatre )?[\wà-ÿ' -]{3,40}$", re.I)
-PAS_COURSE = re.compile(r"\b(?:minutes?|heures?|h|rappels?|minuteurs?|playlists?|musiques?|morceaux?|titres?|chansons?|favoris|coeurs?|son|volume|degres?|note|calendrier|agenda|mail|temps|jours?|que|robot|volets?|chauffage|tele|nettoyer|branche\w*|faire|partir|aller|appeler|penser|dormir|batterie|papier|internet|courant|place|crochet|contact)\b")
+PAS_COURSE = re.compile(r"\b(?:chez|dans|textes?|messages?|sujets?|carnet|dedans|adresse|minutes?|heures?|h|rappels?|minuteurs?|playlists?|musiques?|morceaux?|titres?|chansons?|favoris|coeurs?|son|volume|degres?|note|calendrier|agenda|mail|temps|jours?|que|robot|volets?|chauffage|tele|nettoyer|branche\w*|faire|partir|aller|appeler|penser|dormir|batterie|papier|internet|courant|place|crochet|contact)\b")
 
 
 def article(texte):
