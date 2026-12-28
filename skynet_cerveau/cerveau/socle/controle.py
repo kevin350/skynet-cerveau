@@ -6,7 +6,7 @@ import datetime as dt
 
 from savoir import plat
 
-from .sources import UNITES, cle
+from .sources import UNITES, cle, couper_titre, en_paquets
 
 INTERDITS = {"paiement", "envoi", "achat_en_ligne", "suppression", "securite", "alarme", "serrure"}
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
@@ -60,14 +60,15 @@ def controler(b, sav, L, E):
             continue
         if g.get("sorte") != "article" or g["verbe"] not in ("ajouter", "changer"):
             continue
-        t = g.get("titre") or (b.chose(g.get("id")) or {}).get("titre") or ""
+        t = couper_titre(en_paquets(g)).get("titre") or (b.chose(g.get("id")) or {}).get("titre") or ""
         s, u = sav.reg.toutes["courses"], _unite(g)
         ou = {"biocoop": "B", "drive": "D", "b": "B", "d": "D"}.get(plat(g.get("ou"))) or s.magasin(t, E)
         g["range"] = "H" if plat(g.get("ou")).startswith("hors") else ou
         if g["range"] != "H":
-            g["prix_vu"] = sav.prix(t, g.get("quantite") if g.get("quantite") is not None else g.get("nombre"), u, ou, g.get("prix"))
+            combien = (g["nombre"], "") if g.get("nombre") else (g.get("quantite"), u)
+            g["prix_vu"] = sav.prix(t, *combien, ou, g.get("prix"))
             if g["prix_vu"]["prix"] is None and ou:  # connu dans l'autre magasin : un ordre de grandeur, dit comme tel
-                x = sav.prix(t, g.get("quantite") if g.get("quantite") is not None else g.get("nombre"), u, "")
+                x = sav.prix(t, *combien, "", g.get("prix"))
                 if x["prix"] is not None:
                     g["prix_vu"] = dict(x, nature="estime")
             if usage:  # 3 : un article doit être à la maison avant l'usage

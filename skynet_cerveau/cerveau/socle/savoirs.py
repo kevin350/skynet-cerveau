@@ -175,8 +175,8 @@ class Savoirs:
             elif u in ("g", "ml"):
                 n = (q / c[0] if poids else math.ceil(q / c[0] - .05)) if c and c[1] == u else None
             else:
-                n = q if not poids else None
-            if n is None:
+                n = q if not poids and not u else None  # « 8 tranches » ne dit pas combien de paquets
+            if n is None or estime and not .4 <= v["p"] * n / float(estime) <= 2.5:  # si loin de l'ordre de grandeur que ce n'est pas le même format
                 continue
             age = (jour - dt.date.fromisoformat(f["vu"][:10])).days
             meilleur = {"prix": round(v["p"] * n, 2), "nature": "releve" if age <= PRIX_FRAIS else "estime", "le": f["vu"][:10], "produit": v["nom"], "unite": v["p"], "format": v.get("f") or ""}

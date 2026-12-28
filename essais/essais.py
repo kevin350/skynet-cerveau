@@ -163,7 +163,7 @@ ok("déjà pris à ce moment-là : dit", "les voisins" in L["gestes"][0]["avis"]
 print("Faire, vérifier, annuler")
 x, L = faire([A("Salades", quantite=3, regle=et["id"]), A("lait", quantite=1, unite="L"), {"verbe": "cocher", "id": et["id"], "titre": "Un buffet"}], ev["id"])
 M = {k["summary"]: k["description"] for k in ha.L["todo.maison"]}
-ok("fait et vérifié", L["etat"] == "verifie" and T.dire(x) == "Fait, vérifié." and M["Salades"] == "3 · pour « les voisins »", M)
+ok("fait et vérifié", L["etat"] == "verifie" and T.dire(x) == "Fait, vérifié." and M["Salades"] == "×3 · pour « les voisins »", M)
 ok("la ligne qui existe est complétée, pas doublée", M["Lait"] == "×2 · 1 L · pour « les voisins »" and len(M) == 2, M)
 ok("l'étape est réglée, dans la maison et dans la base", '"rp":["Un buffet"]' in ha.L["todo.skynet_agenda"][0]["description"] and b.chose(et["id"])["etat"] == "fait")
 ok("chaque article a son origine, l'étape sait ce qui la règle", {c["titre"] for c in b.lies(ev["id"], "vient_de", "de")} == {"Salades", "Lait"} and [c["titre"] for c in b.lies(et["id"], "couvre", "de")] == ["Salades"])
@@ -197,6 +197,37 @@ for _ in range(12):
     ha.porte(x, c["empreinte"], c["sorte"] == "reprise")
     s.tour()
 ok("150 lignes, un seul Oui, en plusieurs fois", T.lire(x)["etat"] == "verifie" and sum(k["summary"].startswith("Tâche") for k in ha.L["todo.skynet_rappels"]) == 150 and len(b.lies(v["id"], "dans", "de")) == 153, T.dire(x))
+print("Les fautes vues avec la vraie tête")
+E = lambda **k: json.loads(next(x for x in ha.L["todo.skynet_agenda"] if all(json.loads(x["description"]).get(a) == v for a, v in k.items()))["description"])
+x, L = faire([{"verbe": "changer", "id": ev["id"], "titre": "On reçoit les voisins", "quand": "2027-01-03T12:30", "adultes": 5, "detail": "Un végétarien"}])
+o = E(id="m1")
+ok("le nombre d'invités change vraiment, le titre n'est pas doublé, la note s'ajoute", (o["a"], o.get("e"), o["q"], o["h"], o["n"]) == (5, None, "les voisins", "12:30", "Un végétarien"), o)
+x, L = faire([{"verbe": "ajouter", "sorte": "evenement", "titre": "Absents : ski", "genre": "sortie", "quand": "2027-02-13T08:00", "fin": "2027-02-20T18:00"}])
+o, c = E(q="ski"), next(c for c in b.choses("evenement") if c["qui"] == "ski")
+ok("plusieurs jours dehors : absents jusqu'au dernier jour", (o["t"], o["j"], o["f"], c["fin"]) == ("a", "2027-02-13", "2027-02-20", "2027-02-20") and any(" au sam. 20/02" in k["summary"] for k in ha.L["todo.skynet_agenda"]), (o, c["fin"]))
+x, L = faire([{"verbe": "changer", "id": c["id"], "quand": "2027-02-14"}])
+ok("une absence déplacée garde sa durée", E(q="ski")["f"] == "2027-02-21")
+g = T.lire(T.preparer("x", [A("Saumon", quantite=8, unite="tranche", prix=14), A("Peinture murs acrylique lessivable et couvrante (couleur à choisir)"), A("thon", quantite=6, unite="boîtes")]))["gestes"]
+ok("8 tranches ne sont pas 8 paquets, un titre trop long n'est pas coupé au milieu, 6 boîtes = le compteur", "nombre" not in g[0] and g[1]["titre"] == "Peinture murs acrylique lessivable et" and "couleur à choisir" in g[1]["detail"] and g[2]["nombre"] == 6, g)
+s.savoirs.base.apprendre("produit:chausson", "prix", {"p": 7.0, "ou": "D", "nom": "Chaussons", "f": "les 4"}, "essai", vu="2026-12-20")
+g = T.lire(T.preparer("x", [A("Chaussons", quantite=8, prix=14), A("Chaussons", nombre=2, prix=14)]))["gestes"]
+ok("un prix relevé trop loin de l'ordre de grandeur n'est pas pris pour vrai", [z["prix_vu"]["nature"] for z in g] == ["estime", "releve"], [z["prix_vu"] for z in g])
+W = s.travail
+r = W.depuis_claude({"reponse": "", "gestes": [A("Carottes"), A("Vis", ou="Brico", nombre=2)]}, {}, "on prend tout au drive")
+g = T.lire(r["lot"])["gestes"]
+ok("« tout au Drive » : partout ; un autre magasin : un achat là-bas", g[0]["ou"] == "drive" and g[0]["range"] == "D" and g[1]["sorte"] == "achat" and "×2" in g[1]["detail"] and "Brico" in g[1]["detail"], g)
+tours = []
+
+
+def tete(K, D, q, S, vue):
+    tours.append(q)
+    return {"reponse": "ok", "gestes": [dict({"verbe": "ajouter", "sorte": "rappel", "titre": "Choisir la couleur"}, **({"quand": "2027-01-09T10:00"} if len(tours) > 1 else {}))], "clair": True}
+
+
+W.cerveau = tete
+r = W.demander("peindre")
+W.cerveau = None
+ok("une ligne refusée par la maison est refaite avant d'être montrée, une seule fois", len(tours) == 2 and "Il me faut un jour" in tours[1] and T.lire(r["lot"])["gestes"][0]["etat"] == "a_faire")
 print("La nuit")
 R = s.nuit()
 ok("la nuit passe", s.base.saine() and R["perimes"] == 0)

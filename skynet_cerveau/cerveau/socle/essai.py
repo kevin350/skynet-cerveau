@@ -47,7 +47,7 @@ def essayer(ph, demande, sujet, cerveau, prenom, horloge, plus=None):
     if not r.get("lot"):
         return x
     v = s.lots.vue(r["lot"])
-    x["lignes"] = [" · ".join(str(z) for z in (g["v"], g.get("k"), g.get("t"), g.get("quoi"), g.get("q"), g.get("quand"), {"D": "Drive", "B": "Biocoop"}.get(g.get("m")), f"{g['p']} € {g['pn']}" if g.get("p") is not None else None, g.get("d"), ("bloqué : " + g["r"]) if g["e"] == "bloque" else g.get("r"), " / ".join(g.get("a", []))) if z)[:260] for g in v["lignes"]]
+    x["lignes"] = [" · ".join(str(z) for z in (g["v"], g.get("k"), g.get("t"), g.get("quoi"), g.get("q"), g.get("quand"), f"fin {g['fin']}" if g.get("fin") else None, f"{g['inv']} invités" if g.get("inv") else None, {"D": "Drive", "B": "Biocoop"}.get(g.get("m")), f"{g['p']} € {g['pn']}" if g.get("p") is not None else None, g.get("d"), ("bloqué : " + g["r"]) if g["e"] == "bloque" else g.get("r"), " / ".join(g.get("a", []))) if z)[:260] for g in v["lignes"]]
     x["total"] = v["total"]
     P = s.lots.pour_la_porte(r["lot"])
     x["porte"] = P["sorte"]
@@ -62,6 +62,8 @@ def essayer(ph, demande, sujet, cerveau, prenom, horloge, plus=None):
     x["etat"], x["dit"] = s.lots.lire(r["lot"])["etat"], s.lots.dire(r["lot"])
     apres = _sac(ha)
     x["change"] = {l.split(".")[1]: {k: v for k, v in {"plus": [list(z)[:3] for u, z in apres[l].items() if u not in A], "moins": [z[0] for u, z in A.items() if u not in apres[l]], "autre": [[z[0], apres[l][u][1][-160:] if apres[l][u][1] != z[1] else "", apres[l][u][2] if apres[l][u][2] != z[2] else "", apres[l][u][3] if apres[l][u][3] != z[3] else ""] for u, z in A.items() if u in apres[l] and apres[l][u] != z]}.items() if v} for l, A in avant.items() if apres[l] != A}
+    if ha.T != texte:
+        x["change"]["onglets"] = {k: v[-300:] for k, v in ha.T.items() if v != texte.get(k)}
     a = s.lots.annuler(r["lot"])
     if a:
         P = s.lots.pour_la_porte(a)

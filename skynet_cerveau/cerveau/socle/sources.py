@@ -49,6 +49,7 @@ def nombre(x):
 
 # ---------------------------------------------------------------- quantités
 UNITES = {"g": ("g", 1), "gr": ("g", 1), "gramme": ("g", 1), "kg": ("g", 1000), "kilo": ("g", 1000), "ml": ("ml", 1), "cl": ("ml", 10), "l": ("ml", 1000), "litre": ("ml", 1000)}
+PAQUETS = {"boite", "pot", "paquet", "sachet", "bouteille", "barquette", "brique", "pack", "plaquette", "bocal", "tube", "botte", "filet", "canette", "etui", "lot"}  # ce qu'on met dans le panier : c'est le compteur « ×N » de la carte
 _QTE = re.compile(r"^(?:env(?:iron|\.)?\s*)?(\d+(?:[.,]\d+)?)\s*([^\W\d_]+)?\.?$")
 
 
@@ -60,6 +61,31 @@ def quantite(t):
     n, u = float(m.group(1).replace(",", ".")), (m.group(2) or "")
     k = UNITES.get(cle(u))
     return (n * k[1], k[0]) if k else (n, u[:-1] if len(u) > 3 and u[-1] in "sx" else u)
+
+
+def en_paquets(g):
+    """Le compteur « ×N » : dit tel quel, ou « 6 boîtes », ou « 2 » tout court. 8 tranches ou 44 galettes ne sont pas des paquets."""
+    q, u = g.get("quantite"), cle(g.get("unite"))
+    if not g.get("nombre") and q is not None and 0 < float(q) <= 99 and float(q) == int(q) and (u in PAQUETS or not u and float(q) <= 24):
+        g["nombre"] = int(q)
+        g.pop("quantite", None)
+        g.pop("unite", None)
+    return g
+
+
+def couper_titre(g):
+    """Un article = un mot simple : ce qui déborde passe dans la précision, au lieu d'être coupé au milieu."""
+    t = str(g.get("titre") or "").strip()
+    if len(t) > 40 or "(" in t:
+        a = re.split(r"\s*[(,;:]", t, maxsplit=1)[0].strip()
+        if len(a) > 40:
+            a = a[:41].rsplit(" ", 1)[0].strip()
+        if a and a != t:
+            r = t[len(a):].strip(" (),;:")
+            g["titre"] = a
+            if r and r not in str(g.get("detail") or ""):
+                g["detail"] = ", ".join(x for x in (r, g.get("detail")) if x)
+    return g
 
 
 def dire_quantite(n, u):
@@ -285,6 +311,7 @@ class Courses(Source):
         return ""
 
     def _voulu(self, g):
+        en_paquets(g)
         r = {"nombre": int(g["nombre"]) if g.get("nombre") else None, "quantite": None, "unite": None, "pour": [g["pour"][:60]] if g.get("pour") else [], "reste": []}
         if g.get("quantite") is not None:
             u = str(g.get("unite") or "")
@@ -296,7 +323,7 @@ class Courses(Source):
 
     def p_ajouter(self, E, g, c):
         l = {"hors courses": self.listes[1], "hors budget": self.listes[2]}.get(plat(g.get("ou")), self.listes[0])
-        t = g["titre"].strip()[:40]
+        t = couper_titre(g)["titre"].strip()[:40]
         w, x = self._voulu(g), next((i for i in E.ouvertes(l) if cle(i["summary"]) == cle(t)), None)
         ou = {"biocoop": "B", "drive": "D", "b": "B", "d": "D"}.get(plat(g.get("ou")), "")
         r = {}
@@ -314,8 +341,10 @@ class Courses(Source):
                     n["quantite"] = a["quantite"] + w["quantite"] if w["pour"] else w["quantite"]
                 else:
                     n["reste"] = n["reste"] + [dire_quantite(w["quantite"], w["unite"])] if dire_quantite(w["quantite"], w["unite"]) not in n["reste"] else n["reste"]
-            if w["nombre"]:
-                n["nombre"] = w["nombre"]
+            if w["nombre"]:  # pour une occasion : en plus de ce qui était prévu ; sinon c'est le nouveau nombre
+                n["nombre"] = (a["nombre"] or 1) + w["nombre"] if w["pour"] and not deja_pour else w["nombre"]
+                if deja_pour or not w["pour"]:
+                    n["quantite"], n["unite"] = w["quantite"], w["unite"]
             d = self.ecrire_detail(n)
             if d != self.ecrire_detail(a):
                 E.changer(l, i, description=d)
@@ -333,7 +362,7 @@ class Courses(Source):
         a, w = self.detail(i["description"]), self._voulu(g)
         n = dict(a, pour=a["pour"] + [p for p in w["pour"] if p not in a["pour"]], reste=a["reste"] + [q for q in w["reste"] if q not in a["reste"]])
         for k in ("nombre", "quantite", "unite"):
-            if w[k] is not None:
+            if w[k] is not None or k != "unite" and (w["nombre"] or w["quantite"] is not None):
                 n[k] = w[k]
         v = {"description": self.ecrire_detail(n)}
         if g.get("titre") and g["titre"].strip() != i["summary"]:
@@ -498,10 +527,14 @@ class Agenda(Porteur):
         d = objet(i.get("description"))
         if not d or d.get("k") != "ev" or not d.get("j"):
             return []
-        h, inv = d.get("h"), (d.get("a") or 0) + (d.get("e") or 0)
+        h, inv = {"midi": "12:00", "soir": "19:00"}.get(d.get("h"), d.get("h")), (d.get("a") or 0) + (d.get("e") or 0)
+        z = str(d.get("f") or d["j"])  # le dernier jour : dit pour une absence, compté en nuits s'ils dorment là, le lendemain après minuit
+        nuits = d["do"] if isinstance(d.get("do"), int) else 0
+        if z == d["j"] and (nuits or d.get("fi") and h and d["fi"] <= h):
+            z = (dt.date.fromisoformat(d["j"]) + dt.timedelta(days=nuits or 1)).isoformat()
         t = d.get("q") or ""
         c = {"sorte": "evenement", "titre": f"{self.GENRE.get(d.get('t'), 'Agenda')} {t}".strip(), "etat": "valide" if i.get("status") == listes.OUVERT else "fait", "ref": i["uid"], "confiance": DIT,
-             "debut": d["j"] + ("T" + h if h else ""), "fin": (d.get("au") or d["j"]) + ("T" + d["fi"] if d.get("fi") else ""), "lieu": d.get("l") or None, "qui": t or None,
+             "debut": d["j"] + ("T" + h if h else ""), "fin": z + ("T" + d["fi"] if d.get("fi") else ""), "lieu": d.get("l") or None, "qui": t or None,
              "plus": {a: b for a, b in {"genre": d.get("t"), "adultes": d.get("a"), "enfants": d.get("e"), "invites": inv, "note": d.get("n"), "repas": d.get("rp"), "id": d.get("id"), "_l": l}.items() if b}}
         c["_contient"] = [("rappels", u) for u in d.get("ra") or [] if isinstance(u, str)]
         L = [c]
@@ -515,15 +548,36 @@ class Agenda(Porteur):
 
     def _titre(self, d):
         j = dt.date.fromisoformat(d["j"])
-        return f"{JC[j.weekday()]} {j:%d/%m} · {self.GENRE.get(d.get('t'), 'Agenda')}{' :' if d.get('t') == 's' else ''} {d.get('q') or ''}".strip()
+        f = dt.date.fromisoformat(d["f"]) if d.get("f") else None
+        return f"{JC[j.weekday()]} {j:%d/%m}{f' au {JC[f.weekday()]} {f:%d/%m}' if f else ''} · {self.GENRE.get(d.get('t'), 'Agenda')}{' :' if d.get('t') == 's' else ''} {d.get('q') or ''}".strip()
+
+    def _nom(self, t):
+        """« On reçoit les voisins » : l'écran écrit déjà « On reçoit », on ne garde que « les voisins »."""
+        return re.sub(r"^(?:on reçoit|on est invités(?: chez)?|invités chez|sortie|absents?)\s*:?\s+", "", str(t or "").strip(), flags=re.I)[:80]
+
+    def _jours(self, q, f):
+        try:
+            j = dt.date.fromisoformat(q[:10])
+            z = dt.date.fromisoformat(f[:10]) if len(f) >= 10 else j
+        except ValueError:
+            raise Refus("Il me faut un jour pour l'agenda.")
+        if z < j:
+            raise Refus("La fin est avant le début.")
+        return j, z
 
     def p_ajouter(self, E, g, c):
-        q = str(g.get("quand") or "")
-        if len(q) < 10:
-            raise Refus("Il me faut un jour pour l'agenda.")
+        q, f = str(g.get("quand") or ""), str(g.get("fin") or "")
+        j, z = self._jours(q, f)
         genre = {"reception": "r", "invitation": "v", "sortie": "s", "absence": "a"}.get(plat(g.get("genre")), "s")
-        d = {"ok": True, "k": "ev", "id": "mx" + g["_id"], "t": genre, "j": q[:10], "q": g["titre"].strip()[:80]}
-        d.update({k: v for k, v in {"h": q[11:16], "fi": str(g.get("fin") or "")[11:16], "l": g.get("lieu") or "", "n": str(g.get("detail") or "")[:300], "a": int(g.get("adultes") or 0), "e": int(g.get("enfants") or 0)}.items() if v})
+        n = (z - j).days
+        if n > 1 and genre in "sv":  # plusieurs jours dehors : toute la maison doit le savoir
+            genre = "a"
+        d = {"ok": True, "k": "ev", "id": "mx" + g["_id"], "t": genre, "j": q[:10], "q": self._nom(g["titre"])}
+        if n and genre == "a":
+            d["f"] = z.isoformat()
+        elif n and genre == "r" and not (n == 1 and f[11:16] and f[11:16] <= "06:00"):
+            d["do"] = n
+        d.update({k: v for k, v in {"h": "" if q[11:16] == "00:00" else q[11:16], "fi": "" if genre == "a" else f[11:16], "l": g.get("lieu") or "", "n": str(g.get("detail") or "")[:300], "a": int(g.get("adultes") or 0), "e": int(g.get("enfants") or 0)}.items() if v})
         if any((objet(i["description"]) or {}).get("j") == d["j"] and cle((objet(i["description"]) or {}).get("q")) == cle(d["q"]) for i in E.ouvertes(self.listes[0])):
             return {"deja": "C'est déjà dans l'agenda."}
         return {"uid": E.ajouter(self.listes[0], self._titre(d), ecrire(d))["uid"]}
@@ -534,10 +588,23 @@ class Agenda(Porteur):
         if "/" in c["ref"]:
             return self.sur_element(E, g, c)
         l, i, d = self._corps(E, c)
-        q = str(g.get("quand") or "")
-        for k, v in (("j", q[:10]), ("h", q[11:16]), ("fi", str(g.get("fin") or "")[11:16]), ("q", g.get("titre")), ("l", g.get("lieu")), ("n", g.get("detail")), ("a", g.get("adultes")), ("e", g.get("enfants"))):
+        q, f = str(g.get("quand") or ""), str(g.get("fin") or "")
+        if q and d.get("f"):  # une absence déplacée garde sa durée
+            a, _ = self._jours(q, "")
+            d["f"] = (a + (dt.date.fromisoformat(d["f"]) - dt.date.fromisoformat(d["j"]))).isoformat()
+        note = str(g.get("detail") or "").strip()
+        if note and note not in (d.get("n") or ""):  # une précision s'ajoute, elle n'efface pas la sienne
+            note = "\n".join(x for x in (d.get("n"), note) if x)[:300]
+        for k, v in (("j", q[:10]), ("h", q[11:16]), ("fi", "" if d.get("t") == "a" else f[11:16]), ("q", self._nom(g.get("titre"))), ("l", g.get("lieu")), ("n", note)):
             if v:
                 d[k] = v
+        if d.get("t") == "a" and len(f) >= 10:
+            d["f"] = self._jours(d["j"], f)[1].isoformat()
+        if g.get("adultes") or g.get("enfants"):  # le nombre d'invités se redit en entier : « 6 dont 2 enfants » = 4 et 2, « 5 adultes » = 5 et 0
+            for k, v in (("a", g.get("adultes")), ("e", g.get("enfants"))):
+                d.pop(k, None)
+                if v:
+                    d[k] = int(v)
         E.changer(l, i, description=ecrire(d), summary=self._titre(d))
         return {"uid": i["uid"]}
 

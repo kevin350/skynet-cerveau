@@ -206,6 +206,8 @@ class Lots:
             for a in ("titre", "quantite", "unite", "nombre", "ou", "quand", "lieu", "detail"):
                 if a in r:
                     g[a] = r[a]
+                    if a == "quantite":
+                        g.pop("nombre", None)
                     if a in ("titre", "quantite", "unite", "ou"):
                         g.pop("prix", None)  # l'estimation d'avant ne vaut plus
         self._calculer(L)
@@ -224,12 +226,12 @@ class Lots:
             return True
         return False
 
-    def abandonner(self, id):
+    def abandonner(self, id, qui="lui"):
         L = self.lire(id)
         if L and L["etat"] == "pret":
             L["etat"] = "abandonne"
             self.ecrire(L)
-            self.b.noter("lui", "lot refusé", L["sujet"], id)
+            self.b.noter(qui, "lot refusé" if qui == "lui" else "lot refait avant de montrer", L["sujet"], id)
 
     # ------------------------------------------------------------ ce que la porte reçoit
     def pour_la_porte(self, id):
@@ -442,7 +444,7 @@ class Lots:
             c = self.b.chose(g["id"]) if g.get("id") and not str(g["id"]).startswith("n:") else None
             p = g.get("prix_vu") or {}
             G.append({k: v for k, v in {"n": g["n"], "v": g["verbe"], "k": g.get("sorte") or (c or {}).get("sorte"), "t": g.get("titre") or (c or {}).get("titre"), "quoi": (c or {}).get("titre") if c and g.get("titre") and g["titre"] != c["titre"] else None,
-                                        "q": dire_quantite(g.get("quantite"), g.get("unite")) if g.get("quantite") is not None else None, "quand": g.get("quand"), "m": g.get("range"), "p": p.get("prix"), "pn": p.get("nature") if p.get("prix") is not None else None, "pl": p.get("le"),
+                                        "q": " · ".join(x for x in (f"×{g['nombre']}" if g.get("nombre") else "", dire_quantite(g.get("quantite"), g.get("unite")) if g.get("quantite") is not None else "") if x), "inv": (g.get("adultes") or 0) + (g.get("enfants") or 0) or None, "fin": g.get("fin"), "quand": g.get("quand"), "m": g.get("range"), "p": p.get("prix"), "pn": p.get("nature") if p.get("prix") is not None else None, "pl": p.get("le"),
                                         "w": g.get("pourquoi"), "d": g.get("detail"), "o": g.get("pour"), "ok": 1 if g["garde"] else 0, "e": g["etat"], "r": g["raison"], "a": [x["texte"] for x in g.get("avis") or []]}.items() if v not in (None, "", [])})
         return {"id": id, "etat": L["etat"], "empreinte": L["empreinte"], "demande": L["demande"], "reponse": L["reponse"], "dit": self.dire(id), "lignes": G, "total": L["plus"].get("total") or {}, "annulable": L["etat"] in ("verifie", "partiel") and bool(L["plus"].get("envers"))}
 

@@ -1,3 +1,7 @@
+# 0.59.2
+
+- Socle, après l'essai avec la vraie tête : nombre d'invités et séjours de plusieurs jours écrits au bon endroit, « tout au Drive » respecté, compteur « ×N », prix relevé écarté s'il ne correspond pas au format, achats hors courses à part, ligne refusée corrigée avant d'être montrée.
+
 # 0.59.1
 
 - Le socle utilise partout l'heure de la maison, jamais celle de la machine (l'app tourne à l'heure universelle).
