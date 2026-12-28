@@ -1,0 +1,40 @@
+# automation.skynet_porte_sans_ecran : un lot demandé clairement (direct) ou une reprise de ce qui a déjà été accepté. Et au démarrage, les appuis interrompus sont refermés.
+alias: "Skynet · porte sans écran (demande claire, reprise)"
+mode: queued
+triggers:
+  - trigger: state
+    entity_id: sensor.skynet_cerveau_lot
+    id: lot
+  - trigger: homeassistant
+    event: start
+    id: depart
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: lot
+          - condition: template
+            value_template: "{{ state_attr('sensor.skynet_cerveau_lot', 'sorte') in ['direct', 'reprise'] and state_attr('sensor.skynet_cerveau_lot', 'ops') | count > 0 }}"
+        sequence:
+          - action: script.skynet_porte
+            data:
+              lot: "{{ state_attr('sensor.skynet_cerveau_lot', 'lot') }}"
+              empreinte: "{{ state_attr('sensor.skynet_cerveau_lot', 'empreinte') }}"
+      - conditions:
+          - condition: trigger
+            id: depart
+        sequence:
+          - action: todo.get_items
+            target: {entity_id: todo.skynet_lots}
+            data: {status: [needs_action]}
+            response_variable: n
+          - repeat:
+              for_each: "{{ n['todo.skynet_lots']['items'] }}"
+              sequence:
+                - variables:
+                    d: "{{ (repeat.item.description or '{}') | from_json(default={}) }}"
+                - if: "{{ d.get('fini') == false }}"
+                  then:
+                    - action: todo.update_item
+                      target: {entity_id: todo.skynet_lots}
+                      data: "{{ {'item': repeat.item.uid, 'description': dict(d, fini=true) | to_json} }}"

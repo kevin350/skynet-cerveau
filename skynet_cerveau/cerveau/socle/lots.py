@@ -1,0 +1,450 @@
+"""Un lot = une demande préparée : tout ce qu'il faut ajouter, changer, retirer, cocher ou lier, d'un coup.
+
+pret → (retouches) → Oui → en_cours → verifie | partiel ; puis « Annuler » = un autre lot, à l'envers, par la même porte.
+Le cerveau n'écrit rien dans la maison : il publie des opérations simples, la porte les applique après l'appui, puis le cerveau relit.
+« Fait » n'est écrit qu'après relecture. L'état est dans la base avant chaque étape : une coupure se reprend par la vérification."""
+import hashlib
+import json
+
+from . import controle, listes
+from .base import DIT, js
+from .sources import ELEMENTS, Refus, cle, dire_quantite
+
+FINIS = ("verifie", "partiel", "annule", "abandonne", "perime")
+CHAMPS = ("verbe", "sorte", "id", "titre", "quand", "fin", "lieu", "qui", "quantite", "unite", "nombre", "prix", "ou", "detail", "pourquoi", "pour", "vers", "lien", "regle", "apres", "theme", "genre", "adultes", "enfants", "forme")
+ESSAIS = 2          # une reprise automatique, pas plus
+DIRECT_MAX = 6      # au-delà, même une demande claire se montre avant
+TRANCHE = (60, 12000)  # opérations et octets envoyés à la porte en une fois : un gros lot part en plusieurs fois, avec un seul Oui
+
+
+class Lots:
+    def __init__(self, base, registre, savoirs, maison):
+        """maison : .etat(listes) → listes.Etat relu à l'instant ; .publier(corps) ; .appuis() → ce que la porte a noté."""
+        self.b, self.reg, self.sav, self.maison = base, registre, savoirs, maison
+        self.internes = {}  # {source: f(chose, verbe)} : un ancien morceau du cerveau prévenu qu'une de ses choses a été retirée ou gardée
+
+    # ------------------------------------------------------------ lire et ranger un lot
+    def lire(self, id):
+        r = self.b.un("SELECT * FROM lot WHERE id=?", id)
+        if not r:
+            return None
+        L = dict(r, plus=json.loads(r["plus"]))
+        L["gestes"] = [dict(json.loads(g["corps"]), n=g["n"], garde=bool(g["garde"]), etat=g["etat"], raison=g["raison"]) for g in self.b.lire("SELECT * FROM geste WHERE lot=? ORDER BY n", id)]
+        return L
+
+    def ecrire(self, L):
+        with self.b.ensemble():
+            n = self.b.maintenant()
+            self.b.db.execute("INSERT INTO lot VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET etat=excluded.etat, empreinte=excluded.empreinte, reponse=excluded.reponse, plus=excluded.plus, maj=excluded.maj",
+                              [L["id"], L["demande"], L["sujet"], L["etat"], L["empreinte"], L["reponse"], js(L["plus"]), L.get("cree") or n, n])
+            self.b.db.execute("DELETE FROM geste WHERE lot=?", [L["id"]])
+            self.b.db.executemany("INSERT INTO geste VALUES (?,?,?,?,?,?)", [[L["id"], g["n"], int(g["garde"]), g["etat"], g["raison"], js({k: v for k, v in g.items() if k not in ("n", "garde", "etat", "raison")})] for g in L["gestes"]])
+
+    def ouverts(self, etats=("pret", "en_cours")):
+        return [r["id"] for r in self.b.lire(f"SELECT id FROM lot WHERE etat IN ({','.join('?' * len(etats))}) ORDER BY cree", *etats)]
+
+    # ------------------------------------------------------------ préparer
+    def preparer(self, demande, gestes, sujet=None, reponse="", direct=False, genre="", id=None):
+        """gestes : une liste de {verbe, sorte, …}. Rien n'est écrit dans la maison. direct : demandé clairement, donc pas besoin d'un Oui de plus."""
+        if not id:
+            graine = f"{self.b.maintenant()}|{demande}|{len(self.b.lire('SELECT 1 FROM lot'))}"
+            id = "l" + hashlib.sha1(graine.encode()).hexdigest()[:11]
+        G = []
+        for k, g in enumerate(gestes, 1):
+            g = {a: v for a, v in g.items() if a in CHAMPS and v not in (None, "", [])}
+            if g.get("verbe") not in ("ajouter", "changer", "retirer", "cocher", "lier", "delier"):
+                raise ValueError("geste inconnu : " + str(g.get("verbe")))
+            G.append(dict(g, n=k, garde=True, etat="a_faire", raison="", _id=hashlib.sha1(f"{id}{k}".encode()).hexdigest()[:9]))
+        L = {"id": id, "demande": demande, "sujet": sujet, "etat": "pret", "empreinte": "", "reponse": reponse, "plus": {"direct": bool(direct), "genre": genre, "essais": 0}, "gestes": G}
+        self._calculer(L)
+        self.ecrire(L)
+        self.b.noter("skynet", "lot préparé", sujet, id, None, {"demande": demande, "gestes": len(G), "operations": len(L["plus"]["ops"])})
+        return id
+
+    def _listes(self, L):
+        """Seulement les listes que ce lot peut toucher : on ne relit pas toute la maison."""
+        S = set()
+        for g in L["gestes"]:
+            c = self.b.chose(g["id"]) if g.get("id") else None
+            s = self.reg.de(c) if c else self.reg.pour(g.get("sorte"))
+            S |= set(s.listes[:1] if s.nom == "courses" and not c else [c["plus"].get("_l")] if c and c["plus"].get("_l") else s.listes)
+            if s.nom == "courses" and cle(g.get("ou")).startswith("hor"):
+                S |= set(s.listes)
+            for x in (g.get("vers"), g.get("regle"), L["sujet"]):
+                p = self.b.chose(x) if isinstance(x, str) else None
+                if p and self.reg.de(p).listes:
+                    S.add(p["plus"].get("_l") or self.reg.de(p).listes[0])
+        return sorted(x for x in S if x)
+
+    def _calculer(self, L):
+        """Des gestes aux opérations : rejouable à tout moment sur l'état du moment. Tant qu'il n'a pas dit Oui, rien n'est figé."""
+        E0 = self.maison.etat(self._listes(L))
+        V, neufs, P = E0.copie(), {}, L["plus"]
+        rang = lambda g: 0 if g["verbe"] == "ajouter" and self.reg.pour(g.get("sorte")).nom in ("sujets", "agenda") else 2 if g["verbe"] in ("lier", "delier") else 1
+        for g in sorted(L["gestes"], key=rang):
+            g.update(etat="a_faire" if g["garde"] else "ecarte", raison="", avis=[], effets=[])
+            g.pop("uid", None)
+            if not g["garde"]:
+                continue
+            V.g = g["n"]
+            try:
+                r = self._un(V, g, neufs, L) or {}
+            except Refus as ex:
+                g.update(etat="bloque", raison=str(ex))
+                continue
+            if r.get("avis"):
+                g["avis"].append({"niveau": "info", "texte": r["avis"]})
+            if r.get("uid"):
+                g["uid"] = r["uid"]
+            if r.get("deja"):
+                g["raison"] = r["deja"]
+            if (r.get("deja") or not g["effets"]) and not any(g["n"] in S for S in V.gestes.values()):
+                c = self.b.chose(g["id"]) if g.get("id") else None
+                u = str(r.get("uid") or (c or {}).get("ref") or "").split("/")[0]
+                for (l, x), S in V.gestes.items():  # « déjà le cas » grâce à un geste d'avant du même lot : ils réussissent ou ratent ensemble
+                    if u and x == u:
+                        S.add(g["n"])
+        ops = listes.difference(E0, V, self.reg.renommer)
+        touches = {n for o in ops for n in o["gs"]}
+        for g in L["gestes"]:
+            if g["etat"] == "a_faire" and g["n"] not in touches and not g["effets"]:
+                g.update(etat="deja", raison=g["raison"] or "C'est déjà le cas.")
+            elif g["etat"] == "a_faire":
+                g["raison"] = ""
+        controle.controler(self.b, self.sav, L, E0)
+        P["ops"] = ops
+        P["avant"] = {l: [i["uid"] for i in E0.listes.get(l, [])] for l in {o["l"] for o in ops if o["v"] != "texte"}}
+        P["total"] = self._total(L)
+        L["empreinte"] = "v" + hashlib.sha1("|".join([L["id"]] + [listes.signature(o) + o.get("si", "") for o in ops] + [js(e) for g in L["gestes"] for e in g["effets"]]).encode()).hexdigest()[:12]
+
+    def _porteur(self, x, neufs):
+        """Le sujet ou la chose de l'agenda visé : déjà connu, ou créé par ce même lot (« n:2 » = le geste 2)."""
+        c = neufs.get(int(x[2:])) if isinstance(x, str) and x.startswith("n:") and x[2:].isdigit() else self.b.chose(x) if x else None
+        if c and c["sorte"] == "etape":
+            c = self.b.par_ref(c["source"], c["ref"].split("/")[0])
+        return c
+
+    def _un(self, V, g, neufs, L):
+        b, v, k = self.b, g["verbe"], g.get("sorte") or ""
+        c = self._porteur(g["id"], neufs) if str(g.get("id") or "").startswith("n:") else b.chose(g["id"]) if g.get("id") else None
+        if v != "ajouter" and not c:
+            raise Refus("Je ne retrouve pas de quoi il s'agit.")
+        if c and c["etat"] in ("retire", "abandonne") or c and v in ("changer", "cocher") and c["etat"] == "fait" and c["sorte"] != "etape":
+            raise Refus(f"« {c['titre']} » est déjà fini.")
+        cible = self._porteur(g.get("vers") or (L["sujet"] if v == "ajouter" else None), neufs)
+        if v == "ajouter" and str(g.get("vers") or "").startswith("n:") and not cible and k in ELEMENTS:
+            raise Refus("Le sujet où le ranger n'est pas gardé.")
+        porte = cible is not None and cible["sorte"] in ("sujet", "evenement") and self.reg.de(cible).nom in ("sujets", "agenda")
+        effet = lambda **x: g["effets"].append(x)
+        moi = f"n:{g['n']}" if v == "ajouter" else c["id"]
+        if v == "ajouter" and not (g.get("titre") or "").strip():
+            raise Refus("Il manque de quoi il s'agit.")
+        if v in ("lier", "delier"):
+            if not cible:
+                raise Refus("Je ne retrouve pas à quoi le lier.")
+            sorte = g.get("lien") or "dans"
+            if sorte == "dans" and porte and c["source"] in ("rappels", "mails"):
+                m = {"de": c["qui"] or "", "o": c["titre"][:80], "r": str(c["debut"] or "")[:16]} if c["sorte"] == "mail" else None
+                return self.reg.de(cible).rattacher(V, cible, "mail" if c["sorte"] == "mail" else "rappel", c["ref"], c["titre"], v == "delier", m)
+            effet(f=v, de=moi, vers=g["vers"], sorte=sorte)
+            return {}
+        s = self.reg.de(c) if c else self.reg.pour(k)
+        r = {}
+        if v == "ajouter" and k in ELEMENTS and porte:
+            r = self.reg.de(cible).element(V, g, cible, "lm" + g["_id"]) or {}
+        elif s.nom == "base":  # une sorte que seule la base possède : le geste se fait chez elle, au moment du Oui
+            if v == "ajouter":
+                x = b.un("SELECT id FROM chose WHERE source='base' AND sorte=? AND titre=? AND etat IN ('propose','valide')", k or "note", g["titre"].strip())
+                if x:
+                    return {"deja": "Déjà noté."}
+            effet(f="chose", verbe=v, id=moi, champs={a: g[z] for a, z in (("titre", "titre"), ("debut", "quand"), ("fin", "fin"), ("lieu", "lieu"), ("qui", "qui"), ("quantite", "quantite"), ("unite", "unite"), ("prix", "prix")) if g.get(z) is not None}, sorte=k, plus={a: g[a] for a in ("detail", "pourquoi", "ou") if g.get(a)})
+        else:
+            if k == "article" and v == "ajouter" and cible and not g.get("pour"):
+                g["pour"] = cible["qui"] if cible["sorte"] == "evenement" and cible["qui"] else cible["titre"]
+            r = s.poser(V, g, c) or {}
+        if v == "ajouter":
+            if r.get("uid"):
+                neufs[g["n"]] = {"id": moi, "sorte": k, "source": s.nom, "titre": g["titre"], "ref": r["uid"], "etat": "valide", "plus": {}, "qui": None, "debut": g.get("quand")}
+            if porte and k == "rappel" and r.get("uid") and not r.get("deja"):
+                self.reg.de(cible).rattacher(V, cible, "rappel", r["uid"], g["titre"])
+            elif cible and not (porte and k in ELEMENTS + ("rappel",)):
+                effet(f="lier", de=moi, vers=cible["id"], sorte="vient_de" if s.nom != "base" else "dans")
+        if g.get("regle"):  # ce geste règle une étape : un repas par une liste, un choix par un achat
+            effet(f="lier", de=moi, vers=g["regle"], sorte="couvre")
+        return r
+
+    def _total(self, L):
+        T = {}
+        for g in L["gestes"]:
+            if g.get("sorte") == "article" and g["verbe"] == "ajouter" and g["garde"] and g["etat"] == "a_faire":
+                p = g.get("prix_vu") or {}
+                t = T.setdefault(g.get("range") or "D", {"nb": 0, "prix": 0, "releves": 0, "inconnus": 0})
+                t["nb"] += 1
+                t["prix"] = round(t["prix"] + (p.get("prix") or 0), 2)
+                t["releves"] += p.get("nature") == "releve"
+                t["inconnus"] += p.get("prix") is None
+        return T
+
+    # ------------------------------------------------------------ retoucher avant le Oui
+    def retoucher(self, id, retouches):
+        """[{n, garde}, {n, quantite, unite, ou, titre…}, {ajouter: {…}}] : cocher, retirer, changer, ajouter, sans repasser par Claude."""
+        L = self.lire(id)
+        if not L or L["etat"] != "pret":
+            return False
+        for r in retouches:
+            if "ajouter" in r:
+                n = max((g["n"] for g in L["gestes"]), default=0) + 1
+                modele = next((g for g in L["gestes"] if g["verbe"] == "ajouter"), {})
+                g = {a: v for a, v in dict({"verbe": "ajouter", "sorte": modele.get("sorte") or "note"}, **{a: modele[a] for a in ("vers", "pour") if modele.get(a)}, **r["ajouter"]).items() if a in CHAMPS and v not in (None, "")}
+                L["gestes"].append(dict(g, n=n, garde=True, etat="a_faire", raison="", _id=hashlib.sha1(f"{id}{n}".encode()).hexdigest()[:9]))
+                continue
+            g = next((g for g in L["gestes"] if g["n"] == r.get("n")), None)
+            if not g:
+                continue
+            if "garde" in r:
+                g["garde"] = bool(r["garde"])
+            for a in ("titre", "quantite", "unite", "nombre", "ou", "quand", "lieu", "detail"):
+                if a in r:
+                    g[a] = r[a]
+                    if a in ("titre", "quantite", "unite", "ou"):
+                        g.pop("prix", None)  # l'estimation d'avant ne vaut plus
+        self._calculer(L)
+        self.ecrire(L)
+        return True
+
+    def rafraichir(self, id):
+        """La maison a bougé avant le Oui (quelqu'un d'autre, Bring) : on recalcule. Rend vrai si ce qui sera fait a changé."""
+        L = self.lire(id)
+        if not L or L["etat"] != "pret" or L["plus"].get("genre") == "annuler":
+            return False
+        a = L["empreinte"]
+        self._calculer(L)
+        if L["empreinte"] != a:
+            self.ecrire(L)
+            return True
+        return False
+
+    def abandonner(self, id):
+        L = self.lire(id)
+        if L and L["etat"] == "pret":
+            L["etat"] = "abandonne"
+            self.ecrire(L)
+            self.b.noter("lui", "lot refusé", L["sujet"], id)
+
+    # ------------------------------------------------------------ ce que la porte reçoit
+    def pour_la_porte(self, id):
+        L = self.lire(id)
+        reste = [o for o in L["plus"]["ops"] if str(o["n"]) not in L["plus"].get("faites", {})]
+        num, tout = L["plus"].get("numeros") or {}, L["plus"]["ops"]
+        clair = L["plus"]["direct"] and len(tout) <= DIRECT_MAX and all(o["v"] in ("ajouter", "changer", "cocher", "texte") for o in tout) and not any(a["niveau"] == "attention" for g in L["gestes"] for a in g.get("avis") or [])
+        T, taille = [], 0
+        for o in reste:
+            x = dict(listes.pour_la_porte(o), s=listes.signature(o))
+            taille += len(json.dumps(x, ensure_ascii=False).encode())
+            if T and (len(T) >= TRANCHE[0] or taille > TRANCHE[1]):
+                break
+            T.append(x)
+        return {"lot": id, "empreinte": L["empreinte"], "sorte": "direct" if clair and L["etat"] == "pret" else "reprise" if L["etat"] == "en_cours" else "oui",
+                "ops": T, "accepte": [listes.signature(o) for o in tout] if L["etat"] == "pret" else [], "numeros": {k: v for k, v in num.items() if any(k in (o.get("d") or "") for o in T)}}
+
+    # ------------------------------------------------------------ après l'appui
+    def oui(self, id, empreinte):
+        """La porte a noté l'appui. Tout est écrit avant de continuer : une coupure ici se rattrape."""
+        L = self.lire(id)
+        if not L or L["etat"] != "pret" or L["empreinte"] != empreinte:
+            return False
+        L["etat"] = "en_cours"
+        L["plus"].update(oui=self.b.maintenant(), faites={}, numeros={}, essais=0, tours=0, envoyees=[o["n"] for o in self.pour_la_porte(id)["ops"]])
+        self.ecrire(L)
+        self.b.noter("lui", "oui", L["sujet"], id, None, {"operations": len(L["plus"]["ops"])})
+        return True
+
+    def verifier(self, id, dernier=True):
+        """Relit les listes touchées. dernier faux : la porte travaille encore, on compte seulement ce qui est arrivé.
+        → « verifie », « partiel », « reprise » (la porte doit refaire ce qui manque) ou « en_cours »."""
+        L = self.lire(id)
+        if not L or L["etat"] != "en_cours":
+            return L and L["etat"]
+        P = L["plus"]
+        relu = self.maison.etat(sorted({o["l"] for o in P["ops"] if o["v"] != "texte"}))
+        avant = listes.Etat({l: [{"uid": u} for u in U] for l, U in P["avant"].items()})
+        R = listes.verifier(P["ops"], avant, relu)
+        P["faites"] = {str(n): r[0] for n, r in R.items() if r[0] != "manque"}
+        P["numeros"] = {o["_u"]: R[o["n"]][2] for o in P["ops"] if o.get("_u") and R[o["n"]][2]}
+        manque = [o["n"] for o in P["ops"] if R[o["n"]][0] == "manque"]
+        suite = [n for n in manque if n not in P["envoyees"]]  # la tranche suivante : pas un raté
+        if manque and (not dernier or suite or P["essais"] + 1 < ESSAIS):
+            if dernier:
+                P["essais"], P["tours"] = P["essais"] + (not suite), P["tours"] + 1
+                self.ecrire(L)
+                P["envoyees"] = sorted(set(P["envoyees"]) | {o["n"] for o in self.pour_la_porte(id)["ops"]})
+            self.ecrire(L)
+            return "reprise" if dernier else "en_cours"
+        faits = []
+        for g in L["gestes"]:
+            if g["etat"] not in ("a_faire", "deja"):
+                continue
+            M = [R[o["n"]] for o in P["ops"] if g["n"] in o["gs"]]
+            rate = next((r for r in M if r[0] == "manque"), None)
+            autre = next((r for r in M if r[0] == "different"), None)
+            if rate:
+                g.update(etat="rate", raison=rate[1])
+            else:
+                g.update(etat="deja" if g["etat"] == "deja" else "fait", raison=(autre[1] if autre else g["raison"]))
+                faits.append(g)
+        laisse = [o["t"] for o in P["ops"] if P.get("annule") and R[o["n"]][0] != "fait"]
+        P["laisse"] = laisse
+        L["etat"] = "partiel" if laisse or any(g["etat"] in ("rate", "bloque") and g["garde"] for g in L["gestes"]) else "verifie"
+        with self.b.ensemble():
+            for o in P["ops"]:  # la même chose sous un nouveau numéro (renommée, ou remise après un Annuler) : ses liens la suivent
+                u = R[o["n"]][2]
+                if o.get("_ancien") and u and u != o["_ancien"] and R[o["n"]][0] != "manque":
+                    x = self.b.par_ref(self.reg.par_liste[o["l"]].nom, o["_ancien"])
+                    y = self.b.par_ref(x["source"], u) if x else None
+                    if y and y["id"] != x["id"]:  # déjà vue sous son nouveau numéro : une seule des deux reste, celle qui porte les liens
+                        self.b.db.execute("UPDATE chose SET ref=NULL, etat='retire' WHERE id=?", [y["id"]])
+                    if x:
+                        self.b.poser({"id": x["id"], "ref": u, "etat": "valide", "plus": dict(x["plus"], _l=o["l"])}, qui="lui", lot=id, note=False)
+            self.reg.suivre_tout({l: relu.listes[l] for l in P["avant"]})
+            for g in faits:
+                self._effets(L, g)
+            for g in L["gestes"]:
+                g.pop("uid", None) if g["etat"] == "rate" else None
+            P["envers"] = [] if P.get("annule") else self._envers(L, R)
+            if P.get("annule"):
+                a = self.lire(P["annule"])
+                a["etat"] = "annule"
+                self.ecrire(a)
+                self._defaire(a)
+            self.ecrire(L)
+            self.b.noter("skynet", "lot " + L["etat"], L["sujet"], id, None, {"faits": len(faits), "rates": [g["n"] for g in L["gestes"] if g["etat"] == "rate"]})
+        return L["etat"]
+
+    def _id_de(self, L, x):
+        """« n:3 » → la chose née du geste 3, une fois la maison relue."""
+        if not (isinstance(x, str) and x.startswith("n:")):
+            return x
+        g = next((g for g in L["gestes"] if g["n"] == int(x[2:])), None)
+        if not g:
+            return None
+        if g.get("ne"):
+            return g["ne"]
+        u = listes.resoudre({"d": g.get("uid") or ""}, L["plus"].get("numeros") or {})["d"]
+        c = u and next((c for s in self.reg.toutes.values() if (c := self.b.par_ref(s.nom, u))), None)
+        return c["id"] if c else None
+
+    def _effets(self, L, g):
+        b = self.b
+        for e in g["effets"]:
+            if e["f"] == "chose":
+                if e["verbe"] == "ajouter":
+                    g["ne"] = b.poser(dict(e["champs"], sorte=e["sorte"] or "note", etat="valide", confiance=DIT, plus=e["plus"]), qui="lui", lot=L["id"])[0]
+                else:
+                    a = b.chose(e["id"])
+                    e["avant"] = {k: a[k] for k in ("titre", "debut", "fin", "lieu", "qui", "quantite", "unite", "prix", "etat", "plus")}
+                    b.poser(dict(e["champs"], id=e["id"], **({"plus": dict(a["plus"], **e["plus"])} if e["plus"] else {}), **({"etat": "fait" if e["verbe"] == "cocher" else "retire"} if e["verbe"] != "changer" else {})), qui="lui", lot=L["id"])
+                    if a["source"] in self.internes:
+                        self.internes[a["source"]](a, e["verbe"])
+        for e in g["effets"]:
+            if e["f"] in ("lier", "delier"):
+                de, vers = self._id_de(L, e["de"]), self._id_de(L, e["vers"])
+                if de and vers:
+                    e["fait"] = [de, vers]
+                    b.lier(de, vers, e["sorte"], source="lui", confiance=DIT, lot=L["id"]) if e["f"] == "lier" else b.delier(de, vers, e["sorte"], source="lui", lot=L["id"])
+        i = self._id_de(L, f"n:{g['n']}") if g["verbe"] == "ajouter" else None
+        p = g.get("prix_vu") or {}
+        if i and p.get("prix") is not None:
+            b.poser({"id": i, "prix": p["prix"], "prix_nature": p["nature"], "prix_le": p.get("le")}, lot=L["id"], note=False)
+
+    # ------------------------------------------------------------ annuler
+    def _envers(self, L, R):
+        """L'envers de ce qui a vraiment été fait. Une ligne changée par quelqu'un d'autre depuis ne sera pas touchée : l'empreinte la protège."""
+        O, num = [], L["plus"]["numeros"]
+        relu = self.maison.etat(sorted(L["plus"]["avant"]))
+        for o in reversed(L["plus"]["ops"]):
+            etat, _, uid = R[o["n"]]
+            if etat != "fait":
+                continue
+            o, a, l = listes.resoudre(o, num), o.get("_avant"), o["l"]
+            i = relu.trouver(l, uid) if uid else None
+            si = listes.empreinte(i) if i else None
+            if o["v"] == "ajouter":
+                O.append({"v": "retirer", "l": l, "u": uid, "t": o["t"], "si": si})
+            elif o["v"] == "changer" and i:
+                O.append({"v": "changer", "l": l, "u": uid, "t": a["summary"], "d": a["description"], "q": a["due"], "si": si, "_avant": i})
+            elif o["v"] == "retirer":
+                O.append({"v": "ajouter", "l": l, "t": a["summary"], "d": a["description"], "q": a["due"], "_u": f"§{o['n']}§", "_ancien": o["u"]})
+            elif o["v"] in ("cocher", "rouvrir") and i:
+                O.append({"v": "rouvrir" if o["v"] == "cocher" else "cocher", "l": l, "u": uid, "t": a["summary"], "si": si, "_avant": i})
+            elif o["v"] == "texte":
+                O.append({"v": "texte", "l": l, "t": a, "si": hashlib.md5(o["t"].encode()).hexdigest(), "_avant": o["t"]})
+        # deux gestes sur la même ligne : le deuxième compare avec ce que le premier vient d'écrire
+        ecrit = {}
+        for o in O:
+            if o.get("u") in ecrit and "si" in o:
+                o["si"] = listes.empreinte(ecrit[o["u"]])
+            if o["v"] == "changer":
+                ecrit[o["u"]] = {"summary": o["t"], "description": o["d"], "due": o["q"]}
+        return [dict({k: v for k, v in o.items() if v is not None}, n=k, gs=[]) for k, o in enumerate(O, 1)]
+
+    def annuler(self, id):
+        """→ le lot à l'envers, prêt pour la porte (l'appui sur Annuler vaut Oui). None s'il n'y a rien à défaire."""
+        L = self.lire(id)
+        if not L or L["etat"] not in ("verifie", "partiel") or not L["plus"].get("envers") and not any(g["effets"] for g in L["gestes"] if g["etat"] == "fait"):
+            return None
+        a, ops = id + "a", L["plus"].get("envers") or []
+        if self.lire(a):
+            return a
+        relu = self.maison.etat(sorted({o["l"] for o in ops if o["v"] != "texte"}))
+        A = {"id": a, "demande": "Annuler : " + L["demande"], "sujet": L["sujet"], "etat": "pret", "reponse": "", "gestes": [],
+             "plus": {"direct": False, "genre": "annuler", "essais": 0, "ops": ops, "annule": id, "total": {}, "avant": {l: [i["uid"] for i in relu.listes[l]] for l in relu.listes}}}
+        A["empreinte"] = "v" + hashlib.sha1("|".join([a] + [listes.signature(o) for o in ops]).encode()).hexdigest()[:12]
+        self.ecrire(A)
+        return a
+
+    def _defaire(self, L):
+        b = self.b
+        for g in L["gestes"]:
+            if g["etat"] != "fait":
+                continue
+            for e in g["effets"]:
+                if e["f"] == "chose" and e["verbe"] == "ajouter" and g.get("ne"):
+                    b.poser({"id": g["ne"], "etat": "retire"}, qui="lui", lot=L["id"] + "a")
+                elif e["f"] == "chose" and e.get("avant"):
+                    b.poser(dict(e["avant"], id=e["id"]), qui="lui", lot=L["id"] + "a")
+                elif e.get("fait"):
+                    (b.delier if e["f"] == "lier" else b.lier)(*e["fait"], e["sorte"], source="lui", lot=L["id"] + "a")
+
+    # ------------------------------------------------------------ dire la vérité
+    def dire(self, id):
+        """Une phrase vraie, tirée de ce qui a été relu."""
+        L = self.lire(id)
+        G = [g for g in L["gestes"] if g["garde"]]
+        ok, ko = [g for g in G if g["etat"] in ("fait", "deja")], [g for g in G if g["etat"] in ("rate", "bloque")]
+        if L["plus"].get("genre") == "annuler":
+            return {"verifie": "Annulé, vérifié.", "partiel": "Annulé, sauf : " + ", ".join(dict.fromkeys(L["plus"].get("laisse") or [])) + " (changé entre-temps)."}.get(L["etat"], "J'annule.")
+        if L["etat"] == "pret":
+            return L["reponse"]
+        if L["etat"] == "en_cours":
+            return f"{len(L['plus'].get('faites') or {})} sur {len(L['plus']['ops'])}"
+        if L["etat"] == "annule":
+            return "Annulé, vérifié."
+        if not ko:
+            return "Fait, vérifié." if ok else "Rien à faire."
+        nom = lambda g: (g.get("titre") or (self.b.chose(g["id"]) or {}).get("titre") or "une ligne") if g.get("id") or g.get("titre") else "une ligne"
+        return f"{len(ok)} sur {len(G)} fait{'s' if len(ok) > 1 else ''}. Il manque : " + " ; ".join(f"{nom(g)} ({g['raison'].rstrip('.').lower() if not g['raison'].startswith('«') else g['raison'].rstrip('.')})" for g in ko[:6]) + (f" ; et {len(ko) - 6} autres" if len(ko) > 6 else "") + "."
+
+    def vue(self, id):
+        """Ce que l'écran unique montre : des lignes, groupées, retouchables. Le même format pour tout."""
+        L = self.lire(id)
+        G = []
+        for g in L["gestes"]:
+            c = self.b.chose(g["id"]) if g.get("id") and not str(g["id"]).startswith("n:") else None
+            p = g.get("prix_vu") or {}
+            G.append({k: v for k, v in {"n": g["n"], "v": g["verbe"], "k": g.get("sorte") or (c or {}).get("sorte"), "t": g.get("titre") or (c or {}).get("titre"), "quoi": (c or {}).get("titre") if c and g.get("titre") and g["titre"] != c["titre"] else None,
+                                        "q": dire_quantite(g.get("quantite"), g.get("unite")) if g.get("quantite") is not None else None, "quand": g.get("quand"), "m": g.get("range"), "p": p.get("prix"), "pn": p.get("nature") if p.get("prix") is not None else None, "pl": p.get("le"),
+                                        "w": g.get("pourquoi"), "d": g.get("detail"), "o": g.get("pour"), "ok": 1 if g["garde"] else 0, "e": g["etat"], "r": g["raison"], "a": [x["texte"] for x in g.get("avis") or []]}.items() if v not in (None, "", [])})
+        return {"id": id, "etat": L["etat"], "empreinte": L["empreinte"], "demande": L["demande"], "reponse": L["reponse"], "dit": self.dire(id), "lignes": G, "total": L["plus"].get("total") or {}, "annulable": L["etat"] in ("verifie", "partiel") and bool(L["plus"].get("envers"))}
+
+
+__all__ = ["Lots", "FINIS"]

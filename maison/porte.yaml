@@ -1,0 +1,137 @@
+# script.skynet_porte : la seule porte d'écriture. Elle applique un lot déjà validé, opération par opération, sans rien comprendre du sujet.
+# Elle ne reçoit que le numéro du lot et sa version ; ce qu'il faut faire est lu dans le capteur que le cerveau publie.
+alias: "Skynet · porte (un lot validé)"
+description: >-
+  Applique un lot après son appui. Refuse : une autre version que celle affichée, un lot déjà fait, une liste ou un verbe hors de la liste fermée,
+  une ligne qui a changé entre-temps, une reprise qui n'avait pas été acceptée. Note l'appui avant d'écrire.
+mode: queued
+max: 10
+fields:
+  lot: {name: Lot, required: true, selector: {text: {}}}
+  empreinte: {name: Version affichée, required: true, selector: {text: {}}}
+sequence:
+  - variables:
+      permises: [todo.maison, todo.hors_courses, todo.hors_budget, todo.skynet_rappels, todo.skynet_agenda, todo.skynet_suivis, todo.skynet_carnet]
+      textes: [input_text.courses_magasin_cette_fois]
+      c: "{{ {'lot': state_attr('sensor.skynet_cerveau_lot', 'lot'), 'e': state_attr('sensor.skynet_cerveau_lot', 'empreinte'), 'sorte': state_attr('sensor.skynet_cerveau_lot', 'sorte')} }}"
+      ops: "{{ state_attr('sensor.skynet_cerveau_lot', 'ops') or [] }}"
+      num: "{{ state_attr('sensor.skynet_cerveau_lot', 'numeros') or {} }}"
+      accepte: "{{ state_attr('sensor.skynet_cerveau_lot', 'accepte') or ops | map(attribute='s') | list }}"
+      par_lui: "{{ context.user_id is not none }}"
+  - if: "{{ c.lot != lot or c.e != empreinte }}"
+    then:
+      - stop: "Ce n'est plus la version affichée"
+        response_variable: c
+  - if: "{{ (c.sorte == 'oui' and not par_lui) or c.sorte not in ['oui', 'direct', 'reprise'] }}"
+    then:
+      - stop: "Il faut son appui"
+        response_variable: c
+  - action: todo.get_items
+    target: {entity_id: todo.skynet_lots}
+    data: {status: [needs_action, completed]}
+    response_variable: notes
+  - variables:
+      ligne: "{{ notes['todo.skynet_lots']['items'] | selectattr('summary', 'eq', lot) | list | first | default({}) }}"
+  - variables:
+      deja: "{{ ((ligne.get('description') or '{}') | from_json(default={})) if ligne else {} }}"
+  - if: >-
+      {{ (c.sorte != 'reprise' and ligne | count > 0)
+         or (c.sorte == 'reprise' and (deja.get('empreinte') != empreinte or ops | map(attribute='s') | reject('in', deja.get('s', [])) | list | count > 0))
+         or ops | count > 80
+         or ops | rejectattr('v', 'in', ['ajouter', 'changer', 'retirer', 'cocher', 'rouvrir', 'texte']) | list | count > 0
+         or ops | selectattr('v', 'eq', 'texte') | rejectattr('l', 'in', textes) | list | count > 0
+         or ops | rejectattr('v', 'eq', 'texte') | rejectattr('l', 'in', permises) | list | count > 0
+         or (c.sorte == 'direct' and (ops | count > 6 or ops | selectattr('v', 'in', ['retirer', 'rouvrir']) | list | count > 0)) }}
+    then:
+      - stop: "Déjà fait, ou pas permis"
+        response_variable: c
+  - alias: "L'appui est noté avant d'écrire : une coupure se rattrape"
+    if: "{{ ligne | count == 0 }}"
+    then:
+      - action: todo.add_item
+        target: {entity_id: todo.skynet_lots}
+        data: "{{ {'item': lot, 'description': {'lot': lot, 'empreinte': empreinte, 's': accepte, 'fini': false, 'tour': 0, 'le': now().isoformat(timespec='seconds')} | to_json} }}"
+  - repeat:
+      for_each: "{{ ops }}"
+      sequence:
+        - variables:
+            # le texte voyage dans un dictionnaire : seul, un texte JSON redeviendrait un objet
+            w: >-
+              {% set ns = namespace(d=repeat.item.get('d') or '') %}
+              {% for a, b in num.items() %}{% if b %}{% set ns.d = ns.d | replace(a, b) %}{% endif %}{% endfor %}
+              {{ {'d': ns.d, 'pret': ns.d is not search('§\\d+§')} }}
+        - if: "{{ repeat.item.v == 'texte' }}"
+          then:
+            - if: "{{ (states(repeat.item.l) | replace('unknown', '') | md5) == repeat.item.si and repeat.item.t | length <= 255 }}"
+              then:
+                - action: input_text.set_value
+                  target: {entity_id: "{{ repeat.item.l }}"}
+                  data: "{{ {'value': repeat.item.t} }}"
+                  continue_on_error: true
+          else:
+            - action: todo.get_items
+              target: {entity_id: "{{ repeat.item.l }}"}
+              data: {status: [needs_action, completed]}
+              response_variable: vus
+              continue_on_error: true
+            - variables:
+                i: "{{ vus[repeat.item.l]['items'] | selectattr('uid', 'eq', repeat.item.get('u', '')) | list | first | default({}) }}"
+            - variables:
+                pareil: "{{ i | count > 0 and ([i.summary, i.get('description') or '', i.get('due') or ''] | join('|') | md5) == repeat.item.get('si') }}"
+            - choose:
+                - conditions: "{{ repeat.item.v == 'ajouter' and w.pret }}"
+                  sequence:
+                    - action: todo.add_item
+                      target: {entity_id: "{{ repeat.item.l }}"}
+                      data: >-
+                        {% set q = repeat.item.get('q') %}
+                        {{ dict({'item': repeat.item.t}, **dict({'description': w.d} if w.d else {}, **({'due_date': q} if q and q | length == 10 else {'due_datetime': (q | as_datetime | as_local).strftime('%Y-%m-%d %H:%M:%S')} if q else {}))) }}
+                      continue_on_error: true
+                    - if: "{{ repeat.item.get('k') is not none }}"
+                      then:
+                        - action: todo.get_items
+                          target: {entity_id: "{{ repeat.item.l }}"}
+                          data: {status: [needs_action]}
+                          response_variable: apres
+                          continue_on_error: true
+                        - variables:
+                            # tout reste dans un dictionnaire : seul, un numéro fait de chiffres deviendrait un nombre
+                            num: "{{ dict(num, **{repeat.item.k: apres[repeat.item.l]['items'] | selectattr('summary', 'eq', repeat.item.t) | map(attribute='uid') | reject('in', vus[repeat.item.l]['items'] | map(attribute='uid') | list) | list | first | default('')}) }}"
+                - conditions: "{{ repeat.item.v == 'changer' and pareil and w.pret }}"
+                  sequence:
+                    - action: todo.update_item
+                      target: {entity_id: "{{ repeat.item.l }}"}
+                      data: >-
+                        {% set q = repeat.item.get('q') %}
+                        {{ dict({'item': repeat.item.u, 'description': w.d}, **dict({'rename': repeat.item.t} if repeat.item.t != i.summary else {}, **({} if (q or '') == (i.get('due') or '') else {'due_datetime': none} if not q else {'due_date': q} if q | length == 10 else {'due_datetime': (q | as_datetime | as_local).strftime('%Y-%m-%d %H:%M:%S')}))) }}
+                      continue_on_error: true
+                - conditions: "{{ repeat.item.v == 'retirer' and pareil }}"
+                  sequence:
+                    - action: todo.remove_item
+                      target: {entity_id: "{{ repeat.item.l }}"}
+                      data: "{{ {'item': [repeat.item.u]} }}"
+                      continue_on_error: true
+                - conditions: "{{ repeat.item.v in ['cocher', 'rouvrir'] and pareil }}"
+                  sequence:
+                    - action: todo.update_item
+                      target: {entity_id: "{{ repeat.item.l }}"}
+                      data: "{{ {'item': repeat.item.u, 'status': 'completed' if repeat.item.v == 'cocher' else 'needs_action'} }}"
+                      continue_on_error: true
+  - alias: "Une routine cochée : la suivante est créée tout de suite, comme aujourd'hui"
+    if: "{{ ops | selectattr('v', 'eq', 'cocher') | selectattr('l', 'eq', 'todo.skynet_rappels') | list | count > 0 }}"
+    then:
+      - action: script.skynet_routines_recopier
+        continue_on_error: true
+  - action: todo.update_item
+    target: {entity_id: todo.skynet_lots}
+    data: "{{ {'item': lot, 'description': {'lot': lot, 'empreinte': empreinte, 's': deja.get('s') or accepte, 'fini': true, 'tour': deja.get('tour', 0) + (1 if c.sorte == 'reprise' else 0), 'le': now().isoformat(timespec='seconds')} | to_json} }}"
+  - alias: "Ménage : les appuis de plus de 7 jours"
+    variables:
+      vieux: >-
+        {% set ns = namespace(l=[]) %}{% for x in notes['todo.skynet_lots']['items'] %}{% set t = ((x.description or '{}') | from_json(default={})).get('le', '') | as_datetime(none) %}{% if t and t < now() - timedelta(days=7) %}{% set ns.l = ns.l + [x.uid] %}{% endif %}{% endfor %}{{ ns.l }}
+  - if: "{{ vieux | count > 0 }}"
+    then:
+      - action: todo.remove_item
+        target: {entity_id: todo.skynet_lots}
+        data: "{{ {'item': vieux} }}"
+        continue_on_error: true
