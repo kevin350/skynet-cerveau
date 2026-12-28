@@ -70,6 +70,7 @@ class Liens:
         self.d = o.lire_json("liens.json", {})
         for k, v in (("ech", []), ("fiches", []), ("vus", None), ("jour", {}), ("essais", {})):
             self.d.setdefault(k, v)
+        self.d["ech"] = [x for x in self.d["ech"] if not re.match(r"q[xt]", x["id"])]  # les contrôles ne restent pas
         self.sig, self.t = None, 0.0
 
     def actif(self):
@@ -226,7 +227,7 @@ class Liens:
         if not q or not i:
             return
         e = {"id": qid, "c": c, "i": i, "q": q, "le": n.isoformat(timespec="seconds"), "w": 1}
-        avant = [x for x in self.d["ech"] if x["c"] == c and x["i"] == i and not x.get("w")][-4:]
+        avant = [x for x in self.d["ech"] if x["c"] == c and x["i"] == i and not x.get("w") and not re.match(r"q[xt]", x["id"])][-4:]
         self.d["ech"] = [x for x in self.d["ech"] if x["le"] >= (n - dt.timedelta(days=7)).isoformat()][-15:] + [e]
         self.publier()
         try:

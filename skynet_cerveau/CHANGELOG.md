@@ -1,3 +1,6 @@
+# 0.56.2
+- Une demande de contrôle ne compte plus comme un échange du sujet.
+
 # 0.56.1
 - Correction : la date du jour était mal passée au compte de dépense, la réponse dans un sujet échouait.
 
