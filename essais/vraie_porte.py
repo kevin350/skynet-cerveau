@@ -30,7 +30,7 @@ async def main(n,d0):
     await bootstrap.async_load_base_functionality(hass) if hasattr(bootstrap,"async_load_base_functionality") else None
     from homeassistant.auth import auth_manager_from_config
     hass.auth=await auth_manager_from_config(hass,[{"type":"homeassistant"}],[])
-    kevin=await hass.auth.async_create_user("kevin",group_ids=["system-admin"])
+    usager=await hass.auth.async_create_user("usager",group_ids=["system-admin"])
     await async_setup_component(hass,"homeassistant",{})
     assert await async_setup_component(hass,"input_text",{"input_text":{"courses_magasin_cette_fois":{"max":255,"initial":""}}})
     porte=yaml.safe_load(open(R+"/maison/porte.yaml")); seule=yaml.safe_load(open(R+"/maison/porte_seule.yaml"))
@@ -48,7 +48,7 @@ async def main(n,d0):
         if it: await hass.services.async_call("todo","remove_item",{"entity_id":l,"item":[i["uid"] for i in it]},blocking=True)
     async def lire(l): return (await hass.services.async_call("todo","get_items",{"entity_id":l,"status":["needs_action","completed"]},blocking=True,return_response=True))[l]["items"]
     sac=lambda M:{l:sorted((i["summary"],i.get("description") or "",str(i.get("due")),i["status"]) for i in I) for l,I in M.items() if l!="todo.skynet_lots"}
-    user=core.Context(user_id=kevin.id)
+    user=core.Context(user_id=usager.id)
     for g in range(d0,d0+n):
         r=random.Random(g); now=dtu.now().replace(hour=12,minute=0,second=0,microsecond=0)
         L,X=E.maison(r,now)
