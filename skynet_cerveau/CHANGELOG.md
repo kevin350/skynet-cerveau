@@ -1,3 +1,6 @@
+# 0.56.3
+- « On garde le rappel » retire ce qui était préparé ; ce qui dépend d'une réponse attend la réponse, pas l'envoi ; adresse d'un nouveau magasin rangée au bon endroit.
+
 # 0.56.2
 - Une demande de contrôle ne compte plus comme un échange du sujet.
 
