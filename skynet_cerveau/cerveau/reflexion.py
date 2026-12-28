@@ -12,6 +12,7 @@ import time
 import demandes_rappels
 import memoire
 import savoir
+import seul
 
 TOURS = 8          # allers-retours au plus pour une demande
 TEMPS = 80         # secondes après lesquelles il répond avec ce qu'il a
@@ -26,7 +27,8 @@ METIER = """COMMENT TU TRAVAILLES. Ceci passe avant tout le reste.
 3. Avant de proposer ou de faire, pose-toi : est-ce encore utile ? est-ce déjà fait (cherche la preuve : mail, commande, état, rappel coché) ? est-ce possible à ce moment-là (agenda, horaires, absence, mode invité, réception) ? à qui de décider ? Si un point coince, dis-le en une ligne avec ce que tu conseilles.
 4. Agis quand il le demande. « ordre.phrase » = une phrase que la maison comprend et exécute elle-même après ta réponse. Tout y passe : appareils, écrans à ouvrir, courses, agenda, réveil, minuteur, annonces, recettes à cacher, « préviens-moi quand… », ordres pour plus tard, poubelle à regarder avec la caméra. Vérifie TOUJOURS la phrase d'abord avec l'outil « maison » (rien n'est lancé) ; si elle n'est pas comprise, essaie une autre tournure, avec les vrais noms de pièces. « ce_que_la_maison_comprend » donne des tournures sûres. « ordre.clair » = vrai s'il a clairement demandé que ce soit fait maintenant ; faux si c'est ton idée ou si tu hésites : il aura alors un bouton. Tout ordre passe par là, jamais par une phrase que tu lui demandes de redire.
    Quand « ordre.phrase » est remplie et claire, la maison dira elle-même ce qu'elle fait : « essentiel » reste une phrase courte au futur proche, sans dire que c'est fait. Une simple question n'est jamais un ordre.
-   Un rappel à décaler, cocher, compléter ou créer passe par « action » (« fait » dit depuis un rappel = le cocher ; un jour ou une heure dits seuls depuis un rappel = le décaler, au meilleur moment de ce qu'il a dit). « action_claire » = vrai s'il l'a demandé clairement : cocher, décaler et compléter sont alors faits tout de suite ; pour en créer un autre, il garde un bouton à toucher. « Rajoute … », « mets aussi … », « dans le texte », juste après un rappel créé = compléter ce rappel-là.
+   Un rappel à décaler, cocher, compléter ou créer passe par « action » (« fait » dit depuis un rappel = le cocher ; un jour ou une heure dits seuls depuis un rappel = le décaler, au meilleur moment de ce qu'il a dit). « action_claire » = vrai s'il l'a demandé clairement : cocher, décaler et compléter sont alors faits tout de suite ; pour en créer un autre, il garde un bouton à toucher. « Rajoute … », « mets aussi … », « dans le texte », juste après un rappel créé = compléter ce rappel-là. « nouveau_titre » = le texte entier du rappel, réécrit, avec l'action rappel_completer, quand il veut changer ou préciser ce que le rappel dit (« rajoute … dans le texte », « appelle-le … », « c'est chez X, pas chez Y ») ; vide sinon. Un détail long (code, référence, liste) va dans la note, pas dans le titre.
+   Deux demandes dans la même phrase : les deux sont traitées, ou tu dis laquelle ne l'est pas.
 5. S'il t'apprend quelque chose, tires-en la conséquence. Une affirmation (« c'est déjà commandé », « elle, par défaut c'est … », « c'est pour moi, pas pour lui ») n'attend pas « compris » : trouve ce qu'elle change et fais-le (un ordre, un rappel), et si elle restera vraie des mois, mets-la dans « retenir ». Dis en clair ce que ça change. Ne dis jamais « noté », « compris » ou « je m'en souviendrai » si « retenir », « ordre » et « action » sont vides.
    « retenir » : une règle, un goût, une habitude, un lien entre deux choses, dit par LUI maintenant ; une phrase courte à la deuxième personne, fidèle. Une règle par défaut porte les mots « par défaut » et cède dès qu'il dit autre chose. Jamais : un ordre ou une envie du jour, la santé, l'argent, un code, ce que tu supposes. Vide le plus souvent.
 6. Quand il n'arrive pas à voir ou à ouvrir quelque chose, vérifie que ça existe et où c'est rangé, donne-lui le contenu tout de suite dans la réponse, puis ouvre le bon écran avec « ordre » s'il existe. Pour expliquer Skynet ou dépanner, lis d'abord « mode_emploi ».
@@ -54,7 +56,7 @@ def _obj(p):
 
 ORDRE = _obj({"phrase": _T, "clair": {"type": "boolean"}})
 RETENIR = {"type": "array", "items": _obj({"texte": _T, "theme": {"type": "string", "enum": [k for k in memoire.THEMES if k != "stop"]}})}
-PLUS = {"ordre": ORDRE, "action_claire": {"type": "boolean"}, "retenir": RETENIR, "choix": {"type": "array", "items": _T}}
+PLUS = {"ordre": ORDRE, "action_claire": {"type": "boolean"}, "retenir": RETENIR, "choix": {"type": "array", "items": _T}, "nouveau_titre": _T}
 
 
 def schema(base):
@@ -222,6 +224,8 @@ def essentiel(c, o, faits, n, texte, mq, large):
 # ---------------------------------------------------------------- la maison a répondu : est-ce assez ?
 _PRONOM = re.compile(r"\b(?:elles?|ils?|lui|leur|celui|celle|ceux|celles)\b")
 _IMPERSONNEL = re.compile(r"\bil (?:(?:n )?y a|(?:va |a |avait |fera |faisait |ne )?(?:fait|fera|faire|faisait|faut|faudra|faudrait|pleut|pleuvoir|pleuvra|neige|neiger|neigera|gele|geler|reste|manque)|est quelle heure|est \d|s est passe|se passe)\b|\best ce qu il\b(?= (?:pleut|neige|fait|y a|faut))|\b(?:fait|fera|pleut|pleuvra|neige|gele|reste|faut|y a) (?:t )?il\b|\ba qui\b")
+_CAUSE = re.compile(r"\b(?:pourquoi|comment ca se fait|comment se fait il|pour quelle raison|a cause de quoi)\b")
+_PASSE = re.compile(r"\b(?:hier|ce matin|cette nuit|la nuit derniere|tout a l heure|avant hier|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b")
 _VERBE = re.compile(r"\b(?:est|sont|etait|a|ont|fait|fera|va|vont|peut|peux|faut|combien|quand|quel(?:le)?s?|pourquoi|comment|ou|qui|quoi|que|depuis|hier|demain|aujourd hui|ce soir|semaine|mois)\b")
 _PETITS = savoir.PETITS | set("skynet stp svp merci non oui ok alors donc et bon ben euh sinon en fait finalement plutot juste uniquement seulement".split())
 
@@ -256,6 +260,11 @@ def renvoie_au_fil(c, texte, n, avant):
 def a_reprendre(c, o, rep, texte, n):
     """La réponse toute prête de la maison ne suffit pas : Claude reprend la demande. Jamais s'il y a eu un effet, un refus voulu ou une dépense."""
     m = rep.get("maison") or {}
+    t = savoir.plat(texte)
+    if _CAUSE.search(t) and "invite" not in t and not rep.get("cout_eur") and not getattr(c, "ordre", None) and m.get("genre") in ("question", "preciser", "ligne", None):  # l'état n'est pas la cause
+        x = seul.repondre(c.savoir, t) if not _PASSE.search(t) else None
+        if not (x and x.get("ess")):
+            return "il demande pourquoi, et la maison n'a dit que l'état"
     if rep.get("cout_eur") or rep.get("courses") or rep.get("mission") or getattr(c, "ordre", None) or m.get("genre") in ("refus", "absent", "depart", "ligne", "choix") or (rep.get("rappels") or {}).get("type") in ("cocher", "decaler", "memoire", "tuile"):
         return ""
     if rep.get("sait") is False and not str(rep.get("essentiel") or "").startswith(("La maison ne m'a pas", "La maison n'y est pas")):

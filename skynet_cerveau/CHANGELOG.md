@@ -1,3 +1,10 @@
+# 0.57.3
+
+- Une question « pourquoi » n'a plus l'état pour réponse : la cause est cherchée.
+- « Ne fais pas … ce soir et … » : les deux demandes sont traitées.
+- « Rajoute … dans le texte » change le texte du rappel ; une réponse n'annonce plus un ajout qui n'a pas lieu.
+- Une recherche dans les mails rend jusqu'à 20 mails avec leurs montants.
+
 # 0.57.2
 - « Ouvre la liste courses », « ouvre le pop-up correspondant à courses » : l'écran s'ouvre.
 - « Rajoute chez … dans le texte », juste après un rappel : ce n'est plus un article de courses, le rappel est complété.

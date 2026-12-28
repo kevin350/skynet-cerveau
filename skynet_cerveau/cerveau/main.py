@@ -56,7 +56,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.57.2"
+VERSION = "0.57.3"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -7391,6 +7391,9 @@ class Cerveau:
         routine = brut.startswith("[routine]")
         titre = _titre_rappel(x)
         act.update({"titre": titre, "quand": ""})
+        nom_n = self.note_sure(r.get("nouveau_titre"), texte + " " + titre + " " + brut) or ""  # 0.57.3 : « rajoute … dans le texte », « appelle-le … » : le texte du rappel lui-même
+        nom_n = "" if routine or len(nom_n) > 120 or _norm(nom_n) == _norm(titre) else nom_n[:1].upper() + nom_n[1:]
+        act["nom"] = nom_n
         note = self.note_sure(act.get("note"), texte + " " + json.dumps(faits, ensure_ascii=False, default=str) + " " + json.dumps(ouverts, ensure_ascii=False))
         if note is None:
             return "note avec un chiffre inventé"
@@ -7406,9 +7409,9 @@ class Cerveau:
         else:
             act["affaire"] = ""
         act.update({"note": note, "mail": mail["uid"] if mail and not deja else "", "de": mail["de"] if mail and not deja else ""})
-        if not (act["note"] or act["mail"] or act["affaire"]):
+        if not (act["note"] or act["mail"] or act["affaire"] or nom_n):
             return DEJA_DANS
-        dit = []
+        dit = [f"Le rappel s'appellera « {nom_n} »."] if nom_n else []
         if note:
             dit.append(f"J'ajoute à « {titre} » : {note.rstrip('.')}.")
         if act["mail"]:
@@ -7569,11 +7572,11 @@ class Cerveau:
             if motif:
                 log("question : action retirée,", motif)
                 if motif == DEJA_DANS:
-                    r["texte"] = "C'est déjà dans ce rappel : rien à ajouter."
+                    r["essentiel"], r["texte"] = "C'est déjà dans ce rappel : rien à ajouter.", ""  # la phrase annonçait un ajout
                 else:
                     r["_motif"] = motif
                     if t == "rappel_completer":  # la phrase annonçait un ajout : elle ne reste pas seule
-                        r["texte"] = {"rappel introuvable": "Je n'ai pas retrouvé ce rappel : rien n'a été ajouté.",
+                        r["essentiel"], r["texte"] = "", {"rappel introuvable": "Je n'ai pas retrouvé ce rappel : rien n'a été ajouté.",
                                       }.get(motif, "Je préfère ne rien ajouter : je n'ai pas retrouvé ce code ou ce chiffre dans tes données.")
             r["action"] = {"type": "aucune", "titre": "", "quand": "", "cible": ""}
             r["bouton"] = ""
@@ -8465,7 +8468,44 @@ class Cerveau:
     # -- 0.36.0 : un ordre pour plus tard (plus_tard.py) : gardé ici, il survit à un redémarrage ; à l'heure dite, il est donné comme s'il venait d'être dicté
     RETIENT = {"sapin": "Le sapin est", "volets": "Les volets automatiques sont", "chauffage": "Le chauffage automatique est", "robots": "Les robots sont", "robot_matin": "Le robot du matin est", "salle_de_bain": "La salle de bain de 19 h est", "repas": "La salle à manger de 20 h est"}
 
-    def retenir(self, qid, texte, oui=False, dicte=False):
+    def retenir_et(self, qid, texte, oui=False, dicte=False):
+        """0.57.3 : « ne ferme pas les volets ce soir et mets de la musique » : les deux, jamais la moitié. None : une seule demande, ou un morceau pas compris."""
+        n = maintenant(self.tz)
+        t = phrases.nettoyer(texte)
+        for m in re.finditer(r"\s*(?:,\s*(?:et |puis )?|\s(?:et puis|et|puis|mais)\s)\s*", t):
+            A, B = t[:m.start()].strip(), t[m.end():].strip()
+            la, lb = pauses.lire(savoir.plat(A), n), pauses.lire(savoir.plat(B), n)
+            if min(len(A.split()), len(B.split())) < 2 or not (la or lb):
+                continue
+            if la and lb:  # « pas d'aspirateur demain et pas de réveil » : deux pauses ; le jour dit une fois vaut pour les deux
+                if la["quoi"] == lb["quoi"] or "grasse" in (la["quoi"], lb["quoi"]) or la["toujours"] or lb["toujours"]:
+                    continue
+                if la["dit"] and not lb["dit"]:
+                    B += " " + la["dit"]
+                elif lb["dit"] and not la["dit"]:
+                    A += " " + lb["dit"]
+                P2 = self.retenir(qid, B, oui, dicte, avec="P")
+                r = self.retenir(qid, A, oui, dicte, avec=P2, entier=t) if isinstance(P2, list) and P2 else None
+                if r:
+                    return r
+                continue
+            P, O = (A, B) if la else (B, A)
+            if not phrases.VERBE.match(O):
+                continue
+            y = self.musique_dite(O)
+            L = [y[0]] if y and y[0] and y[0][0] != "?" else []
+            mz = next((z for z in self.maison._reconnues(L + [O]) if z and not z["refus"] and (z["commande"] or z["genre"] in phrases.DITS)), None)
+            if not mz:
+                continue
+            p = phrases.prevu((self.demander_maison(f"{qid}~0", mz, avant=True) or {}).get("dit")) if mz["commande"] else phrases.annonce(mz)
+            if not p or p.get("q") or p.get("i") or not p.get("t"):
+                continue
+            r = self.retenir(qid, P, oui, dicte, avec=[(mz, p)], entier=t)
+            if r:
+                return r
+        return None
+
+    def retenir(self, qid, texte, oui=False, dicte=False, avec=(), entier=""):
         """0.36.0 : ce que la maison fait toute seule, et qu'il ne veut pas cette fois (pauses.py) : « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »,
         « pas de réveil demain », « demain, grasse matinée ». La pause est tenue par Home Assistant et se lève seule. None : ce n'est pas ce genre de demande."""
         if not self.opts.get("savoir_actif", True):
@@ -8609,8 +8649,12 @@ class Cerveau:
             return choix("Je ne tiens qu'une pause à la fois", f"{self.RETIENT.get(gene[0][0], 'Déjà')} déjà en pause {gene[0][1]}", ("Lever celle-là d'abord", "remets " + (S.t["retenir"].get(gene[0][0]) or ["les volets automatiques"])[0].replace("les robots", "les passages des robots"), "Lever"))
         if not P:
             return None
+        if avec == "P":
+            return P
+        if avec:
+            P, dire, court = P + list(avec), [], _court(entier, 200)
         if self.essai:
-            return self.forme_maison({"essentiel": "Essai : " + P[-1][1]["t"], "sous": " ".join(p["l"] for _, p in P), "maison": {"genre": "dit"}})
+            return self.forme_maison({"essentiel": "Essai : " + (", ".join(p["t"] for _, p in P) if avec else P[-1][1]["t"]), "sous": " ".join(p.get("l") or "" for _, p in P).strip(), "maison": {"genre": "dit"}})
         if q == "sapin" and len(P) > 1:
             dire = [P[1][1]["t"], P[1][1]["s"]]
         if q == "chauffage" and len(P) > 1:
@@ -8620,7 +8664,7 @@ class Cerveau:
             r["sous"] = f"{dire[0]} ({dire[1][:1].lower() + dire[1][1:]}) : je le fais quand même ?"
         if self.ordre:
             for _, p in P:
-                if p["l"].startswith("auto:reveil:"):  # la maison ne dit pas quand il revient : retenu ici
+                if str(p.get("l") or "").startswith("auto:reveil:"):  # la maison ne dit pas quand il revient : retenu ici
                     ecrire_json("retours.json", {"reveil": pauses.fenetre(dict(x, quoi="reveil"), n)[1].isoformat()})
             if dire:
                 r["essentiel"], r["sous"] = dire
@@ -9616,7 +9660,7 @@ class Cerveau:
                 rf = None
                 if self.opts.get("maison_actif", True) and sq != ("", False) and not courses_direct(net):
                     try:
-                        rf = self.retenir(qid, net, oui, dicte) or self.le_temps_de(qid, net, oui, dicte)  # « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »
+                        rf = self.retenir_et(qid, net, oui, dicte) or self.retenir(qid, net, oui, dicte) or self.le_temps_de(qid, net, oui, dicte)  # « n'ouvre pas les volets demain matin », « pas d'aspirateur ce soir »
                     except Exception as ex:
                         log("à retenir : pas lu :", ex)
                         traceback.print_exc()
@@ -10016,13 +10060,13 @@ class Cerveau:
                     rep.update(di, lignes=[], suite="", a_copier=[], alertes=[])
                 elif self.essai and r.get("action_claire"):
                     rep["essai_fait"] = dict(rep["action"])
-            if travail and r.get("action_claire") and (rep["action"] or {}).get("type") == "rappel_completer":  # 0.57.2 : il l'a demandé : la maison l'écrit tout de suite
+            if travail and (r.get("action_claire") or (rep["action"] or {}).get("nom")) and (rep["action"] or {}).get("type") == "rappel_completer":  # 0.57.2 : il l'a demandé : la maison l'écrit tout de suite
                 a = rep["action"]
                 if self.essai:
                     rep["essai_fait"] = dict(a)
                 else:
                     rep.update({"bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""},
-                                "rappels": {"type": "completer", "uid": a["cible"], "titre": a.get("titre") or "Le rappel", "p": {k: a.get(k) or "" for k in ("note", "mail", "de", "affaire")}}})
+                                "rappels": {"type": "completer", "uid": a["cible"], "titre": a.get("nom") or a.get("titre") or "Le rappel", "p": {k: a.get(k) or "" for k in ("note", "mail", "de", "affaire", "nom")}}})
             try:  # 0.54.2 : ce qu'il veut noter dans l'agenda : un bouton, et la phrase passe par la maison
                 pa = re.sub(r"\s+", " ", str(r.get("agenda") or "")).strip()[:200]
                 ag = self.lire_agenda(n) if pa and (rep["action"] or {}).get("type") in (None, "", "aucune") else None

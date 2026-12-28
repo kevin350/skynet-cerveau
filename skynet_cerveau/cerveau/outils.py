@@ -391,7 +391,13 @@ class Outils:
             return "Gmail n'est pas relié."
         q = re.sub(r"\s+", " ", str(e.get("requete") or "")).strip()[:200]
         out = []
-        for m in self.c.gmail.chercher(q, 6) or []:
-            y = m if isinstance(m, dict) else {"texte": str(m)}
+        R = [m if isinstance(m, dict) else {"texte": str(m)} for m in self.c.gmail.chercher(q, 20) or []]
+        if len(R) > 5:  # beaucoup de mails : une ligne chacun, avec les montants : de quoi compter en une seule recherche
+            for y in R:
+                t = " ".join(str(y.get("texte") or "").split())
+                E = list(dict.fromkeys(re.findall(r"(?:[^\s€]+ ){0,4}\d[\d  ]*(?:[.,]\d{2})? ?(?:€|EUR\b)", t)))[:5]
+                out.append(" | ".join(x for x in (str(y.get("date") or "")[:22], str(y.get("de") or "")[:60], str(y.get("objet") or "")[:120], t[:150], "montants : " + " ; ".join(E) if E else "", "uid " + str(y.get("uid") or "")) if x))
+            return f"{'Les 20 plus récents (il y en a peut-être plus : découpe par dates avec after: et before:)' if len(R) >= 20 else str(len(R)) + ' mails, tous ceux qui répondent à la recherche'}, du plus récent au plus ancien :\n" + "\n".join(out)
+        for y in R:
             out.append(" | ".join(f"{k} : {' '.join(str(v).split())[:1200 if k in ('texte', 'corps') else 160]}" for k, v in y.items() if isinstance(v, (str, int, float)) and v not in ("", None)))
         return "\n\n".join(out)

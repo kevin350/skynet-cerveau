@@ -1604,6 +1604,8 @@ class Mieux(savoir.Savoir):
     def d_pourquoi(self, t, z):
         import seul
         k = next(x for x in z.groups() if x)
+        if t.startswith("pourquoi") and k not in ("chauffage", "clim"):  # 0.57.3 : dire l'état n'est pas dire la cause : Claude cherche
+            return None
         if k.startswith("volet"):
             return self.m_volets(dict(self._q("qui a volets", "volets")))
         if k in ("chauffage", "clim"):
