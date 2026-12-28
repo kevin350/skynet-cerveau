@@ -13,9 +13,11 @@ import shutil
 import sys
 import tempfile
 import time
+import zoneinfo
 
-os.environ["TZ"] = "Europe/Paris"
+os.environ["TZ"] = "UTC"  # comme dans l'app : la machine n'est pas à l'heure de la maison
 time.tzset()
+PARIS = zoneinfo.ZoneInfo("Europe/Paris")
 from fausse_maison import Coupure, FausseHA  # noqa: E402
 from socle import Socle  # noqa: E402
 from socle.sources import cle  # noqa: E402
@@ -130,7 +132,7 @@ def meme(s, g, h):
 
 def une(graine, panne):
     r = random.Random(graine)
-    n = dt.datetime(2026, r.randint(1, 12), r.randint(1, 28), 12).astimezone()
+    n = dt.datetime(2026, r.randint(1, 12), r.randint(1, 28), 12).replace(tzinfo=PARIS)
     dossier = tempfile.mkdtemp(prefix="sk")
     try:
         ha = FausseHA(*maison(r, n))

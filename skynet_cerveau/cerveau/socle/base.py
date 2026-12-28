@@ -188,6 +188,10 @@ class Base:
         with self.verrou:
             return self.db.execute(sql, a).fetchone()
 
+    def local(self, d):
+        """Une heure sans fuseau est toujours celle de la maison, été comme hiver ; jamais celle de la machine (l'app tourne à l'heure universelle)."""
+        return d.replace(tzinfo=self.horloge().tzinfo) if d.tzinfo is None else d.astimezone(self.horloge().tzinfo)
+
     def maintenant(self):
         return self.horloge().isoformat(timespec="seconds")
 

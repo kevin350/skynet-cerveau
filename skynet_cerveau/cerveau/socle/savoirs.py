@@ -188,18 +188,18 @@ class Savoirs:
     def tournee(self, ou, le=None):
         """La prochaine fois où ce magasin livre : jour habituel d'après les vrais passages, heure limite d'après le rappel de commande. Rien de codé en dur."""
         n = le or self.base.horloge()
-        P = [dt.datetime.fromisoformat(f["valeur"]["retrait"]) for f in self.base.faits("magasin:" + ou, "passage") if f["valeur"].get("retrait")]
+        P = [self.base.local(dt.datetime.fromisoformat(f["valeur"]["retrait"])) for f in self.base.faits("magasin:" + ou, "passage") if f["valeur"].get("retrait")]
         if not P:
             return None
         jour = collections.Counter(p.weekday() for p in P).most_common(1)[0][0]
         heure = collections.Counter(p.hour for p in P if p.weekday() == jour).most_common(1)[0][0] or 10
         limite, depart = None, n
         if ou == "D":
-            encours = max(P).astimezone()
+            encours = max(P)
             if encours > n:
                 depart = encours  # la commande en cours est déjà passée : ce qui s'ajoute attendra la suivante
             R = [c for c in self.base.choses(("rappel", "routine"), n=5000) if c["debut"] and {"faire", "drive"} <= set(plat(c["titre"]).split())]
-            limite = min((dt.datetime.fromisoformat(c["debut"]) for c in R if dt.datetime.fromisoformat(c["debut"]) >= depart - dt.timedelta(hours=6)), default=None)
+            limite = min((q for c in R if (q := self.base.local(dt.datetime.fromisoformat(c["debut"]))) >= depart - dt.timedelta(hours=6)), default=None)
             depart = max(depart, limite or depart)
         d = depart.replace(hour=heure, minute=0, second=0, microsecond=0) + dt.timedelta(days=(jour - depart.weekday()) % 7)
         if d <= depart:

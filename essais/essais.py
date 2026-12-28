@@ -5,16 +5,18 @@ import os
 import sqlite3
 import tempfile
 import time
+import zoneinfo
 
-os.environ["TZ"] = "Europe/Paris"
+os.environ["TZ"] = "UTC"  # comme dans l'app : la machine n'est pas à l'heure de la maison
 time.tzset()
+PARIS = zoneinfo.ZoneInfo("Europe/Paris")
 from fausse_maison import FausseHA  # noqa: E402
 from socle import Socle, reprise  # noqa: E402
 from socle.base import DEDUIT, DIT, PROUVE, SUPPOSE, Base, propre  # noqa: E402
 from socle.savoirs import contenance  # noqa: E402
 from socle.sources import Courses, cle, quantite  # noqa: E402
 
-N = dt.datetime(2026, 12, 28, 17).astimezone()
+N = dt.datetime(2026, 12, 28, 17, tzinfo=PARIS)
 RATES = []
 
 

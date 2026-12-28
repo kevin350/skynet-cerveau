@@ -144,7 +144,7 @@ class Rappels(Source):
             raise Refus("Je n'ai pas compris le moment.")
         if len(q) <= 10:
             d = d.replace(hour=9)
-        d = d.astimezone()  # heure locale de la maison, été comme hiver
+        d = self.base.local(d)
         if d < self.base.horloge() - dt.timedelta(minutes=1):
             raise Refus("Ce moment est déjà passé.")
         return d.isoformat(timespec="seconds")

@@ -1,3 +1,7 @@
+# 0.59.1
+
+- Le socle utilise partout l'heure de la maison, jamais celle de la machine (l'app tourne à l'heure universelle).
+
 # 0.59.0
 
 - Le socle de la refonte (dossier « socle ») est présent dans l'app, pas branché : aucun changement à l'usage, aucun fichier créé.

@@ -12,14 +12,14 @@ INTERDITS = {"paiement", "envoi", "achat_en_ligne", "suppression", "securite", "
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 
-def moment(t):
+def moment(b, t):
     if not t:
         return None
     try:
         d = dt.datetime.fromisoformat(t)
     except ValueError:
         return None
-    return d.astimezone() if len(t) > 10 else d.replace(hour=23, minute=59).astimezone()
+    return b.local(d if len(t) > 10 else d.replace(hour=23, minute=59))
 
 
 def dire(d):
@@ -34,7 +34,7 @@ def porte_mot(mots, titre):
 def controler(b, sav, L, E):
     n, avis = b.horloge(), lambda g, t, niveau="attention": g["avis"].append({"niveau": niveau, "texte": t}) if all(a["texte"] != t for a in g["avis"]) else None
     sujet = b.chose(L["sujet"]) if L["sujet"] else None
-    usage = moment(sujet["debut"]) if sujet else None
+    usage = moment(b, sujet["debut"]) if sujet else None
     invites = (sujet["plus"].get("invites") or 0) if sujet and sujet["sorte"] == "evenement" else 0
     foyer = b.sait("foyer", "personnes") or 0
     if sujet and sujet["etat"] not in ("propose", "valide", "parti"):  # 1
@@ -49,12 +49,12 @@ def controler(b, sav, L, E):
         if plat(g.get("sorte")).replace(" ", "_") in INTERDITS:  # 4
             g.update(etat="bloque", raison="Ça reste ton geste : je prépare, tu le fais.")
             continue
-        q = moment(g.get("quand"))
+        q = moment(b, g.get("quand"))
         if q and g.get("sorte") in ("rappel", None, "") or q and g.get("id") and (b.chose(g["id"]) or {}).get("sorte") in ("rappel", "routine"):  # 3
             if usage and usage > n and q > usage and g["verbe"] == "ajouter":
                 avis(g, f"C'est après « {sujet['titre']} » ({dire(usage)}).", "info")
             for e in b.choses("evenement", de=q.date().isoformat(), a=(q.date() + dt.timedelta(days=1)).isoformat()):
-                a, z = moment(e["debut"]), moment(e["fin"])
+                a, z = moment(b, e["debut"]), moment(b, e["fin"])
                 if a and z and len(e["debut"]) > 10 and a <= q < z and (not sujet or e["id"] != sujet["id"]):
                     avis(g, f"À ce moment-là : {e['titre']}.")
             continue
@@ -74,8 +74,8 @@ def controler(b, sav, L, E):
                 if ou not in tours:
                     tours[ou] = sav.tournee(ou)
                 T = tours[ou]
-                if T and moment(T["retrait"]) >= usage:
-                    avis(g, f"Trop tard pour « {sujet['titre']} » : prochain passage {dire(moment(T['retrait']))}.")
+                if T and moment(b, T["retrait"]) >= usage:
+                    avis(g, f"Trop tard pour « {sujet['titre']} » : prochain passage {dire(moment(b, T['retrait']))}.")
         for k, f in regles:  # 5 : un goût a un propriétaire et une portée ; une habitude cède quand les invités sont plus nombreux que la maison
             if not porte_mot(f["valeur"]["mots"], t):
                 continue
