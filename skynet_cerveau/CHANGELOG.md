@@ -1,3 +1,7 @@
+# 0.59.5
+
+- Socle : le magasin d'un article est l'habituel, sauf si la demande en nomme un.
+
 # 0.59.4
 
 - Socle : un mail est lu avec ceux du même expéditeur qui l'ont suivi (abonnement pris puis résilié, commande puis livraison) ; quantité dite une seule fois.

@@ -71,7 +71,7 @@ def en_paquets(g):
             g.pop("quantite", None)
             g.pop("unite", None)
         d = quantite(g.get("detail"))
-        if d and d[0] == g["nombre"] and cle(d[1]) in PAQUETS:
+        if d and d[0] == g["nombre"] and cle(d[1]) in PAQUETS or cle(g.get("detail")) in PAQUETS:
             g.pop("detail")
     if not g.get("nombre") and q is not None and 0 < float(q) <= 99 and float(q) == int(q) and (u in PAQUETS or not u and float(q) <= 24):
         g["nombre"] = int(q)

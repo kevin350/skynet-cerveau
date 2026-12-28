@@ -201,12 +201,13 @@ class Travail:
             return {"lot": None, "reponse": "", "question": "", "choix": []}
         D, vue = self.dossier(demande, sujet, plus)
         K, D = self.consigne(), json.dumps(D, ensure_ascii=False)
+        avant = " ".join(str(x.get("lui") or "") for x in ((plus or {}).get("vos_derniers_echanges") or [])[-3:])
         o = self.cerveau(K, D, demande, SCHEMA, vue)
-        r = self.depuis_claude(o, vue.R, demande, sujet)
+        r = self.depuis_claude(o, vue.R, demande, sujet, avant)
         F = self.refus(r)
         if F:  # la maison refuse une ligne : il la corrige avant que ce soit montré, une seule fois
             o2 = self.cerveau(K, D, demande + "\n\n(Vérification avant de montrer. Tu avais préparé : " + json.dumps(o, ensure_ascii=False) + "\nLa maison ne peut pas faire : " + " ; ".join(F) + "\nRends la proposition entière, corrigée. Ce qui ne peut vraiment pas se faire : enlève-le des gestes et dis-le.)", SCHEMA, vue)
-            r2 = self.depuis_claude(o2, vue.R, demande, sujet) if o2 else None
+            r2 = self.depuis_claude(o2, vue.R, demande, sujet, avant) if o2 else None
             if r2 and len(self.refus(r2)) < len(F):
                 if r["lot"]:
                     self.lots.abandonner(r["lot"], "skynet")
@@ -220,12 +221,13 @@ class Travail:
         L = self.lots.lire(r["lot"]) if r["lot"] else {"gestes": []}
         return [f"« {g.get('titre') or (self.b.chose(g.get('id')) or {}).get('titre') or '?'} » : {g['raison']}" for g in L["gestes"] if g["etat"] == "bloque"] + (["une référence qui n'existe pas"] * r.get("perdus", 0))
 
-    def depuis_claude(self, o, R, demande, sujet=None):
+    def depuis_claude(self, o, R, demande, sujet=None, avant=""):
         """Les références inventées sont écartées et dites ; elles ne touchent jamais autre chose."""
         G, perdus = [], 0
         t = plat(demande)
         partout = re.search(r"\btou(?:t|te|tes|s)\b(?: \w+){0,3} (?:au|a|chez) (drive|biocoop)\b", t)
         partout = partout.group(1) if partout and not re.search(r"\bsauf\b|\bmais\b", t) else ""
+        nomme = {"drive", "biocoop", "intermarche"} & set(plat(demande + " " + avant).split())
         for g in o.get("gestes") or []:
             g = {k: v for k, v in g.items() if v not in (None, "", 0)}
             r = g.pop("ref", None)
@@ -240,6 +242,8 @@ class Travail:
                     g.update(sorte="achat", detail=", ".join(x for x in (("×" + str(int(g["nombre"]))) if (g.get("nombre") or 0) > 1 else "", dire_quantite(g.get("quantite"), g.get("unite") or "") if g.get("quantite") else "", g.get("detail"), g["ou"]) if x))
                 elif partout:
                     g["ou"] = partout
+                elif m and not m.startswith("hors") and not nomme:  # il n'a nommé aucun magasin : c'est l'habituel qui compte, pas l'idée de Claude
+                    g.pop("ou")
             for k in ("vers", "regle", "apres", "lieu"):
                 if g.get(k):
                     g[k] = R.get(g[k]) or (g[k] if k == "lieu" or str(g[k]).startswith("n:") else None)

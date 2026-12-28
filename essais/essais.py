@@ -216,6 +216,10 @@ W = s.travail
 r = W.depuis_claude({"reponse": "", "gestes": [A("Carottes"), A("Vis", ou="Brico", nombre=2)]}, {}, "on prend tout au drive")
 g = T.lire(r["lot"])["gestes"]
 ok("« tout au Drive » : partout ; un autre magasin : un achat là-bas", g[0]["ou"] == "drive" and g[0]["range"] == "D" and g[1]["sorte"] == "achat" and "×2" in g[1]["detail"] and "Brico" in g[1]["detail"], g)
+r = W.depuis_claude({"reponse": "", "gestes": [A("Carottes", ou="Drive"), A("Lait", ou="Drive")]}, {}, "une liste pour dimanche")
+ok("aucun magasin nommé : l'habituel, même si Claude écrit autre chose", [g["range"] for g in T.lire(r["lot"])["gestes"]] == ["B", "D"], T.lire(r["lot"])["gestes"])
+r = W.depuis_claude({"reponse": "", "gestes": [A("Carottes", ou="Drive")]}, {}, "et des carottes", None, "ajoute du lait au drive")
+ok("magasin nommé juste avant : respecté", T.lire(r["lot"])["gestes"][0]["range"] == "D")
 tours = []
 
 
