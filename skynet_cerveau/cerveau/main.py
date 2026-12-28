@@ -56,7 +56,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.57.3"
+VERSION = "0.58.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -678,7 +678,7 @@ SCHEMA_REPONSE = _obj({
     "module": {"type": "string", "enum": ["", "volets", "volets_bas", "volets_etage", "chauffage", "robots", "tele", "recharge", "cameras", "sapin"]},  # 0.36.0 : les boutons à montrer sous la réponse
     "manque": {"type": "string"},
 })
-OUTILS_PARTOUT = False  # 0.57.0 : d'abord éprouvé à blanc (« ESSAI BANC VRAI »), les vraies demandes gardent le chemin d'avant
+OUTILS_PARTOUT = True  # 0.57.0 : d'abord éprouvé à blanc (« ESSAI BANC VRAI »), les vraies demandes gardent le chemin d'avant
 SCHEMA_OUTILS = reflexion.schema(SCHEMA_REPONSE)
 MODULES = {"volets": "volet:tout:", "volets_bas": "volet:rdc:", "volets_etage": "volet:etage:", "chauffage": "chauffage::", "robots": "robot:maison:", "tele": "tele::", "recharge": "recharge::", "cameras": "cameras::", "sapin": "sapin::"}
 DEJA_DANS = "déjà dans le rappel ou rien à ajouter"
@@ -10182,8 +10182,8 @@ class Cerveau:
             if not v or v["genre"] == "question" and not v.get("sait", True):
                 log(f"question {qid} : ordre de Claude pas compris par la maison")
                 self.noter_rate("ordre", ses_mots, f"Phrase pas comprise par la maison : {_court(ph, 80)}", qid)
-                rep["suite"] = "Rien n'est lancé : la maison n'a pas compris l'ordre."
-                rep["texte"] = (rep.get("texte") or "") + "\n" + rep["suite"]
+                rep["essentiel"], rep["suite"] = "Rien n'est lancé : je n'ai pas réussi à le dire à la maison.", ""  # la phrase annonçait un départ
+                rep["texte"] = rep["texte_court"] = rep["essentiel"]
             elif o.get("clair"):
                 if not self.essai:
                     return ph

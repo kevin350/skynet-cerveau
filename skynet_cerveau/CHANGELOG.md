@@ -1,3 +1,7 @@
+# 0.58.0
+
+- Le nouveau moteur sert à toutes les demandes : Claude cherche lui-même, garde le fil, et fait agir la maison. Réglage « outils_actif » à faux pour revenir au chemin d'avant.
+
 # 0.57.3
 
 - Une question « pourquoi » n'a plus l'état pour réponse : la cause est cherchée.
