@@ -123,8 +123,8 @@ class Banc:
                         vus.append(nom + " " + " ".join(str(v) for v in (e or {}).values())[:60])
                         return vue.executer(nom, e, t.executer)
                     r, usd, k = reflexion.converser(O, c.opts, c.dep, n.date().isoformat(), "essai", "claude-sonnet-5-6", "medium", consigne, "Données du moment :\n" + donnees, "Il te dit : " + demande, schema,
-                                                    vue.OUTILS + [y for y in outils.DEFINITIONS if y["name"] not in ("chercher", "ouvrir_mail", "maison")] + [outils.WEB], executer, 16000)
-                    eur[0], eur[1] = usd, k
+                                                    vue.OUTILS + [y for y in outils.DEFINITIONS if y["name"] not in ("chercher", "ouvrir_mail", "maison")] + [outils.WEB], executer, 16000, reprises=1)
+                    eur[0], eur[1] = eur[0] + usd, eur[1] + k
                     return r
                 try:
                     x.update(essai.essayer(ph, d["q"], d.get("s"), tete, (c.opts.get("prenom") or "lui").strip(), lambda: o["maintenant"](c.tz), {"vos_derniers_echanges": d.get("fil"), "a_savoir_sur_la_maison": T.get("pour_claude")}))

@@ -91,6 +91,9 @@ def couper_titre(g):
 def dire_quantite(n, u):
     if n is None:
         return ""
+    k = UNITES.get(cle(u))
+    if k and k[1] != 1:
+        n, u = float(n) * k[1], k[0]
     if u == "g":
         return nombre(n / 1000) + " kg" if n >= 1000 else nombre(n) + " g"
     if u == "ml":
@@ -521,7 +524,8 @@ ETAPES = {
 
 class Agenda(Porteur):
     nom, listes, sortes = "agenda", ("todo.skynet_agenda",), ("evenement", "etape")
-    GENRE = {"r": "On reçoit", "v": "Invités chez", "s": "Sortie", "a": "Absents"}
+    GENRE = {"r": "On reçoit", "v": "On est invités", "s": "Sortie", "a": "Absents"}
+    GENRES = {"reception": "r", "invitation": "v", "sortie": "s", "absence": "a"}
 
     def lire(self, l, i):
         d = objet(i.get("description"))
@@ -549,7 +553,7 @@ class Agenda(Porteur):
     def _titre(self, d):
         j = dt.date.fromisoformat(d["j"])
         f = dt.date.fromisoformat(d["f"]) if d.get("f") else None
-        return f"{JC[j.weekday()]} {j:%d/%m}{f' au {JC[f.weekday()]} {f:%d/%m}' if f else ''} · {self.GENRE.get(d.get('t'), 'Agenda')}{' :' if d.get('t') == 's' else ''} {d.get('q') or ''}".strip()
+        return f"{JC[j.weekday()]} {j:%d/%m}{f' au {JC[f.weekday()]} {f:%d/%m}' if f else ''} · {self.GENRE.get(d.get('t'), 'Agenda')}{'' if d.get('t') == 'r' else ' :'} {d.get('q') or ''}".strip()
 
     def _nom(self, t):
         """« On reçoit les voisins » : l'écran écrit déjà « On reçoit », on ne garde que « les voisins »."""
@@ -568,7 +572,9 @@ class Agenda(Porteur):
     def p_ajouter(self, E, g, c):
         q, f = str(g.get("quand") or ""), str(g.get("fin") or "")
         j, z = self._jours(q, f)
-        genre = {"reception": "r", "invitation": "v", "sortie": "s", "absence": "a"}.get(plat(g.get("genre")), "s")
+        genre = self.GENRES.get(plat(g.get("genre")))
+        if not genre:
+            raise Refus("Pour l'agenda, il me faut savoir si on reçoit, si on est invités, si on sort ou si on est absents. Un artisan qui passe, un appel, une chose à faire : c'est un rappel à cette heure-là.")
         n = (z - j).days
         if n > 1 and genre in "sv":  # plusieurs jours dehors : toute la maison doit le savoir
             genre = "a"

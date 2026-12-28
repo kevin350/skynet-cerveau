@@ -65,8 +65,9 @@ def schema(base):
 
 
 # ---------------------------------------------------------------- la conversation avec Claude
-def converser(o, opts, dep, auj, tache, modele, effort, systeme, donnees, demande, sch, defs, executer, max_sortie=9000, suivre=None, tours=TOURS):
-    """Une demande, plusieurs allers-retours. o : ce que main.py prête (envoi, plafond). → (objet, dépense, nombre d'allers-retours)."""
+def converser(o, opts, dep, auj, tache, modele, effort, systeme, donnees, demande, sch, defs, executer, max_sortie=9000, suivre=None, tours=TOURS, reprises=0):
+    """Une demande, plusieurs allers-retours. o : ce que main.py prête (envoi, plafond). → (objet, dépense, nombre d'allers-retours).
+    reprises : combien de fois renvoyer la même demande quand la réponse n'a pas la forme voulue (rare, conseillé par Anthropic : on jette, on renvoie)."""
     cle = (opts.get("cle_api") or "").strip()
     if not cle:
         raise RuntimeError("pas de clé API dans les réglages de l'app")
@@ -89,6 +90,10 @@ def converser(o, opts, dep, auj, tache, modele, effort, systeme, donnees, demand
         u = dep.cout(modele, rep.get("usage", {}))
         usd += u
         dep.noter(auj, tache, modele, effort, u)
+        if rep.get("stop_reason") == "schema_enforcement_failed" and reprises > 0:
+            reprises -= 1
+            o.log(f"{tache} : réponse sans la forme voulue, je redemande")
+            continue
         blocs = [b for b in rep.get("content") or [] if not (b.get("type") == "text" and not (b.get("text") or "").strip())]
         arret = rep.get("stop_reason")
         appels = [b for b in blocs if b.get("type") == "tool_use"]
