@@ -140,9 +140,10 @@ def fil(c, o, n, heures=FIL_HEURES, k=FIL):
         if re.match(r"q[xtb]", str(x.get("id"))) or str(x.get("question") or "").startswith("ESSAI"):
             continue
         rep = "\n".join([str(x.get("essentiel") or "")] + ([str(x["sous"])] if x.get("sous") else []) + [f"{l.get('quand') or '·'} {l.get('quoi')}".strip() for l in (x.get("lignes") or [])[:8]] + ([str(x["suite"])] if x.get("suite") else []))
-        L.append((x.get("pose") or x.get("le"), x.get("question"), rep, x.get("fait") or (f"mission lancée : {x['mission'].get('titre')}" if isinstance(x.get("mission"), dict) else "")))
+        L.append((x.get("pose") or x.get("le"), re.sub(r"^À propos de la proposition l[0-9a-f]{6,} : ", "(sur la proposition) ", str(x.get("question") or "")), rep, x.get("fait") or (f"mission lancée : {x['mission'].get('titre')}" if isinstance(x.get("mission"), dict) else "")))
     try:
-        L += [(x.get("le"), "(dans un sujet) " + str(x.get("q")), x.get("r") or x.get("ko") or "", "") for x in c.liens.d.get("ech") or [] if not re.match(r"q[xtb]", str(x.get("id")))]
+        nom = lambda x: ((c.pont.cible(x.get("c"), x.get("i")) if getattr(c, "pont", None) and c.pont.s else None) or {}).get("titre") or "un sujet"
+        L += [(x.get("le"), f"(dans « {nom(x)} ») " + str(x.get("q")), x.get("r") or x.get("ko") or "", "") for x in c.liens.d.get("ech") or [] if not re.match(r"q[xtb]", str(x.get("id")))]
     except Exception:
         pass
     out = []

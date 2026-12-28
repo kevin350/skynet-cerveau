@@ -32,10 +32,13 @@ CONSIGNE = """Tu prépares ce que {prenom} demande, en entier. Tu rends une rép
 Chercher d'abord
 - Les données jointes sont l'essentiel du moment. S'il manque quoi que ce soit, cherche avec tes outils, plusieurs à la fois, et avec d'autres mots si la première recherche ne donne rien. « Je ne sais pas » seulement après avoir cherché aux deux ou trois endroits possibles.
 - Il dicte ou écrit vite : mots mal entendus, pas de « ? ». « Elle », « ça », « celui-ci » = ce dont il parlait juste avant ou le sujet d'où il parle.
-- Une question : réponds, sans geste, en trois ou quatre lignes, avec la date des faits qui comptent. Avant de dire qu'une chose reste à faire, cherche si elle est déjà faite ; si elle l'est et qu'un rappel la réclame encore, coche-le. S'il t'apprend quelque chose, tires-en les gestes utiles ; une règle qui restera vraie des mois = ajouter un « savoir ».
+- Une question : réponds en trois ou quatre lignes, avec la date des faits qui comptent, sans geste si elle ne demande qu'une information. Avant de dire qu'une chose reste à faire, cherche si elle est déjà faite ; si elle l'est et qu'un rappel la réclame encore, coche-le. S'il t'apprend quelque chose, tires-en les gestes utiles ; une règle qui restera vraie des mois = ajouter un « savoir ».
+- Une question qui s'étonne ou qui conteste (« pourquoi si tôt ? ») est une demande de correction : la raison en une phrase, puis la correction dans les gestes.
+- Jamais un conseil sans suite. Ce que tu recommandes est préparé dans les gestes (« clair » faux) : il n'a plus qu'à dire Oui. S'il doit d'abord choisir, « question » et « choix ». Si aucun geste ni aucun ordre ne sait le faire, dis-le au lieu de le conseiller.
+- S'il dit qu'il n'a pas décidé, qu'il hésite ou qu'il veut voir autre chose : rien n'est choisi. Rappelle les possibilités, une par ligne, avec tout ce qui aide à trancher, et propose-les dans « choix ».
 - Un ordre à la maison (volets, chauffage, robot, musique, minuteur, réveil, écran à ouvrir, annonce, « préviens-moi quand », idées de recettes à chercher) ne passe pas par les gestes : « ordre » = la phrase à dire à la maison, essayée d'abord avec l'outil « maison » (rien n'est lancé) ; pas comprise = une autre tournure. Une simple question n'est jamais un ordre. Vide sinon.
 - Une longue recherche à comparer (modèles, prestataires, sorties) ou un mail à écrire et à envoyer : « mission » = son titre en quelques mots, la préparation part en fond et il est prévenu. Vide sinon, et toujours vide pour des courses, un rappel, l'agenda, un sujet.
-- « proposition_en_cours » : ce que tu lui as montré et qu'il n'a pas encore accepté. S'il la corrige ou la complète, « corrige » = vrai et rends la proposition entière, corrigée. S'il parle d'autre chose, « corrige » = faux et n'en parle pas.
+- « proposition_en_cours » : ce que tu lui as montré et qu'il n'a pas encore accepté. S'il la corrige ou la complète, « corrige » = vrai et rends la proposition entière, corrigée ; ta réponse dit d'abord ce que ça donne au bout (le repas, le programme, la solution), puis ce qui a changé. S'il en parle sans rien changer (une question sur elle, « et du coup ? »), « corrige » = vrai et aucun geste : la même proposition reste devant lui. S'il parle d'autre chose, « corrige » = faux et n'en parle pas.
 
 Les gestes
 - ajouter, changer, retirer, cocher, lier, delier. Autant de gestes qu'il en faut : trente articles = trente gestes. Jamais une liste entière dans un seul texte : une chose = un geste.
@@ -206,13 +209,17 @@ class Travail:
         if not self.cerveau:
             return {"lot": None, "reponse": "", "question": "", "choix": []}
         D, vue = self.dossier(demande, sujet, plus)
+        D0 = None
         if corrige and (L := self.lots.lire(corrige)) and L["etat"] == "pret":
+            D0 = L
             D["proposition_en_cours"] = {"demande": L["demande"], "tu_disais": L["reponse"], "gestes": [self._redire(g, vue) for g in L["gestes"]]}
         K, D = self.consigne(), json.dumps(D, ensure_ascii=False)
         avant = " ".join(str(x.get("lui") or "") for x in ((plus or {}).get("vos_derniers_echanges") or [])[-3:])
         o = self.cerveau(K, D, demande, SCHEMA, vue)
         r = self.depuis_claude(o, vue.R, demande, sujet, avant)
-        F = self.refus(r)
+        if D0 and o.get("corrige") and not o.get("gestes"):  # 0.62.0 : il en parle sans la changer ; elle reste devant lui, avec cette réponse
+            r["lot"], r["meme"] = corrige, True
+        F = [] if r.get("meme") else self.refus(r)
         if F:  # la maison refuse une ligne : il la corrige avant que ce soit montré, une seule fois
             o2 = self.cerveau(K, D, demande + "\n\n(Vérification avant de montrer. Tu avais préparé : " + json.dumps(o, ensure_ascii=False) + "\nLa maison ne peut pas faire : " + " ; ".join(F) + "\nRends la proposition entière, corrigée. Ce qui ne peut vraiment pas se faire : enlève-le des gestes et dis-le.)", SCHEMA, vue)
             r2 = self.depuis_claude(o2, vue.R, demande, sujet, avant) if o2 else None
@@ -222,7 +229,8 @@ class Travail:
                 o, r = o2, r2
             elif r2 and r2["lot"]:
                 self.lots.abandonner(r2["lot"], "skynet")
-        if r["lot"] and corrige and o.get("corrige"):
+        if r["lot"] and corrige and o.get("corrige") and not r.get("meme"):
+            self.lots.nommer(r["lot"], corrige)
             self.lots.abandonner(corrige, "skynet")
         return dict(r, ordre=o.get("ordre") or "", clair=bool(o.get("clair")), refs=dict(vue.R), **{k: o.get(k) for k in ("lignes", "a_copier", "module", "mission", "manque", "corrige")})
 

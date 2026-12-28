@@ -5,6 +5,7 @@ Le cerveau n'écrit rien dans la maison : il publie des opérations simples, la 
 « Fait » n'est écrit qu'après relecture. L'état est dans la base avant chaque étape : une coupure se reprend par la vérification."""
 import hashlib
 import json
+import re
 
 from . import controle, listes
 from .base import DIT, js
@@ -467,6 +468,26 @@ class Lots:
         nom = lambda g: (g.get("titre") or (self.b.chose(g["id"]) or {}).get("titre") or "une ligne") if g.get("id") or g.get("titre") else "une ligne"
         return f"{len(ok)} sur {len(G)} fait{'s' if len(ok) > 1 else ''}. Il manque : " + " ; ".join(f"{nom(g)} ({g['raison'].rstrip('.').lower() if not g['raison'].startswith('«') else g['raison'].rstrip('.')})" for g in ko[:6]) + (f" ; et {len(ko) - 6} autres" if len(ko) > 6 else "") + "."
 
+    def nommer(self, id, avant):
+        """0.62.0 : une proposition refaite garde le nom de la première : « Et du coup ? » n'est pas un titre."""
+        a, L = self.lire(avant), self.lire(id)
+        if a and L:
+            L["plus"]["nom"] = a["plus"].get("nom") or a["demande"]
+            L["sujet"] = L["sujet"] or a["sujet"]
+            self.ecrire(L)
+
+    def titre(self, L):
+        """De quoi parle la proposition : le sujet ou la chose de l'agenda qu'elle touche, sinon sa première demande."""
+        c = self.b.chose(L["sujet"]) if L["sujet"] else None
+        if not c:
+            S = {v for g in L["gestes"] for v in (g.get("vers"),) if isinstance(v, str) and not v.startswith("n:")}
+            c = self.b.chose(S.pop()) if len(S) == 1 else None
+        if c and "/" in str(c.get("ref") or "") and c.get("sujet"):
+            c = self.b.chose(c["sujet"]) or c
+        if c and c["sorte"] in ("evenement", "sujet") and c["titre"]:
+            return c["titre"][:80]
+        return re.sub(r"^À propos d.{3,170}? : ", "", str(L["plus"].get("nom") or L["demande"]).split("\n")[0])[:80]
+
     def vue(self, id):
         """Ce que l'écran unique montre : des lignes, groupées, retouchables. Le même format pour tout."""
         L = self.lire(id)
@@ -478,7 +499,7 @@ class Lots:
             G.append({k: v for k, v in {"n": g["n"], "v": g["verbe"], "k": g.get("sorte") or (c or {}).get("sorte"), "t": g.get("titre") or (c or {}).get("titre"), "quoi": (c or {}).get("titre") if c and g.get("titre") and g["titre"] != c["titre"] else None,
                                         "q": " · ".join(x for x in (f"×{g['nombre']}" if g.get("nombre") else "", dire_quantite(g.get("quantite"), g.get("unite")) if g.get("quantite") is not None else "") if x), "inv": (g.get("adultes") or 0) + (g.get("enfants") or 0) or None, "fin": g.get("fin"), "quand": g.get("quand"), "m": g.get("range"), "p": p.get("prix"), "pn": p.get("nature") if p.get("prix") is not None else None, "pl": p.get("le"), "pr": p.get("produit"), "pf": p.get("format") or None, "pu": p.get("unite"),
                                         "w": g.get("pourquoi"), "d": g.get("detail"), "o": g.get("pour"), "ok": 1 if g["garde"] else 0, "e": g["etat"], "r": g["raison"], "a": [x["texte"] for x in g.get("avis") or []], "f": 1 if O and all(str(o["n"]) in F for o in O) else None, "qn": g.get("nombre"), "qq": g.get("quantite"), "qu": g.get("unite")}.items() if v not in (None, "", [])})
-        return {"id": id, "etat": L["etat"], "empreinte": L["empreinte"], "demande": L["demande"], "reponse": L["reponse"], "dit": self.dire(id), "lignes": G, "total": L["plus"].get("total") or {}, "faits": len(F), "a_faire": len(L["plus"].get("ops") or []), "direct": bool(L["plus"].get("direct")), "annule": L["plus"].get("annule"), "sujet": L["sujet"], "annulable": L["etat"] in ("verifie", "partiel") and not L["plus"].get("annule") and bool(L["plus"].get("envers") or any(g["effets"] for g in L["gestes"] if g["etat"] == "fait"))}
+        return {"id": id, "etat": L["etat"], "empreinte": L["empreinte"], "demande": L["demande"], "nom": self.titre(L), "reponse": L["reponse"], "dit": self.dire(id), "lignes": G, "total": L["plus"].get("total") or {}, "faits": len(F), "a_faire": len(L["plus"].get("ops") or []), "direct": bool(L["plus"].get("direct")), "annule": L["plus"].get("annule"), "sujet": L["sujet"], "annulable": L["etat"] in ("verifie", "partiel") and not L["plus"].get("annule") and bool(L["plus"].get("envers") or any(g["effets"] for g in L["gestes"] if g["etat"] == "fait"))}
 
 
 __all__ = ["Lots", "FINIS"]

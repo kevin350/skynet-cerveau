@@ -541,7 +541,7 @@ class Sujets(Porteur):
 ETAPES = {
     "repas": {"titre": "Choisir le repas", "pour": "r", "champ": "rp", "si": ("rec", "invites>=3"), "forme": "liste"},
     "invite": {"titre": "Mode invité", "pour": "r", "champ": "inv", "si": (), "forme": "oui_non"},
-    "robot": {"titre": "Robot avant l'arrivée", "pour": "r", "champ": "rob", "si": (), "forme": "oui_non"},
+    "robot": {"titre": "Robot avant l'arrivée", "pour": "r", "champ": "rob", "si": (), "forme": "oui_non", "regle_maison": "Tout le bas à 09:30 le jour même : heure fixe de la maison, la même quelle que soit l'heure d'arrivée. Seul oui ou non se choisit ici ; à une autre heure, c'est un ordre à la maison, dit au plus deux jours avant."},
 }
 
 
@@ -570,7 +570,7 @@ class Agenda(Porteur):
             if d.get("t") != e["pour"] or not v and v != 0 and e["si"] and not any(inv >= int(x.split(">=")[1]) if ">=" in x else d.get(x) for x in e["si"]):
                 continue
             regle = bool(v) if e["forme"] == "liste" else v in (0, 1)
-            L.append({"sorte": "etape", "titre": e["titre"], "etat": "fait" if regle else "propose", "debut": c["debut"], "ref": f"{i['uid']}/@{k}", "confiance": PROUVE, "_dans": i["uid"], "plus": {a: b for a, b in {"etape": k, "valeur": v, "_l": l}.items() if b is not None}})
+            L.append({"sorte": "etape", "titre": e["titre"], "etat": "fait" if regle else "propose", "debut": c["debut"], "ref": f"{i['uid']}/@{k}", "confiance": PROUVE, "_dans": i["uid"], "plus": {a: b for a, b in {"etape": k, "valeur": v, "regle_maison": e.get("regle_maison"), "_l": l}.items() if b is not None}})
         return L + self._elements(i["uid"], d, l)
 
     def _titre(self, d):

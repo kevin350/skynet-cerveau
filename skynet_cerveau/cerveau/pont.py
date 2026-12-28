@@ -178,7 +178,7 @@ class Pont:
                 v["direct"] = v["etat"] == "pret" and self.s.lots.pour_la_porte(v["id"])["sorte"] == "direct"
         R, reste = {}, TAILLE - 700
         for v in V:
-            v = dict({k: x for k, x in v.items() if x not in (None, "", [], {}, False) and k not in ("demande", "sujet", "dit" if v["etat"] == "pret" else "reponse")}, q=re.sub(r"^À propos d.{3,170}? : ", "", v["demande"].split("\n")[0])[:80])
+            v = dict({k: x for k, x in v.items() if x not in (None, "", [], {}, False) and k not in ("demande", "nom", "sujet", "dit" if v["etat"] == "pret" else "reponse")}, q=v["nom"])
             v["lignes"] = [{k: x for k, x in g.items() if x not in (None, "") and not (k in ("w", "a", "pr", "pf", "pu", "pl") and v["etat"] in ("verifie", "annule"))} for g in v.get("lignes") or []]
             for coupe in ((), ("w",), ("w", "pr", "pf", "pl", "o"), ("w", "pr", "pf", "pl", "o", "a", "d", "quoi", "pu")):
                 x = dict(v, lignes=[{k: y for k, y in g.items() if k not in coupe} for g in v["lignes"]])
@@ -329,7 +329,9 @@ class Pont:
             if r["lot"]:
                 L = self.s.lots.lire(r["lot"])
                 r["n"] = len(L["gestes"])
-                if blanc:
+                if blanc and r.get("meme"):
+                    r["blanc"], r["lot"] = ["la même proposition"], None
+                elif blanc:
                     r["blanc"] = [f"{g['verbe']} {g.get('sorte') or ''} {g.get('titre') or (self.s.base.chose(g.get('id')) or {}).get('titre') or ''}".strip()[:90] + ("" if g["etat"] != "bloque" else " (bloqué)") for g in L["gestes"]]
                     self.s.lots.abandonner(r["lot"], "skynet")
                     r["lot"] = None

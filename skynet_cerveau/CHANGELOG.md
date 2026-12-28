@@ -1,3 +1,11 @@
+# 0.62.0
+
+- Un échange comme une conversation : une question sur la proposition en cours (« et du coup ? ») garde la même proposition, sans la refaire ; une proposition refaite garde son nom, ou celui de son sujet.
+- Jamais un conseil sans suite : ce que Skynet recommande est préparé dans la proposition, un choix est posé en choix, et ce qu'il ne sait pas faire est dit. Une question qui conteste vaut demande de correction.
+- « Je n'ai pas décidé » : rien n'est tenu pour choisi, les possibilités sont redonnées.
+- Fausse remarque « jeudi 12 ne correspond pas au calendrier » quand il s'agissait de 12 h : corrigée.
+- Les échanges d'un sujet portent son nom dans la mémoire de la conversation. « OK vu », « pas grave » : sans Claude.
+
 # 0.61.0
 
 - La base répond sans Claude : où en est un sujet, qui on attend, jours et rappels, agenda (qui vient, combien à table, ce qu'il manque), prix, achats, dépenses, promos, magasins et horaires, mails, colis, goûts et règles dites. Aussi depuis un sujet, un rappel ou une chose de l'agenda ouverts.

@@ -1931,8 +1931,8 @@ def jours_faux(texte, tz, avant=7):
     """« vendredi 11 » doit être un vendredi, dans les 60 prochains jours ou les « avant » derniers."""
     erreurs = []
     auj = maintenant(tz).date()
-    for m in re.finditer(r"\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+(\d{1,2})\b",
-                         (texte or "").lower()):
+    for m in re.finditer(r"\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+(\d{1,2})\b(?!\s*(?:h\b|heures?\b|:\d|€|%|adultes?|enfants?|personnes?))",
+                         (texte or "").lower()):  # 0.62.0 : « jeudi 12 h » est une heure, pas un 12
         nom, num = m.group(1), int(m.group(2))
         ok = False
         for i in range(-avant, 61):
@@ -7949,7 +7949,7 @@ class Cerveau:
                      r"(?: (?:oui|vas y|allez|fais le|lance|lance le|merci|stp|skynet|toujours|c est bon|s il te plait|quand meme))*$")
     NON = re.compile(r"^(?:(?:ok|ah|ben|bah|finalement|et|bon|skynet) )*(?:non|nan|annule[rz]?|laisse tomber|laisse|oublie|pas ca|surtout pas|rien)(?: (?:merci|laisse tomber|ca|tout|finalement|annule|c est bon|laisse|rien|stp|l ordre|la commande))*$")
     STOP = re.compile(r"^(?:(?:non|ok|hop|skynet|attends) )*(?:stop|stoppe|arretes?)(?: (?:stp|ca|tout|la|maintenant|stop|skynet|s il te plait))*$")
-    MERCI = re.compile(r"^(?:(?:ok|ah|super|parfait|top|cool|genial|nickel|bravo|bien) )*(?:merci|super|parfait|top|cool|genial|nickel|bravo|excellent)(?: (?:merci|skynet|beaucoup|bien|joue|a toi|c est|super|parfait))*$")
+    MERCI = re.compile(r"^(?:(?:ok|ah|super|parfait|top|cool|genial|nickel|bravo|bien) )*(?:merci|super|parfait|top|cool|genial|nickel|bravo|excellent|vu|bien vu|compris|entendu|c est vu|(?:c est |ce n est )?pas grave|tant pis)(?: (?:merci|skynet|beaucoup|bien|joue|a toi|c est|super|parfait))*$")
     RANGS = re.compile(r"^(?:(?:le|la|numero|choix|plutot) )*(?:(1|un|une|premiere?)|(2|deux|deuxieme|seconde?)|(3|trois|troisieme)|(derniere?))$")
 
     def suite_de_question(self, qid, texte):
