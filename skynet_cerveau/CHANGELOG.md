@@ -1,3 +1,7 @@
+# 0.58.1
+
+- Le plafond de dépense peut être relevé pour la journée en cours seulement (« ESSAI PLAFOND 15 », 20 € au plus).
+
 # 0.58.0
 
 - Le nouveau moteur sert à toutes les demandes : Claude cherche lui-même, garde le fil, et fait agir la maison. Réglage « outils_actif » à faux pour revenir au chemin d'avant.

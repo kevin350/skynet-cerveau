@@ -56,7 +56,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.58.0"
+VERSION = "0.58.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -270,18 +270,26 @@ class Depense:
     def eur(self, usd):
         return round(usd * float(self.opts.get("eur_par_usd", 1.0)), 4)
 
-    def plafond_eur(self):
-        """0.15.0 : réglage « plafond_euros » (2 € par jour par défaut) ; l'ancien « plafond_jour » n'est plus lu."""
+    def plafond_eur(self, auj=None):
+        """0.15.0 : réglage « plafond_euros » (2 € par jour par défaut) ; l'ancien « plafond_jour » n'est plus lu. 0.58.1 : relevé pour un seul jour."""
         try:
-            return float(self.opts.get("plafond_euros") or 2)
+            p = float(self.opts.get("plafond_euros") or 2)
         except (TypeError, ValueError):
-            return 2.0
+            p = 2.0
+        return max(p, float((self.d["jours"].get(auj) or {}).get("plafond") or 0)) if auj else p
 
-    def plafond_usd(self):
-        return self.plafond_eur() / float(self.opts.get("eur_par_usd", 1.0))
+    def relever(self, auj, euros):
+        """Le plafond de ce jour-là seulement, 20 € au plus : demain, le réglage de l'app reprend."""
+        with self._verrou:
+            self._jour(auj)["plafond"] = min(20.0, max(0.0, float(euros)))
+            ecrire_json("depense.json", self.d)
+        return self.plafond_eur(auj)
+
+    def plafond_usd(self, auj=None):
+        return self.plafond_eur(auj) / float(self.opts.get("eur_par_usd", 1.0))
 
     def reste_usd(self, auj):
-        return self.plafond_usd() - self._jour(auj)["usd"]
+        return self.plafond_usd(auj) - self._jour(auj)["usd"]
 
     @staticmethod
     def cout(modele, usage):
@@ -322,7 +330,7 @@ class Depense:
         j = self._jour(auj)
         return {
             "aujourdhui_eur": round(self.eur(j["usd"]), 2),
-            "plafond_eur": self.plafond_eur(),
+            "plafond_eur": self.plafond_eur(auj),
             "appels": j["appels"],
             "total_eur": round(self.eur(self.d.get("total_usd", 0.0)), 2),
             "par_tache": [{"tache": k, "modele": v["modele"], "effort": v["effort"],
@@ -10434,6 +10442,11 @@ class Cerveau:
                 continue
             if texte.startswith("ESSAI REPONSES") and re.match(r"q[xt]", qid):  # 0.51.0 : contrôler les réponses d'avance sur des mails déjà rangés
                 self.reponses.essai(texte, n)
+                continue
+            m = re.fullmatch(r"ESSAI PLAFOND (\d{1,2}(?:[.,]\d+)?)", texte.strip())
+            if m and re.match(r"q[xt]", qid):  # 0.58.1 : le plafond d'aujourd'hui seulement
+                log(f"plafond d'aujourd'hui : {self.dep.relever(n.date().isoformat(), m[1].replace(',', '.'))} €")
+                self.publier()
                 continue
             if texte.startswith("ESSAI BANC") and re.match(r"q[xt]", qid):  # 0.49.1 : comparer des réglages sur de vraies questions, sans rien lancer
                 if not getattr(self, "banc", None):
