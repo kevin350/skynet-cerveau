@@ -214,7 +214,7 @@ class Liens:
         consigne = consigne.replace("{prenom}", (o.get("prenom") or "l'utilisateur").strip())
         if web:
             consigne += "\n\nTu peux vérifier sur le web les horaires d'un magasin, seulement si tu proposes d'y aller et qu'ils sont inconnus ou vérifiés depuis plus de 7 jours. Termine par le seul objet JSON, sans rien après, de cette forme :\n" + json.dumps(schema, ensure_ascii=False)
-        return self.o.appeler_claude(o, self.c.dep, n.date(), tache, o.get("modele_liens") or o.get("modele_questions") or "claude-sonnet-5-6", o.get("effort_liens") or "medium", consigne, texte, schema, 6000, outils=outils)
+        return self.o.appeler_claude(o, self.c.dep, n.date().isoformat(), tache, o.get("modele_liens") or o.get("modele_questions") or "claude-sonnet-5-6", o.get("effort_liens") or "medium", consigne, texte, schema, 6000, outils=outils)
 
     # ------------------------------------------------------------ 1. il parle dans un sujet
     def parler(self, qid, brut, n):

@@ -1,3 +1,6 @@
+# 0.56.1
+- Correction : la date du jour était mal passée au compte de dépense, la réponse dans un sujet échouait.
+
 # 0.56.0
 - Tout devient un sujet : on lui parle depuis un sujet, un rappel ou une chose de l'agenda ; il répond, puis prépare chaque élément (rappel, lieu, courses, attente, « après »), à valider un par un.
 - Un nouveau rappel est préparé sur une fiche s'il y a une vraie raison (pris ce jour-là, magasin fermé, sujet voisin) ; sinon silence.
