@@ -51,12 +51,13 @@ import ordres
 import veille
 import plus_tard
 import pauses
+import pont
 import seul
 import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.59.5"
+VERSION = "0.60.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -6810,6 +6811,7 @@ class Cerveau:
         self.reponses = reponses.Reponses(self, SimpleNamespace(lire_json=lire_json, ecrire_json=ecrire_json, log=log, taille=taille, TAILLE_MAX=TAILLE_MAX,
                                                                 PlafondAtteint=PlafondAtteint))  # 0.51.0 : réponses aux mails écrites d'avance
         self._avant = None  # ce dont on parlait, pour « et hier ? »
+        self.pont = pont.Pont(self, SimpleNamespace(lire_json=lire_json, ecrire_json=ecrire_json, log=log, maintenant=maintenant, PlafondAtteint=PlafondAtteint, outils=OUTILS, dossier=DATA))  # 0.60.0 : une base, un format, un chemin
         if not self.propositions_actives():
             # 0.15.0 : plus de propositions « je te mets un rappel » ; celles qui restaient quittent le bandeau
             if self.etat.get("propositions"):
@@ -6876,7 +6878,7 @@ class Cerveau:
         log("Home Assistant a redémarré : tous les capteurs sont publiés de nouveau")
         self.pret.publie_sig = None
         for f in (self.publier, self.pret.publier, lambda: self.missions.publier(True), lambda: self.affaires.publier(True),
-                  lambda: self.recettes.publier(True), self.publier_rates, self.publier_fil, self.publier_sait, self.publier_veille, self.publier_avis, lambda: self.publier_memoire(None), lambda: self.publier_agenda(True), lambda: self.reponses.publier(True)):
+                  lambda: self.recettes.publier(True), self.publier_rates, self.publier_fil, self.publier_sait, self.publier_veille, self.publier_avis, lambda: self.publier_memoire(None), lambda: self.publier_agenda(True), lambda: self.reponses.publier(True), self.pont.republier):
             try:
                 f()
             except Exception as ex:
@@ -9575,9 +9577,12 @@ class Cerveau:
             rep["repris"] = True
         self._suivie, ses_mots = False, texte
         base = []
+        m = re.match(r"^À propos de la proposition (l[0-9a-f]{6,}) : (.+)$", texte, re.S)  # 0.60.0 : dit depuis la page d'une proposition
+        self.lot_vise, texte = (m[1], m[2]) if m else ("", texte)
         texte = oral.coeur(texte)  # 0.43.0 : « rappelle-moi ce que j'ai demain » ; l'échange garde ses mots à lui
         debut = time.time()
         self.en_cours(qid, dit="Je regarde", src="")
+        venu_du_lot = False
         try:
             dicte = notif or qid.startswith("v")
             net, mq = texte, None
@@ -9587,6 +9592,20 @@ class Cerveau:
                 mq = self.compris_maison(net, n)
                 self.ordre = None
             else:
+                co, venu_du_lot = None, False
+                try:  # 0.60.0 : « enlève le thon », « 10 avocats » : la proposition qu'il a sous les yeux, sans Claude
+                    x = self.pont.ouverte(ids=[self.dernier_lot(n)]) if self.pont.actif() and not oui and not texte.startswith("ESSAI") else None
+                    co = self.pont.corriger(x["id"], texte) if x else None
+                except Exception as ex:
+                    log("correction : pas lue :", ex)
+                    traceback.print_exc()
+                if co:
+                    rep.update({"essentiel": co[1], "texte": co[1], "texte_court": co[1], "ecrit_par": "la maison · gratuit"})
+                    if co[0] != "non":
+                        rep["lot"] = x["id"]
+                    venu_du_lot = True
+                    self.compter("question_simple")
+                    raise _Simple()
                 me = None
                 try:  # 0.49.0 : sa mémoire, avant tout le reste (« retiens que le Drive… » n'est pas une question sur le Drive)
                     me = self.ses_tournures(texte) or self.sa_memoire(qid, texte, n)
@@ -10013,9 +10032,10 @@ class Cerveau:
                 self.noter_payee(texte, mq)
             elif not base:
                 self.en_cours(dit="Je regarde tes mails et tes rappels", src="mail")
+            lot = None
             if self.avec_outils():
-                r, usd, travail = self.avec_claude(qid, texte, n, faits, mq, large, base, modele, effort, refaire, indice)
-                ouverts = travail.ouverts
+                r, usd, travail = self.avec_socle(qid, texte, n, faits, mq, large, base, modele, effort, refaire, indice) or self.avec_claude(qid, texte, n, faits, mq, large, base, modele, effort, refaire, indice)
+                ouverts, lot = travail.ouverts, r.pop("_lot", None)
             else:
                 r, usd, ouverts = self.sans_outils(qid, texte, n, faits, legers, mq, large, base, de_maison, modele, effort, refaire, prenom, ag)
             lu_outils = " ".join(travail.lu) if travail else ""
@@ -10093,6 +10113,8 @@ class Cerveau:
                 if dicte:  # la notification lit les boutons dans « maison » ; à l'écran, la réponse entière et sa rangée (« module »)
                     rep["maison"] = {"genre": "ligne", "l": rep["module"], "b": phrases.boutons(rep["module"], self.est_absent())}
                     rep["sous"], rep["sous_ecran"] = rep["texte_court"], rep.get("sous") or ""
+            if lot:
+                rep["lot"] = lot
             if travail:
                 if self.essai:
                     rep["essai_outils"] = [f"{a} {b}".strip() for a, b in travail.vus]
@@ -10103,7 +10125,7 @@ class Cerveau:
             if venu:
                 rep["cout_eur"] = venu["eur"]
                 rep["ecrit_par"] = f"{modele} · effort {effort}, puis la maison"
-            elif not refaire and not indice and not oui and not regle and not getattr(self, "seul", False) and self.avec_outils():
+            elif not refaire and not indice and not venu_du_lot and not oui and not regle and not getattr(self, "seul", False) and self.avec_outils():
                 pq = reflexion.a_reprendre(self, OUTILS, rep, re.sub(r"^ESSAI[\s:,–-]*", "", texte), n)
                 if pq:
                     log(f"question {qid} : la maison a répondu, Claude reprend ({pq})")
@@ -10137,6 +10159,44 @@ class Cerveau:
     # -- 0.57.0 : Claude cherche lui-même (outils.py), garde le fil, agit par la maison et retient (reflexion.py)
     def avec_outils(self):
         return bool(self.opts.get("outils_actif", OUTILS_PARTOUT)) or getattr(BLANC, "on", False)
+
+    def avec_socle(self, qid, texte, n, faits, mq, large, base, modele, effort, refaire, indice):
+        """0.60.0 : le chemin unique (pont.py). None : pas en service, ou il a échoué ; le chemin d'avant répond."""
+        if not self.pont.actif():
+            return None
+        d = reflexion.essentiel(self, OUTILS, faits, n, texte, mq, large)
+        if base:
+            d["deja_affiche"] = [f"{x.get('quand')} {x['quoi']}".strip() for x in base]
+        else:
+            self.en_cours(dit="Je réfléchis", src="")
+        d["recettes_et_missions"] = self.produits(n)
+        x = self.pont.ouverte(ids=[self.dernier_lot(n)])
+        try:
+            return self.pont.repondre(qid, texte, n, faits, d, modele, effort, refaire, indice, blanc=bool(self.essai or getattr(BLANC, "on", False)), corrige=x["id"] if x and not refaire else None)
+        except (PlafondAtteint, PanneClaude):
+            raise
+        except Exception as ex:
+            log(f"question {qid} : le socle a échoué, le chemin d'avant répond :", ex)
+            traceback.print_exc()
+            return None
+
+    def dernier_lot(self, n):
+        """Le lot de la dernière chose dite dans l'échange, et seulement elle : on ne corrige pas une vieille proposition par surprise."""
+        if getattr(self, "lot_vise", ""):
+            return self.lot_vise
+        l = [x for x in lire_json("fil.json", []) if not re.match(r"q[xt]", str(x.get("id")))]
+        return (l[-1].get("lot") if l else None) or ""
+
+    def marquer_fil_lot(self, lot, dit):
+        """Ce que la porte a fait d'un lot, relu : l'échange et le sujet gardent la phrase, même quand le lot n'est plus montré."""
+        x = next((x for x in reversed(lire_json("fil.json", [])) if x.get("lot") == lot), None)
+        if x:
+            self.marquer_fil(x["id"], fait=dit[:200])
+        for e in self.liens.d["ech"]:
+            if e.get("lot") == lot and e.get("fait") != dit:
+                e["fait"] = dit[:200]
+                self.liens.sauver()
+                self.liens.publier()
 
     def avec_claude(self, qid, texte, n, faits, mq, large, base, modele, effort, refaire, indice):
         """→ (réponse au schéma, dépense, le jeu d'outils avec ce qui a été lu)."""
@@ -10289,7 +10349,7 @@ class Cerveau:
     @staticmethod
     def entree_fil(rep, n):
         e = {k: rep[k] for k in ("id", "question", "le", "sait", "essentiel", "sous", "lignes", "a_copier", "alertes", "suite", "jours", "geste", "semaine", "sources",
-                                 "bouton", "action", "mission", "maison", "module", "rappels", "lien", "fait", "attend", "appris", "repris", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+                                 "bouton", "action", "mission", "maison", "module", "rappels", "lien", "fait", "attend", "appris", "lot", "repris", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
         if "sous_ecran" in rep:  # 0.36.0 : ce qui n'est là que pour la notification ne va pas à l'écran
             e.pop("maison", None)
             e.pop("sous", None)
@@ -10422,6 +10482,12 @@ class Cerveau:
                 continue
             if texte.startswith("§liens "):  # 0.56.0 : il parle depuis un sujet, un rappel ou une fiche ; la réponse va sur son écran
                 self.liens.parler(qid, texte[7:], n)
+                continue
+            if texte.startswith("§lot "):  # 0.60.0 : un geste sur une proposition ; le pont l'a lu de son côté
+                continue
+            m = re.fullmatch(r"ESSAI SOCLE (OUI|NON)", texte.strip())
+            if m and re.match(r"q[xt]", qid):
+                self.pont.regler(m[1] == "OUI")
                 continue
             if texte.startswith("ESSAI APPRENDS") and re.match(r"q[xt]", qid):  # 0.50.0 : la nuit, tout de suite ; « + phrase => réponse ¦ … » ajoute des phrases d'avant
                 try:
@@ -11189,7 +11255,9 @@ class Cerveau:
         dernier_pret = 0.0
         dernier_suivi_pret = 0.0
         self.fin_en_cours()
+        self.pont.demarrer()
         while True:
+            self.pont.vider()
             try:
                 self.guetter_repetes()
                 self.guetter_differes()

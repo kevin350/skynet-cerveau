@@ -8,7 +8,20 @@ import json
 
 from . import controle, listes
 from .base import DIT, js
-from .sources import ELEMENTS, Refus, cle, dire_quantite
+from .sources import ELEMENTS, UNITES, Refus, cle, dire_quantite
+
+def _rapport(a, b):
+    """Combien de fois plus qu'avant, si ça se compte dans la même unité. None sinon."""
+    def n(x):
+        if x.get("quantite"):
+            u = UNITES.get(cle(x.get("unite"))) or (cle(x.get("unite")), 1)
+            return u[0], float(x["quantite"]) * u[1]
+        return "", float(x.get("nombre") or 1)
+    (ua, qa), (ub, qb) = n(a), n(b)
+    if ua != ub and a.get("nombre") and b.get("nombre"):
+        ua, qa, ub, qb = "", float(a["nombre"]), "", float(b["nombre"])
+    return qb / qa if ua == ub and qa else None
+
 
 FINIS = ("verifie", "partiel", "annule", "abandonne", "perime")
 CHAMPS = ("verbe", "sorte", "id", "titre", "quand", "fin", "lieu", "qui", "quantite", "unite", "nombre", "prix", "ou", "detail", "pourquoi", "pour", "vers", "lien", "regle", "apres", "theme", "genre", "adultes", "enfants", "forme")
@@ -203,13 +216,18 @@ class Lots:
                 continue
             if "garde" in r:
                 g["garde"] = bool(r["garde"])
-            for a in ("titre", "quantite", "unite", "nombre", "ou", "quand", "lieu", "detail"):
+            avant = {a: g.get(a) for a in ("quantite", "unite", "nombre", "prix")}
+            for a in ("titre", "quantite", "unite", "nombre", "ou", "quand", "fin", "lieu", "detail"):
                 if a in r:
                     g[a] = r[a]
-                    if a == "quantite":
-                        g.pop("nombre", None)
-                    if a in ("titre", "quantite", "unite", "ou"):
-                        g.pop("prix", None)  # l'estimation d'avant ne vaut plus
+            if "nombre" in r and "quantite" not in r or "titre" in r:  # un compteur changé : le poids d'avant ne vaut plus
+                g.pop("quantite", None), g.pop("unite", None)
+            elif "quantite" in r and "nombre" not in r:
+                g.pop("nombre", None)
+            if g.get("prix"):  # l'estimation suit la quantité quand elle se compte pareil, sinon elle ne vaut plus
+                k = _rapport(avant, g)
+                g["prix"] = round(g["prix"] * k, 2) if k and "titre" not in r else None
+                g["prix"] or g.pop("prix")
         self._calculer(L)
         self.ecrire(L)
         return True
@@ -246,7 +264,7 @@ class Lots:
             if T and (len(T) >= TRANCHE[0] or taille > TRANCHE[1]):
                 break
             T.append(x)
-        return {"lot": id, "empreinte": L["empreinte"], "sorte": "direct" if clair and L["etat"] == "pret" else "reprise" if L["etat"] == "en_cours" else "oui",
+        return {"lot": id, "empreinte": L["empreinte"], "t": L["plus"].get("tours", 0), "sorte": "direct" if clair and L["etat"] == "pret" else "reprise" if L["etat"] == "en_cours" else "oui",
                 "ops": T, "accepte": [listes.signature(o) for o in tout] if L["etat"] == "pret" else [], "numeros": {k: v for k, v in num.items() if any(k in (o.get("d") or "") for o in T)}}
 
     # ------------------------------------------------------------ après l'appui
@@ -358,6 +376,19 @@ class Lots:
         if i and p.get("prix") is not None:
             b.poser({"id": i, "prix": p["prix"], "prix_nature": p["nature"], "prix_le": p.get("le")}, lot=L["id"], note=False)
 
+    def reessayer(self, id):
+        """Il a touché « Réessayer » : seulement ce qui manque, déjà accepté. Ce qui est fait n'est pas refait."""
+        L = self.lire(id)
+        if not L or L["etat"] != "partiel" or L["plus"].get("annule") or not any(g["etat"] == "rate" for g in L["gestes"]):
+            return False
+        for g in L["gestes"]:
+            if g["etat"] == "rate":
+                g.update(etat="a_faire", raison="")
+        L["etat"], L["plus"]["essais"] = "en_cours", 0
+        self.ecrire(L)
+        self.b.noter("lui", "réessayer", L["sujet"], id)
+        return self.verifier(id, dernier=True)
+
     # ------------------------------------------------------------ annuler
     def _envers(self, L, R):
         """L'envers de ce qui a vraiment été fait. Une ligne changée par quelqu'un d'autre depuis ne sera pas touchée : l'empreinte la protège."""
@@ -439,14 +470,15 @@ class Lots:
     def vue(self, id):
         """Ce que l'écran unique montre : des lignes, groupées, retouchables. Le même format pour tout."""
         L = self.lire(id)
-        G = []
+        G, F = [], L["plus"].get("faites") or {}
         for g in L["gestes"]:
+            O = [o for o in L["plus"].get("ops") or [] if g["n"] in o["gs"]] if L["etat"] == "en_cours" else []
             c = self.b.chose(g["id"]) if g.get("id") and not str(g["id"]).startswith("n:") else None
             p = g.get("prix_vu") or {}
             G.append({k: v for k, v in {"n": g["n"], "v": g["verbe"], "k": g.get("sorte") or (c or {}).get("sorte"), "t": g.get("titre") or (c or {}).get("titre"), "quoi": (c or {}).get("titre") if c and g.get("titre") and g["titre"] != c["titre"] else None,
-                                        "q": " · ".join(x for x in (f"×{g['nombre']}" if g.get("nombre") else "", dire_quantite(g.get("quantite"), g.get("unite")) if g.get("quantite") is not None else "") if x), "inv": (g.get("adultes") or 0) + (g.get("enfants") or 0) or None, "fin": g.get("fin"), "quand": g.get("quand"), "m": g.get("range"), "p": p.get("prix"), "pn": p.get("nature") if p.get("prix") is not None else None, "pl": p.get("le"),
-                                        "w": g.get("pourquoi"), "d": g.get("detail"), "o": g.get("pour"), "ok": 1 if g["garde"] else 0, "e": g["etat"], "r": g["raison"], "a": [x["texte"] for x in g.get("avis") or []]}.items() if v not in (None, "", [])})
-        return {"id": id, "etat": L["etat"], "empreinte": L["empreinte"], "demande": L["demande"], "reponse": L["reponse"], "dit": self.dire(id), "lignes": G, "total": L["plus"].get("total") or {}, "annulable": L["etat"] in ("verifie", "partiel") and bool(L["plus"].get("envers"))}
+                                        "q": " · ".join(x for x in (f"×{g['nombre']}" if g.get("nombre") else "", dire_quantite(g.get("quantite"), g.get("unite")) if g.get("quantite") is not None else "") if x), "inv": (g.get("adultes") or 0) + (g.get("enfants") or 0) or None, "fin": g.get("fin"), "quand": g.get("quand"), "m": g.get("range"), "p": p.get("prix"), "pn": p.get("nature") if p.get("prix") is not None else None, "pl": p.get("le"), "pr": p.get("produit"), "pf": p.get("format") or None, "pu": p.get("unite"),
+                                        "w": g.get("pourquoi"), "d": g.get("detail"), "o": g.get("pour"), "ok": 1 if g["garde"] else 0, "e": g["etat"], "r": g["raison"], "a": [x["texte"] for x in g.get("avis") or []], "f": 1 if O and all(str(o["n"]) in F for o in O) else None, "qn": g.get("nombre"), "qq": g.get("quantite"), "qu": g.get("unite")}.items() if v not in (None, "", [])})
+        return {"id": id, "etat": L["etat"], "empreinte": L["empreinte"], "demande": L["demande"], "reponse": L["reponse"], "dit": self.dire(id), "lignes": G, "total": L["plus"].get("total") or {}, "faits": len(F), "a_faire": len(L["plus"].get("ops") or []), "direct": bool(L["plus"].get("direct")), "annule": L["plus"].get("annule"), "sujet": L["sujet"], "annulable": L["etat"] in ("verifie", "partiel") and not L["plus"].get("annule") and bool(L["plus"].get("envers") or any(g["effets"] for g in L["gestes"] if g["etat"] == "fait"))}
 
 
 __all__ = ["Lots", "FINIS"]

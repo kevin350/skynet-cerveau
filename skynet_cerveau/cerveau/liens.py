@@ -269,6 +269,27 @@ class Liens:
         self.d["ech"] = [x for x in self.d["ech"] if x["le"] >= (n - dt.timedelta(days=7)).isoformat()][-15:] + [e]
         self.publier()
         try:
+            P = getattr(self.c, "pont", None)
+            z = None
+            if P and P.actif() and c != "fic":  # 0.60.0 : le chemin unique ; une fiche à ranger garde le sien
+                try:
+                    z = P.parler(qid, c, i, q, avant, n, bool(re.match(r"q[xt]", qid)))
+                except self.o.PlafondAtteint:
+                    raise
+                except Exception as ex:
+                    self.o.log(f"sujet {qid} : le socle a échoué, le chemin d'avant répond :", ex)
+            if z:
+                e.update(z[0])
+                if z[1].get("mission") and not re.match(r"q[xt]", qid) and self.c.missions.actif():
+                    if self.c.missions.lancer(qid, q, z[1]["mission"], n):
+                        e["r"] += "\nJe prépare ça de mon côté et je te préviens."
+                if (z[1].get("ordre") or {}).get("phrase"):
+                    self._suites(qid, q, {"ordre": z[1]["ordre"], "retenir": []}, e, n)
+                self.o.log(f"sujet {qid} : {'un lot' if e.get('lot') else 'une réponse'}, {e['eur']} €")
+                e.pop("w", None)
+                self.sauver()
+                self.publier()
+                return
             w = self._monde(n)
             nom, cible = self._cible(w, c, i)
             if not cible:

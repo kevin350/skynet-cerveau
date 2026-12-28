@@ -358,7 +358,11 @@ class Courses(Source):
             d = self.ecrire_detail(n)
             if d != self.ecrire_detail(a):
                 E.changer(l, i, description=d)
-                r["avis"] = "Déjà dans ta liste : je complète la ligne."
+                fera = f"×{n['nombre']}" if n["nombre"] and n["nombre"] != a["nombre"] else dire_quantite(n["quantite"], n["unite"]) if n["quantite"] is not None and n["quantite"] != a["quantite"] else ""
+                r["avis"] = "Déjà dans ta liste" + (f" pour {' et '.join(a['pour'])}" if a["pour"] and not deja_pour else "") + (f" : ça fera {fera} en tout." if fera else " : je complète la ligne.")
+                avant, voulu = self.magasin(i["summary"], E), ou or self.habituel(t)
+                if l == self.listes[0] and voulu and voulu != avant:  # une ligne n'a qu'un magasin : ce qui était prévu pour autre chose change aussi, ça se dit
+                    r["avis"] += f" Tout passe {'au Drive' if voulu == 'D' else 'à Biocoop'}."
             else:
                 r["deja"] = "Déjà dans ta liste."
         if l == self.listes[0]:

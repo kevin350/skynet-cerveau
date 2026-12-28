@@ -155,6 +155,18 @@ class Savoirs:
         k = cle(titre)
         return [k] + [f["valeur"] for f in self.base.faits("produit:" + k, "est")]
 
+    def _meme(self, M, nom):
+        """Le mot cherché nomme-t-il ce produit, ou seulement son parfum ou sa marque ? Une eau au concombre n'est pas un concombre, « Atelier Blini Houmous » n'est pas un blini.
+        Un autre besoin connu juste avant ou juste après le mot = un autre produit : mieux vaut une estimation qu'un faux relevé."""
+        tetes = {f["sur"][8:].split()[0] for a in ("rythme", "magasin") for f in self.base.faits(attribut=a) if f["sur"].startswith("produit:") and f["sur"][8:]} - set(M)
+        N = cle(nom.split(" - ")[0]).split()
+        if not set(M) <= set(N):
+            return False
+        i = N.index(M[0])
+        if i == 1 and len({tuple(cle(f["valeur"]["nom"]).split()[2:3]) for f in self.base.faits(attribut="prix") if cle(f["valeur"]["nom"]).split()[:2] == N[:2]}) > 1:
+            return False  # une marque en deux mots, commune à plusieurs produits
+        return not tetes & set(N[:i]) and not tetes & set(N[max(N.index(m) for m in M) + 1:][:1])
+
     def prix(self, titre, q=None, u=None, ou="", estime=None):
         """→ {prix, nature : relevé ou estimé, le, produit}. « Relevé » seulement si le format se compare et que le prix est récent ; sinon « estimé », ou rien."""
         F = [f for k in self._cles(titre) for f in self.base.faits("produit:" + k, "prix")]
@@ -163,7 +175,7 @@ class Savoirs:
             for r in self.base.lire("SELECT DISTINCT sur FROM fait WHERE attribut='prix' AND sur LIKE ?", f"%{M[0] if M else '¤'}%"):
                 N = r["sur"][8:].split()
                 if set(M) <= set(N[:9]) and (N.index(M[0]) == 0 or N[N.index(M[0]) - 1] not in ("au", "aux", "saveur", "gout", "sauce", "a", "la")):
-                    F += self.base.faits(r["sur"], "prix")
+                    F += [f for f in self.base.faits(r["sur"], "prix") if self._meme(M, f["valeur"]["nom"])]
         F = [f for f in F if not ou or f["valeur"].get("ou") == ou] or []
         jour, meilleur = self.base.horloge().date(), None
         M = set(cle(titre).split())
@@ -179,7 +191,7 @@ class Savoirs:
             if n is None or estime and not .4 <= v["p"] * n / float(estime) <= 2.5:  # si loin de l'ordre de grandeur que ce n'est pas le même format
                 continue
             age = (jour - dt.date.fromisoformat(f["vu"][:10])).days
-            meilleur = {"prix": round(v["p"] * n, 2), "nature": "releve" if age <= PRIX_FRAIS else "estime", "le": f["vu"][:10], "produit": v["nom"], "unite": v["p"], "format": v.get("f") or ""}
+            meilleur = {"prix": round(v["p"] * n, 2), "nature": "releve" if age <= PRIX_FRAIS else "estime", "le": f["vu"][:10], "produit": v["nom"], "unite": v["p"], "format": v.get("f") or "", "paquets": n if isinstance(n, int) else None}
             break
         if meilleur:
             return meilleur

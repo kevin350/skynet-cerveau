@@ -71,6 +71,8 @@ def controler(b, sav, L, E):
                 x = sav.prix(t, *combien, "", g.get("prix"))
                 if x["prix"] is not None:
                     g["prix_vu"] = dict(x, nature="estime")
+            if u in ("g", "ml") and (g["prix_vu"].get("paquets") or 0) >= 6:  # 5 : un poids qui demande un tas de petits paquets n'est peut-être pas le bon produit
+                avis(g, f"{g['prix_vu']['paquets']} paquets du produit habituel ({g['prix_vu']['format']}). C'est bien celui-là ?")
             if usage:  # 3 : un article doit être à la maison avant l'usage
                 if ou not in tours:
                     tours[ou] = sav.tournee(ou)
