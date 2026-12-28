@@ -1,3 +1,10 @@
+# 0.61.0
+
+- La base répond sans Claude : où en est un sujet, qui on attend, jours et rappels, agenda (qui vient, combien à table, ce qu'il manque), prix, achats, dépenses, promos, magasins et horaires, mails, colis, goûts et règles dites. Aussi depuis un sujet, un rappel ou une chose de l'agenda ouverts.
+- Petites écritures comprises sans Claude (créer un sujet, y noter, lier, idée cadeau, nombre à table, heure d'arrivée, sujet terminé) : toujours par la proposition, la porte et « Annuler ».
+- Un mot inexpliqué : la base se tait et Claude reprend, comme avant. Réglage facultatif « base_repond » à faux : tout redevient comme en 0.60.0.
+- Base : étapes déjà faites, infos sur place d'un rendez-vous, jour de livraison d'un colis, noms d'expéditeurs décodés.
+
 # 0.60.0
 
 - Le socle est branché : toute demande que la maison ne sait pas faire seule (échange, voix, sujet, rappel, agenda) passe par un seul chemin. Il cherche, prépare une proposition, la contrôle ; la maison écrit après l'appui ; il relit et dit ce qui a été fait.

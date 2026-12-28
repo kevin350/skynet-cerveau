@@ -343,6 +343,27 @@ class Pont:
             self.publier()  # l'écran doit déjà l'avoir quand la réponse arrive
         return r, compte["eur"], t
 
+    def lot_local(self, demande, gestes, dit, clair, sujet=None, blanc=False):
+        """0.61.0 : une petite écriture que le code a comprise seul. Même chemin que celles de Claude. Une ligne que la maison refuse : None, et Claude reprend."""
+        with self.v:
+            i = self.s.lots.preparer(demande, list(gestes), sujet=(sujet or {}).get("id"), reponse=dit, direct=clair)
+            x = self.s.lots.lire(i)
+            mal = any(g["etat"] == "bloque" for g in x["gestes"])
+            if mal or blanc:
+                self.s.lots.abandonner(i, "skynet")
+            if mal:
+                return None
+            if not blanc:
+                self.d["devant"] = i
+                self.d.setdefault("contexte", {})[i] = (sujet or {}).get("id") or ""
+                self._sauver()
+                self._porte()
+        if not blanc:
+            self.publier()
+        r = {"essentiel": dit, "sous": "", "lignes": [], "sait": True, "bouton": "", "action": {"type": "aucune", "titre": "", "quand": "", "cible": ""}, "texte": dit,
+             "texte_court": dit + ("" if clair else " Ouvre Skynet pour dire oui."), "sources": []}
+        return dict(r, essentiel="Essai : " + dit) if blanc else dict(r, lot=i)
+
     def ouverte(self, sujet="", ids=()):
         """La proposition qu'il a sous les yeux et qu'il peut corriger en parlant."""
         n = self.o.maintenant(self.c.tz)
@@ -424,6 +445,10 @@ class Pont:
         k = self.corriger(o["id"], q) if o and not essai else None
         if k:
             return {"r": k[1], "eur": 0, **({} if k[0] == "non" else {"lot": o["id"]})}, {}
+        for tot in (True, False):  # 0.61.0 : la base d'abord, avec ce qu'il a sous les yeux
+            y = getattr(self.c, "par_la_base", lambda *a: None)(qid, ("ESSAI " if essai else "") + q, n, tot, x)
+            if y and not isinstance(y, str):
+                return dict({"r": y["texte"][:1800], "eur": 0}, **({"lot": y["lot"]} if y.get("lot") else {})), {}
         T = self.c.savoir.table() or {}
         P = self.o.outils
         plus = {"vos_echanges_sur_ce_sujet": [{"lui": e["q"], "toi": str(e.get("r") or "")[:600], **({"fait": e["fait"]} if e.get("fait") else {})} for e in avant] or None, "vos_derniers_echanges": reflexion.fil(self.c, P, n), "a_savoir_sur_la_maison": T.get("pour_claude"),

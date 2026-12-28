@@ -42,6 +42,7 @@ import savoir
 import mieux
 import oral
 import regler
+import repond
 import liens
 import outils
 import reflexion
@@ -57,7 +58,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.60.0"
+VERSION = "0.61.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -6812,6 +6813,7 @@ class Cerveau:
                                                                 PlafondAtteint=PlafondAtteint))  # 0.51.0 : réponses aux mails écrites d'avance
         self._avant = None  # ce dont on parlait, pour « et hier ? »
         self.pont = pont.Pont(self, SimpleNamespace(lire_json=lire_json, ecrire_json=ecrire_json, log=log, maintenant=maintenant, PlafondAtteint=PlafondAtteint, outils=OUTILS, dossier=DATA))  # 0.60.0 : une base, un format, un chemin
+        self.repond = repond.Local(self, log)  # 0.61.0 : ce que la base sait répondre ou préparer seule, sans Claude
         if not self.propositions_actives():
             # 0.15.0 : plus de propositions « je te mets un rappel » ; celles qui restaient quittent le bandeau
             if self.etat.get("propositions"):
@@ -9618,6 +9620,16 @@ class Cerveau:
                     self.compter("question_simple")
                     log(f"question {qid} : sa mémoire")
                     raise _Simple()
+                lb = self.par_la_base(qid, texte, n, True) if not oui and not venu else None  # 0.61.0 : sujets, jours, courses, mails, colis, magasins : la base répond
+                if isinstance(lb, str):
+                    log(f"question {qid} : dite autrement, « {lb} »")
+                    texte = ("ESSAI " if texte.startswith("ESSAI") else "") + lb
+                elif lb:
+                    rep.update(lb)
+                    rep["ecrit_par"] = "réponse toute faite · gratuit"
+                    self.compter("base")
+                    log(f"question {qid} : la base ({self.repond.quoi})")
+                    raise _Simple()
                 try:  # 0.54.0 : l'agenda du foyer, avant les rappels et les recettes de la semaine
                     ag = (self.recettes_reception(texte, n) or self.sur_agenda(qid, texte, n)) if self.opts.get("questions_simples", True) else None
                 except Exception as ex:
@@ -9883,6 +9895,13 @@ class Cerveau:
             if regle:  # traduite, et pourtant pas comprise : Claude reçoit ses mots à lui
                 texte = net = dit
                 mq = None
+            lb = self.par_la_base(qid, texte, n, False) if not oui and not venu and not refaire and not indice else None  # 0.61.0 : la maison n'a pas compris : la base, avant Claude
+            if lb and not isinstance(lb, str):
+                rep.update(lb)
+                rep["ecrit_par"] = "réponse toute faite · gratuit"
+                self.compter("base")
+                log(f"question {qid} : la base ({self.repond.quoi})")
+                raise _Simple()
             faits = rassembler(self.ha, self.opts, self.tz)
             faits["dossiers"] = self.etat.get("dossiers", [])
             aff = self.affaires.pour_les_questions()  # 0.27.0 : les affaires tenues à jour remplacent les dossiers des briefs (en pause)
@@ -10179,6 +10198,26 @@ class Cerveau:
             log(f"question {qid} : le socle a échoué, le chemin d'avant répond :", ex)
             traceback.print_exc()
             return None
+
+    # -- 0.61.0 : la base répond (repond.py)
+    def par_la_base(self, qid, texte, n, tot, ctx=None):
+        """→ une réponse, la même demande dite autrement (texte), ou None. Une écriture passe toujours par le chemin unique : proposition, porte, relecture, Annuler."""
+        if not self.opts.get("base_repond", True):
+            return None
+        try:
+            essai = texte.startswith("ESSAI") or getattr(BLANC, "on", False)
+            r = self.repond.repondre(re.sub(r"^ESSAI[\s:,–-]*", "", texte), n, tot, ctx)
+            if isinstance(r, repond.Gestes):
+                return self.pont.lot_local(texte, r, r.dit, r.clair, ctx, essai)
+            return str(r) if isinstance(r, repond.Autrement) else r
+        except Exception as ex:  # la suite du chemin répond
+            log("la base : pas lue :", type(ex).__name__, ex)
+            traceback.print_exc()
+            return None
+
+    def mes_demandes(self):
+        """Ce qu'il a demandé, contrôles exclus, du plus ancien au plus récent."""
+        return [x for x in lire_json("fil.json", []) if x.get("question") and x.get("le") and not re.match(r"q[xt]", str(x.get("id"))) and not str(x["question"]).startswith("ESSAI")]
 
     def dernier_lot(self, n):
         """Le lot de la dernière chose dite dans l'échange, et seulement elle : on ne corrige pas une vieille proposition par surprise."""

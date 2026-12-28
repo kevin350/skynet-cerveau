@@ -8,6 +8,7 @@ Aucun nom, lieu ni magasin du foyer ici : tout est lu dans la maison."""
 import datetime as dt
 import json
 import re
+from email.header import decode_header, make_header
 
 from savoir import plat
 
@@ -25,6 +26,16 @@ class Refus(Exception):
 def cle(t):
     """Le même produit, au pluriel ou non : « Œufs » = « oeuf », « Pommes de terre » = « pomme de terre »."""
     return " ".join(m[:-1] if len(m) > 3 and m[-1] in "sx" else m for m in plat(t).split())
+
+
+def en_clair(t):
+    """Un expéditeur encore codé (« =?UTF-8?Q?Lo=C3=AFc_… ») : son vrai nom."""
+    if "=?" not in str(t or ""):
+        return t
+    try:
+        return str(make_header(decode_header(t)))
+    except (ValueError, LookupError):
+        return t
 
 
 def objet(t, prefixe=""):
@@ -485,7 +496,8 @@ class Sujets(Porteur):
         etat = "valide" if i.get("status") == listes.OUVERT and d.get("e", "on") == "on" else "abandonne" if d.get("e") == "aba" else "fait"
         c = {"sorte": "sujet" if k == "suj" else "suivi", "titre": d.get("n") if k in ("suj", "app") else (i.get("summary") or ""), "etat": etat, "ref": i["uid"], "confiance": DIT,
              "debut": d.get("deb"), "fin": d.get("lim") or (d.get("fin") if d.get("deb") and len(str(d.get("fin") or "")) > 8 else None) or None, "lieu": d.get("ad") or d.get("d") if d.get("deb") else None,
-             "plus": {a: b for a, b in {"but": d.get("but"), "fini_quand": d.get("fin") if k == "suj" else None, "savoir": d.get("sav"), "etapes": [x.get("t") for x in d.get("st") or [] if isinstance(x, dict)], "affaire": d.get("af"), "_l": l}.items() if b}}
+             "plus": {a: b for a, b in {"but": d.get("but"), "fini_quand": d.get("fin") if k == "suj" else None, "savoir": d.get("sav"), "etapes": [str(x.get("t") or "") + (" (fait)" if x.get("o") else "") for x in d.get("st") or [] if isinstance(x, dict)], "affaire": d.get("af"), "_l": l,
+                                                         "alias": " ".join(str(x) for x in (d.get("q"), d.get("pf")) if x) if d.get("deb") else None, "infos": d.get("sp") if d.get("deb") else None, "route": d.get("m") if d.get("deb") else None}.items() if b}}
         c["_contient"] = [("rappels", u) for u in d.get("ra") or [] if isinstance(u, str)] if isinstance(d.get("ra"), list) else []
         c["_contient"] += [("mails", u) for u in d.get("ml") or [] if isinstance(u, str)] if isinstance(d.get("ml"), list) else []
         return [c] + (self._elements(i["uid"], d, l) if k == "suj" else [])
@@ -663,7 +675,7 @@ class Mails(Source):
         if m:
             a = n.year - (1 if (int(m.group(2)), int(m.group(1))) > (n.month, n.day) else 0)
             q = f"{a}-{m.group(2)}-{m.group(1)}T{m.group(3)}"
-        c = {"sorte": "mail", "titre": d.get("titre") or i.get("summary") or "", "etat": "fait" if i.get("status") == listes.FAIT else "valide", "debut": q, "qui": d.get("de") or None, "ref": i["uid"], "confiance": PROUVE,
+        c = {"sorte": "mail", "titre": d.get("titre") or i.get("summary") or "", "etat": "fait" if i.get("status") == listes.FAIT else "valide", "debut": q, "qui": en_clair(d.get("de")) or None, "ref": i["uid"], "confiance": PROUVE,
              "plus": {a: b for a, b in {"objet": i.get("summary"), "bref": d.get("bref"), "tas": d.get("tas"), "limite": d.get("limite"), "numero": d.get("sujet"), "uid": d.get("uid"), "lien": d.get("lien"), "_l": l}.items() if b}}
         return [c]
 
@@ -682,7 +694,7 @@ class Colis(Source):
     def lire(self, l, i):
         d = objet(i.get("description")) or {}
         return [{"sorte": "colis", "titre": " + ".join(str(a)[:80] for a in d.get("art") or []) or i.get("summary") or "", "etat": "fait" if i.get("status") == listes.FAIT else "parti", "qui": d.get("de") or None, "debut": d.get("j") or None, "lieu": d.get("lieu") or None, "ref": i["uid"], "confiance": PROUVE,
-                 "plus": {a: b for a, b in {"ou_en_est": d.get("etat"), "numero": d.get("k"), "suivi": d.get("bc"), "limite": d.get("lim"), "ville": d.get("ville"), "_l": l}.items() if b}}]
+                 "plus": {a: b for a, b in {"ou_en_est": d.get("etat"), "numero": d.get("k"), "suivi": d.get("bc"), "limite": d.get("lim"), "ville": d.get("ville"), "le": d.get("le"), "_l": l}.items() if b}}]
 
     p_ajouter = p_changer = p_retirer = lambda self, E, g, c: self.refuser(g)
 
