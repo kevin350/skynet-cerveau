@@ -71,6 +71,18 @@ def trier(L, dits):
     return [l for k, _, l in N if -k == haut or -k >= max(1, haut - 1) and haut > 2]
 
 
+def resume(v, n=0):
+    """Une donnée imbriquée, en court : les objets qui portent un nom deviennent leur nom."""
+    if isinstance(v, list):
+        return [resume(x, n + 1) for x in v[:40]]
+    if isinstance(v, dict):
+        nom = v.get("name") or v.get("nom") or v.get("title") or v.get("titre")
+        if n and nom:
+            return str(nom)
+        return {k: resume(x, n + 1) for k, x in list(v.items())[:40] if not SECRET.search(str(k))} if n < 4 else "…"
+    return v if not isinstance(v, str) else v[:200]
+
+
 def couper(t, m=MAX):
     return t if len(t) <= m else t[:m].rsplit("\n", 1)[0] + "\n(… la suite est coupée : précise les mots)"
 
@@ -148,7 +160,10 @@ class Outils:
 
     def _attributs(self, s, m):
         a = {k: v for k, v in (s.get("attributes") or {}).items() if not SECRET.search(k) and k not in ("friendly_name", "unit_of_measurement", "editable", "id", "device_class", "state_class", "attribution") and v not in (None, "", [], {})}
-        t = json.dumps(a, ensure_ascii=False, default=str) if a else ""
+        # une liste de pièces, de programmes ou de zones ne garde que ses noms, et passe devant : c'est souvent ce qu'il demande
+        noms = {k: resume(v) for k, v in a.items() if isinstance(v, (dict, list)) and not k.endswith("_list")}
+        reste = {k: v for k, v in a.items() if not isinstance(v, (dict, list)) and v is not False}
+        t = json.dumps(dict(noms, **reste), ensure_ascii=False, default=str) if noms or reste else ""
         z = self.etats().get("zone.home") or {}
         za = z.get("attributes") or {}
         if a.get("latitude") is not None and za.get("latitude") is not None and not s["entity_id"].startswith("zone."):

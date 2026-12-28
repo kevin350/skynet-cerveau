@@ -189,7 +189,13 @@ def essentiel(c, o, faits, n, texte, mq, large):
     d["maison_en_clair"], d["regles_maison"] = f.get("maison_en_clair"), f.get("regles_maison")
     d["agenda_du_foyer"] = f.get("agenda_du_foyer")
     d["mode_invite_raison"] = f.get("mode_invite_raison")
-    d["rappels_ouverts"] = [{k: court(str(v), 170) if k == "note" else v for k, v in r.items()} for r in f.get("rappels_ouverts") or []]
+    loin = (n + dt.timedelta(days=14)).isoformat()[:10]
+    R = []
+    for r in f.get("rappels_ouverts") or []:  # la note entière se lit avec « chercher » ; ici, de quoi le reconnaître
+        note = re.sub(r"\[(?:mail|lieu)\] \{[^\n]*\}|\[routine\] ?[\dT:-]*", lambda m: "routine" if "routine" in m[0] else "", str(r.get("note") or "")).strip()
+        note = court(" ".join(note.split()), 60 if str(r.get("pour") or "") > loin else 150)
+        R.append({k: v for k, v in dict(r, note=note).items() if v not in (None, "")})
+    d["rappels_ouverts"] = R
     d["mails_a_traiter"] = f.get("mails_a_traiter")
     lim = n - dt.timedelta(days=45 if large else 8)
     R = []

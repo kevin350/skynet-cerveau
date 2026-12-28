@@ -1,3 +1,6 @@
+# 0.57.1
+- Les détails d'un appareil donnés à Claude vont à l'essentiel (pièces, programmes), et les notes des rappels lointains sont raccourcies.
+
 # 0.57.0
 - Quand la maison n'a pas su répondre, Claude cherche lui-même (appareils et leur historique, rappels, mails, agenda, sujets, courses, recettes, missions, échanges d'avant, Internet), garde le fil des derniers échanges, peut faire faire un ordre par la maison (mêmes confirmations, même temps pour annuler) et retenir une règle. Même façon de travailler dans l'échange, depuis un rappel et dans un sujet. D'abord éprouvé à blanc : les vraies demandes gardent le chemin d'avant (`outils_actif`).
 - « Fait » dit depuis un rappel le coche ; « c'est fait ? » est une question. « Ouvre la tuile BMW », « accueil standard » : l'écran s'ouvre.
