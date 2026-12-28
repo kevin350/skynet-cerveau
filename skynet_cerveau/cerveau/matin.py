@@ -265,6 +265,33 @@ def _faits(S, suivis, rappels, a, b):
     return L
 
 
+def _proche(S, repos=None):
+    """0.55.0 : où est l'autre adulte du foyer, et l'heure utile. Position inconnue = pas de ligne. « repos » : l'agenda dit qu'il ou elle ne travaille pas aujourd'hui."""
+    G = S.t.get("personnes") or []
+    if len(G) < 2:
+        return None
+    eid, nom, ee = G[1][0], G[1][1], "e" if G[1][3] == "f" else ""
+    e, z = (S.E.get(eid) or {}).get("state"), S.n.replace(hour=0, minute=0, second=0, microsecond=0)
+    if e in (None, "", "unknown", "unavailable"):
+        return None
+    M = S.segs(eid, ("home",), z - J, S.n, 60)
+    if e == "home":
+        a = M[-1][0] if M else None
+        venu = a and a > z - 4 * H and a > z - J  # rentré aujourd'hui, ou hier soir après 20 h
+        return {"t": f"{nom} est à la maison", "s": f"Rentré{ee} {S.le(a)}" if venu else "Repos aujourd'hui" if repos else ""}
+    part = M[-1][1] if M else None
+    parti = f"Parti{ee} {S.le(part)}" if part else ""
+    if e != "not_home":
+        au = e.lower().startswith("travail")
+        T = [a for a, _, _ in S.segs(eid, (e,), part or z - J, S.n, 60)]
+        arr = f"arrivé{ee} {S.le(T[0])}" if T and part else ""
+        return {"t": f"{nom} est " + ("au travail" if au else f"à {e}"), "s": maj(", ".join(x for x in (parti, arr) if x))}
+    p, d = S.q(S.s("arrivee_prevue")), S.q(S.s("depart_travail"))
+    if p and d and d.date() == S.n.date() and p > S.n - dt.timedelta(minutes=5) and 0 <= (S.n - d).total_seconds() < 7200:  # même règle que « elle rentre quand ? »
+        return {"t": f"{nom} est en route", "s": f"Arrivée vers {p:%H:%M}, parti{ee} du travail à {d:%H:%M}"}
+    return {"t": f"{nom} est sorti{ee}", "s": parti}
+
+
 def _auto(S):
     """La voiture en ce moment, si elle est là."""
     b = S.f("auto_batterie")
@@ -357,10 +384,11 @@ def absence(serie, n, tz, mini=30):
     return None
 
 
-def lignes_retour(S, dep, ret, journal=print, mails="", suivis="", rappels=""):
+def lignes_retour(S, dep, ret, journal=print, mails="", suivis="", rappels="", repos=None):
     """En rentrant : l'état à date, puis ce que Skynet a reçu ou fait pendant l'absence. Ce qui a tourné et qui est passé : l'écran le lit dans le journal de la maison."""
     out = []
     bloc = _blocs(out, journal, "retour")
+    bloc("la", "proche", lambda: _proche(S, repos))
     bloc("la", "chauffage", lambda: _chauffage(S, S.n.replace(hour=0, minute=0, second=0, microsecond=0) + J))
     bloc("la", "tourne", lambda: _tourne(S))
     bloc("la", "auto", lambda: _auto(S))
@@ -372,10 +400,11 @@ def lignes_retour(S, dep, ret, journal=print, mails="", suivis="", rappels=""):
     return out
 
 
-def lignes_soir(S, journal=print, suivis="", rappels=""):
+def lignes_soir(S, journal=print, suivis="", rappels="", repos=None):
     """Le soir : l'état à date, le temps de demain, puis ce que Skynet a fait seul dans la journée."""
     z, out = S.n.replace(hour=0, minute=0, second=0, microsecond=0), []
     bloc = _blocs(out, journal, "soir")
+    bloc("la", "proche", lambda: _proche(S, repos))
     bloc("la", "chauffage", lambda: _chauffage(S, z + J))
     bloc("la", "tourne", lambda: _tourne(S))
     bloc("la", "auto", lambda: _auto(S))
@@ -386,7 +415,7 @@ def lignes_soir(S, journal=print, suivis="", rappels=""):
     return out
 
 
-def lignes(S, journal=print, mails="", appris="", mem=None):
+def lignes(S, journal=print, mails="", appris="", mem=None, repos=None):
     """Les lignes du matin, par bloc (b) : « nuit » = ce qui s'est passé, « la » = l'état à date, « sky » = ce que Skynet a reçu ou fait. Une chose est dite une seule fois."""
     z = S.n.replace(hour=0, minute=0, second=0, microsecond=0)
     soir, nuit, matin_ = z - 4 * H, z - 2 * H, z + 7 * H
@@ -395,6 +424,7 @@ def lignes(S, journal=print, mails="", appris="", mem=None):
     bloc("nuit", "nuit", lambda: _nuit(S))
     dite = bloc("nuit", "auto", lambda: _recharge(S, soir))
     bloc("nuit", "coupures", lambda: _coupures(S, soir))
+    bloc("la", "proche", lambda: _proche(S, repos))
     bloc("la", "manque", lambda: _manque(S))
     bloc("la", "chauffage", lambda: _chauffage(S, z + J))
     bloc("la", "tourne", lambda: _tourne(S))

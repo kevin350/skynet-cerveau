@@ -52,7 +52,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.54.2"
+VERSION = "0.55.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -8222,12 +8222,18 @@ class Cerveau:
             return
         S, L = self.savoir.lire(n), []
         mails, suivis, rappels = self.opts.get("liste_mails") or "todo.skynet_mails", self.opts.get("liste_suivis") or "todo.skynet_suivis", self.opts.get("liste_rappels") or "todo.skynet_rappels"
+        repos = None
+        try:  # 0.55.0 : « repos aujourd'hui », d'après l'agenda du foyer
+            ag = self.lire_agenda(n, frais=False)
+            repos = bool(ag) and ag.val(n.date().isoformat(), "A") == "o"
+        except Exception as ex:  # la ligne s'en passe
+            log("brief : agenda illisible :", ex)
         if le_matin:
-            L += matin.lignes(S, log, mails, APPRIS, self.etat.get("memoire"))
+            L += matin.lignes(S, log, mails, APPRIS, self.etat.get("memoire"), repos)
         if ab:
-            L += matin.lignes_retour(S, ab[0], ab[1], log, mails, suivis, rappels)
+            L += matin.lignes_retour(S, ab[0], ab[1], log, mails, suivis, rappels, repos)
         if le_soir:
-            L += matin.lignes_soir(S, log, suivis, rappels)
+            L += matin.lignes_soir(S, log, suivis, rappels, repos)
         self.ha.publier(MATIN, str(len(L)), {"friendly_name": "Skynet · la maison dans les briefs", "icon": "mdi:weather-sunset-up", "version": VERSION, "le": n.isoformat(timespec="seconds"),
                                              "retour": ab[1].isoformat(timespec="seconds") if ab else "", "lignes": L})
 

@@ -1,3 +1,6 @@
+# 0.55.0
+- Les trois briefs disent où est l'autre adulte du foyer, en tête de « Maintenant » : au travail (heures de départ et d'arrivée), en route (arrivée prévue), à la maison (heure du retour, ou « repos aujourd'hui » d'après l'agenda). Position inconnue : pas de ligne.
+
 # 0.54.2
 - Agenda : « ajoute lundi 28 jusqu'à 16h30 : Mamie chez moi », « rajoute Papi mardi 8h-16h », « ajoute à l'agenda … », « Mamie est chez moi lundi » sont notés tout de suite, avec « Annuler ». « Rajoute à l'agenda » seul : une question, puis la phrase suivante est notée. « … idée repas … » devient la note de la réception.
 - « Non, agenda », « mets-le dans l'agenda » : la demande d'avant est notée là.
