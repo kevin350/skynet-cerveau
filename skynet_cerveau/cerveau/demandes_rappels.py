@@ -219,10 +219,14 @@ def comprendre(texte, n):
     if p:
         d = comprendre(p[2], n)
         c = _DEBUT.sub("", plat(re.sub(r"[?!.…]+", " ", p[2]))).strip(" ,")
+        if d and d["type"] == "cocher" and p[2].rstrip().endswith("?"):
+            return None  # 0.57.0 : « c'est fait ? » est une question, rien n'est coché
         if (not d or d["type"] == "decaler") and not oral.question(p[2]):  # 0.44.0 : « décalé à mercredi 13 h », ou la date toute seule
             y = ("", c) if lire_report(c, n) else _report(c, n)
             if y and (not y[0] or _CELUICI.match(y[0]) or set(_mots(y[0])) <= set(_mots(p[1]))):
                 return {"type": "decaler", "cite": p[1], "w": y[1], "exact": True}
+        if not oral.question(p[2]) and re.fullmatch(r"(?:(?:oui|ok|ca y est|bon|voila|tout) )*(?:c'est |deja )*(?:fait|faite|regle|reglee|termine|terminee|bon|ok|boucle|envoye|achete|paye|rendu|pris)(?: (?:merci|stp|deja|hier|ce matin|tout a l'heure|aujourd'hui))*", c) and not re.fullmatch(r"(?:oui|ok|bon|c'est ok)", c):
+            return {"type": "cocher", "cite": p[1], "nu": False, "rappel": True, "exact": True}  # 0.57.0 : « Fait », dit depuis le rappel lui-même
         return dict(d, cite=p[1], nu=False) if d and (d["type"] == "quand" or d["type"] == "cocher" and not d["cite"]) else None
     t = plat(re.sub(r"[?!.…]+", " ", brut))
     t = _DEBUT.sub("", t).strip(" ,")
@@ -389,6 +393,8 @@ def repondre(d, n, ouverts, evs=(), vacances=(), fil=(), faits=()):
     if ty == "cocher":
         if d["cite"]:
             L = chercher(d["cite"], ouverts)
+            if not L and d.get("exact"):  # 0.57.0 : dit depuis ce rappel, qui n'est plus ouvert
+                return _rep("C'est déjà coché", d["cite"], rappels={"type": "quand"})
             if not L:  # mal entendu (« partiels » pour « Eparcyl ») : il choisit, plutôt que de repartir en question
                 P = sorted((x for x in ouverts if abs(x["quand"] - n) < dt.timedelta(days=2)), key=lambda x: abs(x["quand"] - n))[:5]
                 return _choisir(sorted(P, key=lambda x: x["quand"]), n, "Je ne trouve pas ce rappel, lequel est fait ?") if d.get("rappel") and P else None
@@ -419,12 +425,13 @@ def decale(l, q, n):
                 rappels={"type": "decaler", "uid": l["uid"], "titre": _nom(l), "quand": q.strftime("%Y-%m-%dT%H:%M"), "avant": l["quand"].strftime("%Y-%m-%dT%H:%M"), "dit": quand_dit(q, n)})
 
 
-def ordre_direct(texte, act, items, tz, n):
-    """Claude a trouvé le rappel, et il avait donné un ordre (« OK tu coche le rappel correspondant ») : fait tout de suite, plus de bouton à presser. None : le bouton reste."""
+def ordre_direct(texte, act, items, tz, n, clair=False):
+    """Claude a trouvé le rappel, et il avait donné un ordre (« OK tu coche le rappel correspondant ») : fait tout de suite, plus de bouton à presser. None : le bouton reste.
+    clair (0.57.0) : Claude, qui a le fil sous les yeux, dit que c'était bien une demande (« on ira mercredi après-midi ») ; une question reste une question."""
     p = re.match(r"^À propos d[ue] .{2,170}? : (.*)$", str(texte or ""), re.S)
     c = plat(re.sub(r"[?!.…]+", " ", p[1] if p else texte))
     ty = act.get("type")
-    if oral.question(p[1] if p else texte) or not (ty == "rappel_cocher" and _ACT_COCHER.search(c) or ty == "rappel_reporter" and _ACT_DECALER.search(c)) or re.search(r"\b(?:ne|pas|plus|si|quand|faudra|faudrait)\b", c):
+    if oral.question(p[1] if p else texte) or not clair and (not (ty == "rappel_cocher" and _ACT_COCHER.search(c) or ty == "rappel_reporter" and _ACT_DECALER.search(c)) or re.search(r"\b(?:ne|pas|plus|si|quand|faudra|faudrait)\b", c)):
         return None
     l = next((x for x in lignes_ouvertes(items, tz) if x["uid"] == act.get("cible")), None)
     if not l:

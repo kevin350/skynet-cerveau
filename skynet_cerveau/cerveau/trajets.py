@@ -27,7 +27,7 @@ VERS = re.compile(r"(?:.*\b)?(?:aller|rendre|route|routes|trajet|trafic|circulat
                   r"(?:pour (?:aller |me rendre |nous rendre )?|jusqu'(?=[aàe]))?(?:(à la |à l'|aux |au |à |en |chez |vers la |vers les |vers le |vers l'|vers |pour la |pour les |pour le |pour l'|pour |dans le |dans la |dans |direction |sur )(?!combien|quand|quelle))(.+)$")
 JOUR = r"(?:demain|après-demain|apres-demain|après demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)(?: (?:matin|midi|après-midi|soir|prochain))?"
 HEURE = re.compile(r"\b(?:(?:en partant|si (?:je|on) (?:pars?|partais|partait|rentre)|(?:en )?partant|départ) )?(?:(?:pour|vers|à|a|de|dès) )?([01]?\d|2[0-3]) ?(?:h(?:eures?)?|:) ?([0-5]\d)?\b")
-AUTRUI = re.compile(r"\b(?:il|elle|ils|elles|tout le monde) (?:\w+ )?(?:rentre|arrive|sera|serait)\b|\bla rentree\b")  # quelqu'un d'autre, un colis, l'école
+AUTRUI = re.compile(r"\b(?:il|elle|ils|elles|tout le monde) (?:\w+ )?(?:rentre|arrive|sera|serait)\b|\b(?:est|sont|es) (?:t )?(?:il|elle|ils|elles)\b|\b(?:il|elle|ils|elles) (?:est|sont)\b|\bla rentree\b")  # quelqu'un d'autre, un colis, l'école
 SERVICE = set("integration acces accede relie reliee connecte connectee connexion lien lie branche utilise utiliser application appli app marche fonctionne installe service un une donnees".split())  # « tu as Waze ? »
 CHEZ = re.compile(r"^(?:(?:la |ma |notre |mon )?(?:maison|domicile)|moi|nous|chez (?:moi|nous)|home)$")
 

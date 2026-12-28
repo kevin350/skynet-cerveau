@@ -1,3 +1,10 @@
+# 0.57.0
+- Quand la maison n'a pas su répondre, Claude cherche lui-même (appareils et leur historique, rappels, mails, agenda, sujets, courses, recettes, missions, échanges d'avant, Internet), garde le fil des derniers échanges, peut faire faire un ordre par la maison (mêmes confirmations, même temps pour annuler) et retenir une règle. Même façon de travailler dans l'échange, depuis un rappel et dans un sujet. D'abord éprouvé à blanc : les vraies demandes gardent le chemin d'avant (`outils_actif`).
+- « Fait » dit depuis un rappel le coche ; « c'est fait ? » est une question. « Ouvre la tuile BMW », « accueil standard » : l'écran s'ouvre.
+- Dans un sujet, une liste ou un texte préparé n'est plus coupé.
+- Un contrôle (« ESSAI ») ne lance plus jamais une mission et ne coche plus rien.
+- Banc : « ESSAI BANC VRAI 2 » fait passer les phrases par tout Skynet, à blanc.
+
 # 0.56.4
 - « Pourquoi le mode invité est allumé ? », « le mode invité, c'est pour qui ? » : réponse sans Claude, d'après l'agenda et les heures réglées dans la maison (pour qui, depuis quand, jusqu'à quand), avec « Couper ». Réglé à la main, ou coupé avant l'heure : c'est dit aussi.
 - Une question sur la maison qui va jusqu'à Claude lui donne toujours l'agenda d'aujourd'hui et de demain, heures de fin comprises.

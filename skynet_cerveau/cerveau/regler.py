@@ -154,18 +154,18 @@ def tele(texte):
 # ---------------------------------------------------------------- ouvrir un onglet
 
 ONGLETS = (("les robots", r"robots?|aspirateurs?"), ("la musique", r"musique|sonos|enceintes"), ("le chauffage", r"chauffage|clim"), ("les caméras", r"cameras?"), ("la voiture", r"bmw|voiture|recharge"),
-           ("les courses", r"courses|liste de courses|drive"), ("les indicateurs", r"indicateurs?|energie|consommation"), ("tes mails", r"mails?"), ("les volets", r"volets?"))
-_ECRAN = r"(?:pop ?ups?|onglets?|pages?|ecrans?|fenetres?|feuilles?|menus?)"
+           ("les courses", r"courses|liste de courses|drive"), ("les indicateurs", r"indicateurs?|energie|consommation"), ("tes mails", r"mails?"), ("les volets", r"volets?"), ("l'accueil maison", r"(?:ancien |vieil |vieux )?accueil(?: (?:maison|standard|classique|normal|habituel|avant))+|ancien accueil"), ("tes sujets", r"sujets?|suivis?"))
+_ECRAN = r"(?:pop ?ups?|onglets?|pages?|ecrans?|fenetres?|feuilles?|menus?|tuiles?|cartes?)"
 
 
 def onglet(texte):
     """« ouvre les robots », « montre le pop-up Volets » → son nom. « Ouvre les volets » reste un ordre."""
-    m = re.fullmatch(rf"(?:ouvre|ouvres|ouvrir|montre|affiche|va (?:sur|dans))(?: moi| nous)? (?P<r>.+)", nu(texte))
+    m = re.fullmatch(rf"(?:(?:non|ok|et|stp|skynet|tu peux|je (?:veux|voudrais|voulais)) )*(?:ouvre|ouvres|ouvrir|montre|affiche|afficher|voir|va (?:sur|dans)|aller (?:sur|dans|a))(?: moi| nous)? (?P<r>.+?)(?: stp| merci)*", nu(texte)) or re.fullmatch(r"(?P<r>(?:ancien )?accueil (?:standard|classique|maison|d avant))(?: stp| merci)*", nu(texte))
     if not m:
         return None
     ecran = bool(re.search(rf"\b{_ECRAN}\b", m["r"]))
     n = re.sub(r"\s+", " ", re.sub(rf"\b{_ECRAN}\b|\b(?:le|la|les|l|de|du|des|d|mon|ma|mes|sur)\b", " ", m["r"].replace("liste de courses", "courses"))).strip()
-    return next((nom for nom, r in ONGLETS if re.fullmatch(r, n) and (ecran or nom != "les volets")), None)
+    return next((nom for nom, r in ONGLETS if re.fullmatch(rf"(?:(?:{r})(?: |$))+", n) and (ecran or nom != "les volets")), None)  # 0.57.0 : « pop-up voiture BMW », « la tuile BMW »
 
 # ---------------------------------------------------------------- « détaille »
 

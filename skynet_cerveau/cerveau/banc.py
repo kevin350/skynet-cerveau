@@ -2,6 +2,8 @@
 
 Rien n'est lancé, rien ne va dans le fil, aucun bouton n'est montré : on lit la maison, on demande, on compare. Les questions
 arrivent par une demande de contrôle (« ESSAI BANC + … »), jamais dans ce dépôt. S'arrête à la dépense demandée."""
+import copy
+import datetime as dt
 import json
 import random
 import re
@@ -34,6 +36,10 @@ class Banc:
         elif t.startswith("VIDE"):
             self.questions, self.res = [], []
             self.publier("vide")
+        elif t.startswith("VRAI") and not self.actif:  # 0.57.0 : les phrases passent par tout Skynet (la maison d'abord, puis Claude et ses outils), à blanc
+            m = re.match(r"VRAI\s+([\d.]+)", t)
+            self.actif = True
+            threading.Thread(target=self.vrai, args=(float(m[1]) if m else 1.0,), daemon=True).start()
         elif t.startswith("STOP"):
             self.actif = False
         elif t.startswith("GO") and not self.actif:
@@ -45,6 +51,48 @@ class Banc:
         L = [{k: v for k, v in x.items() if k != "consigne"} for x in self.res]
         self.c.ha.publier(CAPTEUR, str(etat)[:60], {"friendly_name": "Skynet · banc d'essai", "icon": "mdi:test-tube", "questions": len(self.questions), "faites": len(self.res),
                                                     "eur": round(sum(x.get("eur", 0) for x in self.res), 3), "resultats": L})
+
+    def vrai(self, budget):
+        """Une question peut être du JSON : {"q": phrase, "fil": [{"lui", "toi"}…], "c": genre, "i": identifiant} ; c et i = il parle depuis un sujet."""
+        c, o, total = self.c, self.o, 0.0
+        try:
+            for brut in self.questions[len(self.res):]:
+                if not self.actif or total > budget - 0.15:
+                    break
+                n, t0 = o["maintenant"](c.tz), time.time()
+                x = {"q": brut}
+                try:
+                    d = json.loads(brut) if brut.startswith("{") else {"q": brut}
+                    fil = [dict({"quand": f"{(n - dt.timedelta(minutes=2 * (len(d['fil']) - k))):%H:%M}, il y a {2 * (len(d['fil']) - k)} min"}, **y) for k, y in enumerate(d.get("fil") or [])] if d.get("fil") else []
+                    x["q"] = d["q"]
+                    j = c.jumeau(seul=False, fil=fil)
+                    j._avant, j._trajet, j.etat["reponse"], j.etat["agenda_attend"], j.etat["agenda_avant"] = None, None, {}, {}, {}
+                    j.etat["echanges"] = [{"id": "qb0", "question": y["lui"], "texte": y["toi"], "le": (n - dt.timedelta(minutes=2)).isoformat(timespec="seconds")} for y in fil[-1:]]
+                    with o["EnBlanc"]():
+                        if d.get("i"):
+                            l = copy.copy(c.liens)
+                            l.c, l.d = j, json.loads(json.dumps(c.liens.d))
+                            l.parler("qx" + str(int(t0 * 1000)), json.dumps({"c": d.get("c"), "i": d["i"], "q": d["q"]}), n)
+                            e = l.d["ech"][-1]
+                            x.update(e=e.get("r") or e.get("ko"), ps=[{k: str(v)[:700] for k, v in p.items()} for p in e.get("ps") or []], eur=e.get("eur") or 0)
+                        elif o["est_rappel_ecrit"](d["q"]):
+                            x.update(e="(rappel créé tout de suite)", eur=0)
+                        else:
+                            j.question("qx" + str(int(t0 * 1000)), "ESSAI " + d["q"], n)
+                            r = j.etat.get("reponse") or {}
+                            x.update({k: v for k, v in {"e": r.get("essentiel") or r.get("texte"), "s": r.get("sous"), "l": [f"{y.get('quand') or ''} {y.get('quoi')}".strip()[:260] for y in r.get("lignes") or []], "t": r.get("suite"), "a": r.get("essai_fait") or ((r.get("action") or {}) if (r.get("action") or {}).get("type") not in (None, "", "aucune") else None),
+                                                       "ordre": r.get("essai_ordre"), "choix": [y.get("phrase") for y in (r.get("maison") or {}).get("choix") or []], "outils": r.get("essai_outils"), "sait": None if r.get("sait", True) else False, "par": r.get("ecrit_par"), "copier": r.get("a_copier"), "r": r.get("rappels")}.items() if v not in (None, "", [], {})})
+                            x["eur"] = r.get("cout_eur") or 0
+                except Exception as ex:
+                    x["erreur"] = f"{type(ex).__name__} : {ex}"[:300]
+                    traceback.print_exc()
+                x["sec"] = round(time.time() - t0, 1)
+                total += x.get("eur") or 0
+                self.res.append(x)
+                self.publier("en cours")
+        finally:
+            self.actif = False
+            self.publier("fini")
 
     def matiere(self, texte, n):
         """Ce que reçoit une vraie question : mêmes données, mêmes allégements que question()."""
