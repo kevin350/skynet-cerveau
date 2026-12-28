@@ -41,6 +41,7 @@ import savoir
 import mieux
 import oral
 import regler
+import liens
 import reponses
 import routines
 import ordres
@@ -52,7 +53,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.55.0"
+VERSION = "0.56.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -6755,6 +6756,8 @@ class Cerveau:
         self.appris = appris.Appris(self, lire_json, ecrire_json)  # 0.50.0 : ses façons de parler, apprises la nuit
         self.savoir._retours = lambda: lire_json("retours.json", {})
         self.savoir.script_passages = (self.opts.get("script_passages") or "script.skynet_passages").split(".", 1)[-1]
+        self.liens = liens.Liens(self, SimpleNamespace(lire_json=lire_json, ecrire_json=ecrire_json, log=log, taille=taille, TAILLE_MAX=TAILLE_MAX,
+                                                       PlafondAtteint=PlafondAtteint, appeler_claude=appeler_claude, net=savoir.plat))
         self.reponses = reponses.Reponses(self, SimpleNamespace(lire_json=lire_json, ecrire_json=ecrire_json, log=log, taille=taille, TAILLE_MAX=TAILLE_MAX,
                                                                 PlafondAtteint=PlafondAtteint))  # 0.51.0 : réponses aux mails écrites d'avance
         self._avant = None  # ce dont on parlait, pour « et hier ? »
@@ -10126,6 +10129,9 @@ class Cerveau:
             if (n - quand).total_seconds() > 1800:
                 log("demande trop ancienne, ignorée :", qid)
                 continue
+            if texte.startswith("§liens "):  # 0.56.0 : il parle depuis un sujet, un rappel ou une fiche ; la réponse va sur son écran
+                self.liens.parler(qid, texte[7:], n)
+                continue
             if texte.startswith("ESSAI APPRENDS") and re.match(r"q[xt]", qid):  # 0.50.0 : la nuit, tout de suite ; « + phrase => réponse ¦ … » ajoute des phrases d'avant
                 try:
                     for x in [y for y in texte[14:].strip().lstrip("+").split("¦") if "=>" in y]:
@@ -10861,6 +10867,7 @@ class Cerveau:
         self.publier_appris()
         self.publier_memoire(None)
         self.reponses.publier(True)
+        self.liens.publier(True)
         dernier_retour, ha_absent = time.time(), False
         depart = time.time()
         derniere_publication = time.time()
@@ -10975,6 +10982,11 @@ class Cerveau:
                     self.reponses.tour(n, time.time())
                 except Exception as e:
                     log("réponses d'avance : tour impossible :", e)
+                    traceback.print_exc()
+                try:
+                    self.liens.tour(n, time.time())
+                except Exception as e:
+                    log("fiches : tour impossible :", e)
                     traceback.print_exc()
                 try:
                     self.prepares.tour(n)

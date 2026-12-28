@@ -1,3 +1,8 @@
+# 0.56.0
+- Tout devient un sujet : on lui parle depuis un sujet, un rappel ou une chose de l'agenda ; il répond, puis prépare chaque élément (rappel, lieu, courses, attente, « après »), à valider un par un.
+- Un nouveau rappel est préparé sur une fiche s'il y a une vraie raison (pris ce jour-là, magasin fermé, sujet voisin) ; sinon silence.
+- Magasins gardés en mémoire (dans la maison), horaires revérifiés avant d'y aller.
+
 # 0.55.0
 - Les trois briefs disent où est l'autre adulte du foyer, en tête de « Maintenant » : au travail (heures de départ et d'arrivée), en route (arrivée prévue), à la maison (heure du retour, ou « repos aujourd'hui » d'après l'agenda). Position inconnue : pas de ligne.
 
