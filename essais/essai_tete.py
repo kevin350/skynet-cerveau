@@ -108,7 +108,7 @@ P.regler_tete(False)
 rendre.append({"reponse": "Avant.", "lignes": [], "a_copier": [], "gestes": [], "clair": False, "question": "", "choix": [], "ordre": "", "corrige": False})
 ok("coupée : la consigne d'avant répond", dire("x")["essentiel"] == "Avant." and P.toucher("Oui") is None)
 rendre.append({"decide": True, "gestes": [dict(R, titre="Encore", quand="2027-02-13T12:00")]})
-r = P.repondre("qx", "TETE les voisins le 13 février à midi", maintenant(PARIS), {}, {"fil": []}, "m", "e", blanc=True)[0]
-ok("éteinte, un contrôle peut quand même l'essayer", not r["_lot"] and any("Encore" in l["quoi"] for l in r["lignes"]) and recu[-1][1].endswith("les voisins le 13 février à midi") and "TETE" not in recu[-1][1], r)
+r = P.repondre("qx", "ESSAI TETE les voisins le 13 février à midi", maintenant(PARIS), {}, {"fil": []}, "m", "e", blanc=True)[0]
+ok("éteinte, un contrôle peut quand même l'essayer", not r["_lot"] and any("Encore" in l["quoi"] for l in r["lignes"]) and recu[-1][1].endswith("les voisins le 13 février à midi") and not {"TETE", "ESSAI"} & set(recu[-1][1].split()), r)
 print(f"\n{len(M.RATES)} raté(s)", M.RATES or "")
 raise SystemExit(bool(M.RATES))

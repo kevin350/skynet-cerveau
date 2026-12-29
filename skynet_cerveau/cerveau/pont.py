@@ -357,9 +357,9 @@ class Pont:
     def demander(self, qid, demande, n, sujet=None, plus=None, corrige=None, modele="claude-sonnet-5-6", effort="medium", tache="questions", blanc=False):
         """→ (ce que rend le socle, euros en dollars, le jeu d'outils). blanc : un contrôle, rien ne reste."""
         tete, t, compte = self._tete(n, modele, effort, self._etape, tache, qid)
-        essai = blanc and demande.startswith("TETE ")  # un contrôle peut l'essayer même éteinte
+        essai = blanc and re.match(r"(?:ESSAI[\s:,–-]*)?TETE ", demande)  # un contrôle peut l'essayer même éteinte
         if self.tete_actif() or essai:
-            demande = demande[5:] if essai else demande
+            demande = re.sub(r"^ESSAI[\s:,–-]*", "", demande[essai.end():] if essai else demande)
             return self._penser(tete, demande, sujet, plus, corrige, blanc), compte["eur"], t
         with self.v:
             self.suivre()

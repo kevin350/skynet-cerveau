@@ -1,3 +1,7 @@
+# 0.63.1
+
+- Un contrôle à blanc atteint bien la nouvelle tête.
+
 # 0.63.0
 
 - Une nouvelle tête, éteinte par défaut : le sujet entier sous les yeux, demander avant de décider (une question à la fois, avec ses réponses à toucher), puis tout ranger seul. Une réception notée règle aussi le mode invité et le robot.
