@@ -1,3 +1,10 @@
+# 0.63.0
+
+- Une nouvelle tête, éteinte par défaut : le sujet entier sous les yeux, demander avant de décider (une question à la fois, avec ses réponses à toucher), puis tout ranger seul. Une réception notée règle aussi le mode invité et le robot.
+- Allumer ou couper sans nouvelle version : demande de contrôle « ESSAI TETE OUI » ou « ESSAI TETE NON ». L'essayer éteinte et sans effet : « ESSAI TETE » suivi de la phrase.
+- Éteinte, rien ne change : la 0.62.0 répond.
+- La base gagne une table, sans changer de version : revenir à la 0.62.0 reste possible.
+
 # 0.62.0
 
 - Un échange comme une conversation : une question sur la proposition en cours (« et du coup ? ») garde la même proposition, sans la refaire ; une proposition refaite garde son nom, ou celui de son sujet.

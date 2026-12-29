@@ -20,7 +20,7 @@ import uuid
 
 from savoir import plat
 
-VERSION = 2
+VERSION = 1
 
 VIDES = set("le la les l un une des du de d a au aux et en dans sur pour par avec mon ma mes ton ta tes son sa ses ce cet cette ces que qui quoi quand est ai il elle on je tu me moi y ne pas plus faut faire fait ont ils qu se si ou".split())
 
@@ -131,8 +131,8 @@ class Base:
             raise RuntimeError(f"base plus récente ({v}) que le code ({VERSION})")
         if v < 1:
             self.db.executescript("BEGIN;" + SCHEMA_1 + "PRAGMA user_version=1;COMMIT;")
-        if v < 2:  # la conversation, une seule, rangée par sujet
-            self.db.executescript("BEGIN;" + SCHEMA_2 + "PRAGMA user_version=2;COMMIT;")
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='echange'").fetchone():  # la conversation : une table de plus, sans changer de version, pour que le code d'avant sache toujours ouvrir la base
+            self.db.executescript("BEGIN;" + SCHEMA_2 + "COMMIT;")
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='mots'").fetchone():
             try:
                 self.db.execute(MOTS)
