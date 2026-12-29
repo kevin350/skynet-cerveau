@@ -390,9 +390,16 @@ class Esprit:
             r["sujet"] = t and t["id"]
             if t:
                 self.poser(r["garde"], t["id"])
-        toi = " ".join(x for x in [r["reponse"]] + [q["texte"] + (f" ({' / '.join(q['choix'])})" if q["choix"] else "") for q in r["questions"]] if x)
-        self.s.dire(demande, toi, r["sujet"] or "", corps={"fait": ", ".join(r["fait"])} if r["fait"] else None)
+        if r.get("_e"):  # déjà dite : elle rejoint seulement le sujet qui vient de naître
+            self.s.ranger(r["_e"], r["sujet"])
+        else:
+            self.noter(r, demande)
         return r["sujet"]
+
+    def noter(self, r, demande, page="", corps=None):
+        """La conversation, telle que lui et Skynet l'ont dite. → son numéro."""
+        toi = " ".join(x for x in [r["reponse"]] + [q["texte"] + (f" ({' / '.join(q['choix'])})" if q["choix"] else "") for q in r["questions"]] if x)
+        return self.s.dire(demande, toi, r["sujet"] or "", page, dict(corps or {}, **({"fait": ", ".join(r["fait"])} if r["fait"] else {})))
 
     def poser(self, L, sujet):
         """La même chose, redite : mise à jour, jamais en double."""
@@ -415,16 +422,22 @@ class Esprit:
         for g in V["lignes"]:
             if not g.get("ok") or g.get("e") in ("bloque", "ecarte"):
                 continue
-            v, k, t = g["v"], g.get("k"), g.get("t") or ""
-            if k == "article" and v == "ajouter":
-                A.setdefault(g.get("m") or "D", []).append(t)
+            if g.get("k") == "article" and g["v"] == "ajouter":
+                A.setdefault(g.get("m") or "D", []).append(g.get("t") or "")
                 continue
-            q = self.court(g.get("quand"), auj)
-            L.append({"ajouter": {"rappel": f"rappel {q} : {t}", "evenement": f"agenda {q} : {t}", "savoir": f"retenu : {t}", "sujet": f"sujet : {t}"}.get(k, f"{k} : {t}"), "changer": f"{g.get('quoi') or t} : " + (f"déplacé {q}" if q else "mis à jour"),
-                      "cocher": f"coché : {g.get('quoi') or t}", "retirer": f"retiré : {t}", "lier": f"rangé ici : {t}", "delier": f"séparé : {t}"}[v])
+            L.append(self.mot(g, auj))
         for m, X in A.items():
             L.append(f"{len(X)} article{'s' if len(X) > 1 else ''} {'au Drive' if m == 'D' else 'à Biocoop'}" if len(X) > 3 else f"{', '.join(X)} {'au Drive' if m == 'D' else 'à Biocoop'}")
         return L
+
+    @classmethod
+    def mot(cls, g, auj):
+        """Une ligne d'un lot, en mots courts."""
+        v, k, t, q = g["v"], g.get("k"), g.get("t") or "", cls.court(g.get("quand"), auj)
+        if k == "article" and v == "ajouter":
+            return f"{t} {'à Biocoop' if g.get('m') == 'B' else 'au Drive'}"
+        return {"ajouter": {"rappel": f"rappel {q} : {t}", "evenement": f"agenda {q} : {t}", "savoir": f"retenu : {t}", "sujet": f"sujet : {t}", "achat": f"à acheter : {t}"}.get(k, f"{k} : {t}"), "changer": f"{g.get('quoi') or t} : " + (f"déplacé {q}" if q else "mis à jour"),
+                "cocher": f"coché : {g.get('quoi') or t}", "retirer": f"retiré : {t}", "lier": f"rangé ici : {t}", "delier": f"séparé : {t}"}[v]
 
     @staticmethod
     def court(s, auj):

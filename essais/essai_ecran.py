@@ -1,0 +1,300 @@
+"""L'écran de la tête, sans la maison ni Claude : tuiles, pages, échange, Décider ligne par ligne, listes, choix, mails, recettes, guet, notifications. Données inventées."""
+import datetime as dt
+import json
+import tempfile
+import threading
+import time
+from types import SimpleNamespace as NS
+
+import essais_monde as M
+from essais_monde import PARIS, i as ligne, ok
+
+import pont as module
+import reflexion
+
+H = [M.N]                       # l'heure de la maison, avancée à la main
+maintenant = lambda tz=None: H[0]
+F, dits, fil, rendre, recu, faites = {}, [], [], [], [], []
+MAIL = lambda uid, de, titre, bref, recu_, tas="traiter": ligne(titre, {"de": de, "titre": titre, "bref": bref, "recu": recu_, "tas": tas, "uid": "9" + uid}, uid=uid)
+ha = M.maison(**{"todo.skynet_demandes": [], "todo.skynet_mails": [MAIL("ma1", "Zoé Tuile", "Devis du toit", "Le devis est joint, 1 200 euros.", "28/12 09:00")], "todo.skynet_colis": []})
+ha.L["todo.skynet_rappels"].append(ligne("Rendre le bois à Paul", "", "2027-01-03T09:00:00+01:00", uid="rz"))
+missions = {"mi1": {"id": "mi1", "statut": "prete", "titre": "Choisir une bâche pour le toit", "demande": "une bâche", "le": "2026-12-28T10:00:00+01:00", "prete_le": "2026-12-28T10:05:00+01:00", "forme": "choix",
+                    "propositions": [{"titre": "Bâche 4 × 6", "budget": "35 €", "pourquoi": "la plus solide", "lien": "https://exemple.fr/a"}, {"titre": "Bâche 3 × 4", "budget": "19 €", "pourquoi": "la moins chère"}]}}
+semaine = {"id": "R1", "statut": "prete", "le": "2026-12-28T09:00:00+01:00", "demande": "2026-12-28T09:00:00+01:00", "gardees": [], "refusees": [], "attentes": [],
+           "propositions": [{"id": "a", "titre": "Gratin", "total": 30, "occupe": 10, "we": False, "accroche": "Fondant", "courses": [{"article": "Pommes de terre", "quantite": "1 kg", "magasin": "biocoop"}, {"article": "Crème", "quantite": "", "magasin": "drive"}], "etapes": ["Couper", "Cuire"]}, {"id": "b", "titre": "Quiche", "total": 35, "we": True, "courses": [], "etapes": []}]}
+reponses = {"ma1": {"id": "ma1", "uid": "9ma1", "de": "Zoé Tuile", "qui": "zoe@exemple.fr", "propositions": [{"titre": "Accepter", "texte": "Bonjour,\nC'est bon pour moi."}, {"titre": "Attendre", "texte": "Bonjour,\nJe reviens vers vous."}], "conseillee": 0, "le": "2026-12-28T10:00:00+01:00"}}
+
+
+class Cerveau:
+    opts, tz, dep, ha = {"prenom": "Lui", "personne": "person.lui"}, PARIS, NS(eur=lambda x: x), ha
+    liens = NS(d={"ech": []}, _suites=lambda *a: None)
+    missions = NS(verrou=threading.RLock(), d={"missions": missions}, commande=lambda k, t, n: faites.append(("mission", t)), actif=lambda: True, lancer=lambda q, d, t, n: "mi2")
+    prepares = NS(d={"liens": {}}, reports={"rp": 3})
+    affaires = NS(ouvertes=lambda: [])
+    reponses = NS(d={"reponses": reponses})
+    recettes = NS(verrou=threading.RLock(), d={"semaine": semaine}, commande=lambda t, n: faites.append(("recette", t)), commande_passee=lambda n: False)
+    savoir = NS(table=lambda: {}, lire=lambda n: NS(contexte=lambda: {"Voiture": "branchée"}))
+    en_cours = lambda self, **k: None
+    produits = lambda self, n: {}
+    lire_agenda = lambda self, n, frais=True: None
+    a_blanc = lambda self, p, n: None
+    marquer_fil_lot = lambda self, x, dit: fil.append((x, dit))
+
+
+def converser(o, opts, dep, auj, tache, modele, effort, consigne, donnees, demande, schema, *a, **k):
+    recu.append((donnees, demande))
+    x = rendre.pop(0)
+    return (x(donnees) if callable(x) else x), 0.01, 1
+
+
+reflexion.converser = converser
+ha.capteurs["person.lui"] = {}
+_etat = ha.etat
+chez = ["home"]
+ha.etat = lambda e: {"state": chez[0], "last_updated": "x"} if e == "person.lui" else _etat(e)
+c = Cerveau()
+P = module.Pont(c, NS(lire_json=lambda f, d: json.loads(F.get(f, json.dumps(d))), ecrire_json=lambda f, v: F.__setitem__(f, json.dumps(v)), log=lambda *a: dits.append(a), maintenant=maintenant, PlafondAtteint=RuntimeError, outils=NS(lire_json=lambda f, d: d, log=print), dossier=tempfile.mkdtemp()))
+P.s = module.Socle(ha, P.o.dossier, None, "Lui", c.opts, lambda: maintenant())
+P.penser_avec()
+P.regler(True)
+P.tour()
+E, B = P.ecran, P.s.base
+ok("éteinte : rien n'est publié, aucun geste n'est lu", module.ecran.TUILES not in ha.capteurs and not E.actif())
+P.regler_tete(True)
+P.tour()
+T = lambda: ha.capteurs[module.ecran.TUILES]
+G = lambda: ha.capteurs[module.ecran.PAGES]
+num = [0]
+porte = lambda: ha.capteurs["sensor.skynet_cerveau_lot"]
+ref = lambda D, t: next(l.split()[0] for l in D.split("\n") if t in l and l.startswith("c"))
+
+
+def geste(**m):
+    num[0] += 1
+    q = f"qz{num[0]}"
+    E.message(q, json.loads(json.dumps(m)))
+    d = next(d for d in T()["dites"] if d[0] == q)
+    return d
+
+
+def ecrire(lot=None):
+    """La maison : « direct » part tout seul ; « oui » seulement quand c'est son appui (le téléphone)."""
+    p = porte()
+    assert lot is None or p["lot"] == lot, (p["lot"], lot)
+    r = ha.porte(p["lot"], p["empreinte"], p["sorte"] != "oui")
+    if r != "ok": print("   porte :", r, json.dumps(p, ensure_ascii=False)[:900])
+    P.tour()
+    P.vider()
+    E.publier()
+    return r
+
+
+def dire(t, page=None):
+    if page:
+        num[0] += 1
+        E.dire(f"q{num[0]}a", {"f": "dire", "i": page, "q": t}, maintenant())
+        return None
+    r = P.repondre("q1", t, maintenant(), {}, {"fil": []}, "m", "e")[0]
+    E.publier()
+    return r
+
+
+print("Ce qui est prêt entre dans les sujets")
+toit = next(s for s in T()["sujets"] if s["t"] == "Toit")
+t = next(t for t in T()["tuiles"] if t["s"] == toit["r"])
+ok("la recherche et la réponse au mail sont dans le sujet, une seule tuile", sum(x["s"] == toit["r"] for x in T()["tuiles"]) == 1 and t["nb"] == 1, T()["tuiles"])
+geste(f="page", i=toit["r"])
+p = G()["pages"][toit["r"]]
+ok("la page s'ouvre", G()["ouverte"] == toit["r"] and p["t"] == "Toit" and any(m["t"] == "Appeler Paul" for m in p["M"]), p)
+mail = next(m for m in p["M"] if m.get("g") == "mail")
+choix = next(m for m in p["M"] if m.get("g") == "choix")
+ok("la réponse prête est « vient d'arriver »", mail["ou"] == "arrive", mail)
+geste(f="page", i=toit["r"], m=mail["r"])
+x = next(m for m in G()["pages"][toit["r"]]["M"] if m["r"] == mail["r"])
+ok("ouverte en entier : le mail reçu, la réponse, l'autre réponse, à qui", x["ma"] == ["Le devis est joint, 1 200 euros."] and x["L"][0] == "Bonjour," and x["autres"][0]["t"] == "Attendre" and x["mail"]["type"] == "repondre" and x["mail"]["uid"] == "9ma1", x)
+geste(f="page", i="st")
+ok("la page s'ouvre aussi avec le numéro de la liste", G()["ouverte"] == toit["r"])
+geste(f="page", i="")
+d = next(t for t in T()["tuiles"] if t["g"] == "recettes")
+ok("les dîners ont leur tuile", d["bo"] == "Choisir" and "2 idées" in d["so"], d)
+
+print("Une réception, puis « Décider » ligne par ligne")
+R = {"verbe": "ajouter", "sorte": "evenement", "titre": "Les cousins", "quand": "2027-01-23T19:00", "fin": "2027-01-23T23:00", "genre": "reception", "adultes": 2, "il_l_a_dit": True}
+rendre.append({"sujet": "n:1", "decide": False, "gestes": [dict(R, quand="2027-01-23T19:00")], "questions": [{"texte": "À quelle heure ?", "choix": ["18:00", "19:00", "20:00", "21:00"], "compteur": False}, {"texte": "Vous serez combien ?", "choix": ["2 adultes", "2 adultes et 2 enfants"], "compteur": True}]})
+r = dire("les cousins viennent samedi 23 au soir à 19h")
+x = G()["echanges"][str(r["_tete"])]
+ok("deux questions, quatre réponses, le compteur suit", len(x["questions"][0]["choix"]) == 4 and x["questions"][1].get("compteur"), x)
+y = P.toucher("À propos de tes questions : 19:00 ; 3 adultes et 1 enfant")
+ok("ses réponses repartent ensemble", y == "À quelle heure ? 19:00 ; Vous serez combien ? 3 adultes et 1 enfant", y)
+rendre.append({"sujet": "n:1", "decide": True, "gestes": [dict(R, adultes=3, enfants=1), {"verbe": "ajouter", "sorte": "rappel", "titre": "Sortir la table", "quand": "2027-01-23T15:00", "vers": "n:1", "il_l_a_dit": True}, {"verbe": "ajouter", "sorte": "achat", "titre": "Jus de pomme", "vers": "n:1", "il_l_a_dit": True}],
+               "pret": [{"titre": "Le repas", "genre": "liste", "lignes": ["Carottes 1 kg", "Lait ×3", "Olives (Biocoop)"], "question": "J'ajoute ?", "montrer": "2026-12-30T08:00", "avant": "2026-12-31T12:00"}], "aller": "Garage à Bourgoin"})
+r = dire(y)
+x = G()["echanges"][str(r["_tete"])]
+ok("en route : rien n'est dit fait", x.get("w") and not x.get("fait") and x["aller"]["u"].startswith("https://waze.com/ul?q=Garage"), x)
+ok("la maison écrit", porte()["sorte"] == "direct" and ecrire() == "ok")
+x = G()["echanges"][str(r["_tete"])]
+ok("fait, une ligne chacun, ce que la maison entraîne compris", [f["t"].split(" ")[0] for f in x["fait"]] == ["agenda", "rappel", "à", "mode", "robot"] and not x.get("w"), x["fait"])
+ev = B.un("SELECT id FROM chose WHERE sorte='evenement' AND titre LIKE '%cousins%'")["id"]
+ok("l'échange et la question d'avant sont dans le sujet né", x["s"] == ev and len(P.e.s.echanges(ev)) == 2, (x.get("s"), ev))
+ag = lambda: next(json.loads(k["description"]) for k in ha.L["todo.skynet_agenda"] if "cousins" in k["description"].lower())
+rap = lambda: [k["summary"] for k in ha.L["todo.skynet_rappels"] if k["status"] == "needs_action"]
+f = next(f for f in x["fait"] if f["t"].startswith("rappel"))
+g = geste(f="defaire", lot=f["lot"], n=f["n"])
+ok("annuler une ligne : un retrait, donc son appui, jamais tout seul", ha.porte(porte()["lot"], porte()["empreinte"], True) == "pas prévu" and g[1] == 1 and porte()["lot"] == g[2] and porte()["sorte"] == "oui" and len(porte()["ops"]) >= 1, porte())
+ok("écrit", ecrire(g[2]) == "ok" and "Sortir la table" not in rap() and ag()["a"] == 3, rap())
+x = G()["echanges"][str(r["_tete"])]
+ok("la ligne est barrée, les autres restent", [bool(y.get("off")) for y in x["fait"]].count(True) >= 1 and next(y for y in x["fait"] if y["t"].startswith("rappel")).get("off") and not next(y for y in x["fait"] if y["t"].startswith("à acheter")).get("off"), x["fait"])
+f = next(y for y in x["fait"] if y["t"].startswith("rappel"))
+g = geste(f="remettre", lot=f["lot"], n=f["n"])
+ok("remettre la ligne", g[1] == 1 and ecrire(g[2]) == "ok" and rap().count("Sortir la table") == 1, (g, rap()))
+x = G()["echanges"][str(r["_tete"])]
+ok("elle n'est montrée qu'une fois, remise", [y.get("off") for y in x["fait"] if y["t"].startswith("rappel")] == [None], x["fait"])
+f = next(y for y in x["fait"] if y["t"].startswith("mode"))
+g = geste(f="defaire", lot=f["lot"], n=f["n"])
+ok("sans mode invité : réglé sur la réception", g[1] == 1 and ecrire(g[2]) == "ok" and ag()["inv"] == 0 and ag()["rob"] == 1, ag())
+x = G()["echanges"][str(r["_tete"])]
+ok("dit sur la ligne", next(y for y in x["fait"] if y["t"].startswith("mode")).get("off"), x["fait"])
+f = next(y for y in x["fait"] if y["t"].startswith("à acheter"))
+g = geste(f="defaire", lot=f["lot"], n=f["n"])
+ok("annuler un achat rangé dans la réception : elle reste", ecrire(g[2]) == "ok" and "Jus" not in json.dumps(ag()) and ag()["a"] == 3, ag())
+x = G()["echanges"][str(r["_tete"])]
+f = next(y for y in x["fait"] if y["t"].startswith("agenda"))
+g = geste(f="defaire", lot=f["lot"], n=f["n"])
+ok("annuler la réception après toutes ces retouches : tout part", ecrire(g[2]) == "ok" and not any("cousins" in k["description"].lower() for k in ha.L["todo.skynet_agenda"]), (g, ha.L["todo.skynet_agenda"]))
+g = geste(f="remettre", lot=f["lot"], n=f["n"])
+ok("et se remet", ecrire(g[2]) == "ok" and ag()["a"] == 3)
+ev = B.un("SELECT id FROM chose WHERE sorte='evenement' AND titre LIKE '%cousins%' AND etat='valide'")["id"]
+
+print("La veille, puis la dernière heure")
+P.tour()
+ok("trop tôt : pas de tuile, la liste attend dans la fiche", not any(t["g"] == "liste" for t in T()["tuiles"]) and not T()["notif"], T()["tuiles"])
+H[0] = dt.datetime(2026, 12, 30, 12, tzinfo=PARIS)
+P.tour()
+t = T()["tuiles"][0]
+ok("la veille : elle change de couleur, passe devant et porte l'échéance", t["g"] == "liste" and t["ur"] and t["t"] == "Drive demain à valider" and "3 articles" in t["so"], T()["tuiles"][:2])
+H[0] = dt.datetime(2026, 12, 30, 19, 31, tzinfo=PARIS)
+P.tour()
+z = T()["notif"]
+ok("à 19:30 : une notification qui regroupe, sans enceinte", z["genre"] == "soir" and z["titre"] == "2 choses à voir ce soir" and "Drive demain à valider" in z["texte"] and not z["enceinte"], z)
+H[0] = dt.datetime(2026, 12, 30, 20, 15, tzinfo=PARIS)
+P.tour()
+ok("une seule dans la soirée", T()["notif"]["id"] == z["id"])
+m = t["m"]
+geste(f="page", i=ev, m=m)
+x = next(k for k in G()["pages"][ev]["M"] if k["r"] == m)
+ok("la liste : magasin, quantité et prix de la maison", [w["m"] for w in x["W"]] == ["B", "D", "B"] and x["W"][0]["q"] == 1000 and x["W"][1]["n"] == 3 and x["W"][1].get("pD"), x["W"])
+geste(f="liste", m=m, W=[[0, {"off": 1}], [1, {"n": 6}], ["+", {"t": "Pain", "n": 2}]])
+x = next(k for k in G()["pages"][ev]["M"] if k["r"] == m)
+ok("retouchée au doigt, le prix suit", x["W"][0]["off"] and x["W"][1]["n"] == 6 and x["W"][3]["t"] == "Pain" and "3 articles" in x["so"], x)
+H[0] = dt.datetime(2026, 12, 31, 11, 5, tzinfo=PARIS)
+P.tour()
+z = T()["notif"]
+ok("la dernière heure : notification et enceinte", z["genre"] == "fin" and z["enceinte"] and "Drive, à valider avant 12:00" in z["titre"] + z["texte"], z)
+g = geste(f="ajoute", m=m)
+ok("« Ajoute 3 articles » : un lot, écrit", g[1] == 1 and porte()["sorte"] == "direct" and ecrire(g[2]) == "ok" and {"Lait", "Olives", "Pain"} <= {k["summary"] for k in ha.L["todo.maison"]} and not any(k["summary"] == "Carottes" for k in ha.L["todo.maison"]), ha.L["todo.maison"])
+ok("la tuile est partie", not any(t["g"] == "liste" for t in T()["tuiles"]), T()["tuiles"])
+
+print("Quelqu'un l'attend, un Oui, un Non")
+rendre.append(lambda D: {"decide": True, "gestes": [{"verbe": "changer", "ref": ref(D, "Appeler Paul"), "quand": "2027-01-04T18:00", "il_l_a_dit": True, "attend": "Paul"}, {"verbe": "cocher", "ref": ref(D, "Rendre le bois à Paul"), "il_l_a_dit": False}]})
+geste(f="page", i="")
+r = dire("je file décale Paul")
+x = G()["echanges"][str(r["_tete"])]
+ok("prévenir et confirmer, chacun à part", x["prev"][0]["qui"] == "Paul" and x["conf"]["L"] == ["coché : Rendre le bois à Paul"], x)
+g = geste(f="soir", lot=x["prev"][0]["lot"])
+ok("« On voit ce soir » : la question attend 19:30", any(q["debut"].endswith("19:30") for q in B.choses("question")) and G()["echanges"][str(r["_tete"])]["prev"][0]["dit"] == 3)
+g = geste(f="oui", lot=x["conf"]["lot"])
+ok("oui : écrit, et la ligne arrive dans le même échange", ecrire(g[2]) == "ok" and "Rendre le bois à Paul" not in rap() and any("coché" in y["t"] for y in G()["echanges"][str(r["_tete"])]["fait"]), G()["echanges"][str(r["_tete"])])
+ok("plus rien n'est attendu", not P.attendu("echange") or not P.attendu("echange")["items"], P.d.get("attend"))
+
+print("Choisir, envoyer, garder une recette, plus tard")
+geste(f="page", i=toit["r"])
+g = geste(f="choisi", m=choix["r"], i=1)
+P.vider()
+ok("choisi : dit partout, la mission le sait", next(k for k in G()["pages"][toit["r"]]["M"] if k["r"] == choix["r"])["ch"] == "Bâche 3 × 4" and ("mission", "choix mi1 1") in faites, faites)
+geste(f="mail", m=mail["r"], x="Bonjour,\nD'accord.")
+g = geste(f="envoye", m=mail["r"])
+p = G()["pages"][toit["r"]]
+ok("envoyé : la réponse est guettée une semaine", any(k["s"] == "guet" and "Zoé" in k["t"] for k in p["M"]) and next(k for k in p["M"] if k["r"] == mail["r"])["ou"] == "fait", p["M"])
+E.t_entrer = 0
+P.tour()
+ok("relire les réponses ne la fait pas revenir", next(k for k in G()["pages"][toit["r"]]["M"] if k["r"] == mail["r"])["ou"] == "fait")
+rec = next(t for t in T()["tuiles"] if t["g"] == "recettes")
+geste(f="page", i=rec["s"], m=rec["m"])
+g = geste(f="recette", m=rec["m"], v="garder", i=0)
+P.vider()
+ok("garder un plat : ses ingrédients dans les courses, l'ancien morceau prévenu", ecrire(g[2]) == "ok" and any(k["summary"] == "Pommes de terre" for k in ha.L["todo.maison"]) and ("recette", "garder 0") in faites, (faites, ha.L["todo.maison"]))
+geste(f="tard", m=rec["m"], q="2027-01-02T18:00")
+ok("plus tard, mais la commande part dans l'heure : la limite gagne", any(t["g"] == "recettes" for t in T()["tuiles"]), T()["tuiles"])
+H[0] = dt.datetime(2027, 1, 2, 9, tzinfo=PARIS)
+semaine["demande"] = "2027-01-02T08:00:00+01:00"
+E.t_entrer = 0
+P.tour()
+ok("la limite passée, elle attend l'heure qu'il a dite", not any(t["g"] == "recettes" for t in T()["tuiles"]), T()["tuiles"])
+H[0] = dt.datetime(2027, 1, 2, 18, 1, tzinfo=PARIS)
+E.t_entrer = 0
+P.tour()
+ok("et revient", any(t["g"] == "recettes" for t in T()["tuiles"]), T()["tuiles"])
+
+print("Dans la page d'un sujet")
+rendre.append({"decide": False, "questions": [{"texte": "Tu veux y aller quand ?", "choix": ["Samedi", "Dimanche"], "compteur": False}]})
+dire("il faut que je monte voir", toit["r"])
+p = G()["pages"][toit["r"]]
+ok("l'échange est dans la page", G()["echanges"][str(p["conv"][-1])]["questions"][0]["texte"] == "Tu veux y aller quand ?" and "att" not in p, p)
+rendre.append(lambda D: {"decide": True, "gestes": [{"verbe": "ajouter", "sorte": "rappel", "titre": "Monter voir le toit", "quand": "2027-01-04T10:00", "il_l_a_dit": True}], "recherche": "échelle de toit"})
+dire("À propos de tes questions : Samedi", toit["r"])
+ok("sa réponse continue au même endroit", recu[-1][1].endswith("Samedi") and ecrire() == "ok" and "Monter voir le toit" in rap(), (recu[-1][1], rap()))
+ok("dans le sujet, avec le fait", any("Monter voir" in f["t"] for f in G()["echanges"][str(G()["pages"][toit["r"]]["conv"][-1])]["fait"]))
+rendre.append(lambda D: (_ for _ in ()).throw(RuntimeError("panne")))
+dire("et maintenant", toit["r"])
+ok("Claude en panne : c'est dit, rien ne reste en attente", G()["echanges"][str(G()["pages"][toit["r"]]["conv"][-1])].get("panne") and not E.encours)
+
+print("Guetter")
+rendre.append({"decide": True, "guet": [{"quoi": "Le prix de la bâche", "ou": "promo", "mots": "bâche", "jusqua": "2027-01-20", "alors": "la prendre"}, {"quoi": "Le couvreur", "ou": "mail", "mots": "couvreur, Ardoise", "jusqua": "2027-01-10", "alors": "préparer la réponse"}, {"quoi": "Ouverture du magasin", "ou": "date", "mots": "", "jusqua": "2027-01-03T10:00", "alors": "passer prendre les tuiles"}]})
+dire("tu guettes le couvreur", toit["r"])
+n0 = sum(1 for t in T()["tuiles"])
+ha.L["todo.skynet_mails"].append(MAIL("mp", "Pub Bâche", "Promo", "Bâche en promo chez Ardoise", "02/01 18:05", "pub"))
+ha.toucher("todo.skynet_mails") if hasattr(ha, "toucher") else None
+H[0] += dt.timedelta(minutes=10)
+ha.L["todo.skynet_mails"].append(MAIL("mc", "Ardoise et fils", "Votre toit", "Il passe mardi à 9 h.", "02/01 18:08"))
+P.s.maison.sig.clear()
+P.t_suivi = E.t_entrer = 0
+P.tour()
+g = B.un("SELECT etat FROM chose WHERE titre='Le couvreur' AND sorte='guet'")
+t = next((t for t in T()["tuiles"] if t["s"] == toit["r"]), None)
+ok("le mail attendu est reconnu, pas la pub", g["etat"] == "fait" and any("Ardoise et fils a écrit" in (k.get("so") or "") for k in G()["pages"][toit["r"]]["M"]), (g, G()["pages"][toit["r"]]["M"]))
+rendre.append({"decide": False, "gestes": [{"verbe": "retirer", "ref": "c1"}], "pret": [{"titre": "Répondre au couvreur", "genre": "mail", "lignes": ["Objet : Mardi", "C'est parfait."], "question": "Tu le relis ?"}]})
+H[0] += dt.timedelta(minutes=5)
+E.t_entrer = 0
+P.tour()
+P.vider()
+P.tour()
+ok("la suite est préparée toute seule, sans rien écrire", any(k["t"] == "Répondre au couvreur" for k in G()["pages"][toit["r"]]["M"]) and not P.s.lots.ouverts(), G()["pages"][toit["r"]]["M"])
+H[0] = dt.datetime(2027, 1, 3, 10, 1, tzinfo=PARIS)
+rendre.append({"decide": False})
+E.t_entrer = 0
+P.tour()
+P.vider()
+ok("une date guettée arrive à son heure", B.un("SELECT etat FROM chose WHERE titre='Ouverture du magasin' AND sorte='guet'")["etat"] == "fait")
+H[0] = dt.datetime(2027, 1, 10, 19, 31, tzinfo=PARIS)
+E.t_entrer = 0
+P.tour()
+q = [k["t"] for k in G()["pages"][toit["r"]]["M"] if k["ou"] == "a_demander"]
+ok("sans réponse au bout du délai : une question, jamais le silence", any("toujours rien" in k for k in q), q)
+
+print("Tailles, et couper")
+for k in range(60):
+    i, _ = B.poser({"sorte": "sujet", "titre": f"Sujet {k} " + "très long " * 9, "etat": "valide"})
+    for j in range(12):
+        x, _ = B.poser({"sorte": "prete", "titre": f"Chose {j}", "etat": "valide", "plus": {"genre": "choix", "lignes": ["mots " * 40] * 6}})
+        B.lier(x, i, "dans")
+E.sales = True
+P.tour()
+ok("jamais plus que ce que la maison garde", all(len(json.dumps(ha.capteurs[k], ensure_ascii=False).encode()) < 16000 for k in (module.ecran.TUILES, module.ecran.PAGES)), [len(json.dumps(ha.capteurs[k], ensure_ascii=False).encode()) for k in (module.ecran.TUILES, module.ecran.PAGES)])
+ok("la page ouverte passe d'abord", toit["r"] in G()["pages"])
+P.regler_tete(False)
+P.tour()
+ok("coupée : les capteurs sont vides", T() == {"friendly_name": "Skynet · tuiles", "icon": "mdi:head-lightbulb-outline", "actif": False} and not G()["actif"], T())
+mal = [d for d in dits if "impossible" in str(d) or "pas entré" in str(d)]
+ok("aucune erreur en route, sauf la panne voulue", len(mal) == 1 and "panne" in str(mal), mal)
+print(f"\n{len(M.RATES)} raté(s)", M.RATES or "")
+raise SystemExit(bool(M.RATES))

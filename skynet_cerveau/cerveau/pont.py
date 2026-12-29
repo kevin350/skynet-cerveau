@@ -12,6 +12,7 @@ import threading
 import time
 import traceback
 
+import ecran
 import outils
 import reflexion
 from savoir import plat
@@ -63,6 +64,7 @@ class Pont:
         s = self.s
         self.e = Esprit(s.base, s.registre, s.savoirs, s.lots, s.travail, self._planning, lambda: self.moment, self._ordre)
         self.suites = {}  # lot → ce qui se range une fois qu'il est écrit
+        self.ecran = ecran.Ecran(self)  # 0.64.0 : les tuiles, les pages et les gestes
 
     def tete_actif(self):
         return bool(self.actif() and self.d.get("tete") and getattr(self, "e", None))
@@ -73,6 +75,8 @@ class Pont:
     def regler_tete(self, oui):
         self.d["tete"] = bool(oui)
         self.d.pop("attend", None)
+        if getattr(self, "ecran", None):
+            self.ecran.sales, self.ecran.t_entrer = True, 0.0
         self._sauver()
         self.o.log("tête : " + ("en service" if oui else "coupée, la consigne d'avant reprend"))
 
@@ -142,6 +146,15 @@ class Pont:
                 self.suivre()
             self._porte()
         self.publier()
+        if getattr(self, "ecran", None):
+            try:
+                self.ecran.tour(time.time())
+            except Exception as ex:  # l'écran d'avant et les lots continuent sans elle
+                x = f"{type(ex).__name__} : {ex}"[:200]
+                if x != self.sigs.get("ecran"):
+                    self.sigs["ecran"] = x
+                    self.o.log("écran : tour impossible :", x)
+                    traceback.print_exc()
         n = self.o.maintenant(self.c.tz)
         if n.hour == 3 and self.d.get("nuit") != n.date().isoformat():
             self.d["nuit"] = n.date().isoformat()
@@ -246,6 +259,8 @@ class Pont:
         """Home Assistant a redémarré : ses capteurs sont vides."""
         self.sig = ""
         self.sigs.pop("porte", None)
+        if getattr(self, "ecran", None):
+            self.ecran.sig, self.ecran.sales = {}, True
 
     def _dire_au_fil(self, i):
         with self.v:
@@ -255,6 +270,10 @@ class Pont:
             if i in getattr(self, "suites", {}):
                 r, demande = self.suites.pop(i)
                 self.e.suite(r, demande)
+            if getattr(self, "ecran", None):
+                self.ecran.sales = True
+            if x["plus"].get("lignes"):  # une ligne défaite : le reste est toujours fait, l'échange le montre déjà
+                return
             i, dit = x["plus"].get("annule") or i, self.s.lots.dire(i)
         self.a_faire.append(lambda: self.c.marquer_fil_lot(i, dit))
 
@@ -276,18 +295,22 @@ class Pont:
         self.sigs[liste] = g
         for it in (r.get(liste) or {}).get("items", []):
             u = it.get("uid")
-            if not u or u in self.vus or "lot " not in (it.get("description") or ""):
+            if not u or u in self.vus or not re.search(r"§(?:lot|tete) |\\u00a7(?:lot|tete) ", it.get("description") or ""):
                 continue
             self.vus.append(u)
             self._sauver()
             try:
                 d = json.loads(it["description"])
                 t = str(d.get("texte") or "")
-                if t.startswith("§lot "):
+                if t.startswith(("§lot ", "§tete ")):
                     q = dt.datetime.fromisoformat(d["le"])
                     n = self.o.maintenant(self.c.tz)
                     if (n - (q if q.tzinfo else q.replace(tzinfo=self.c.tz))).total_seconds() < 300:
-                        self.message(str(it.get("summary") or ""), json.loads(t[5:]))
+                        x = str(it.get("summary") or ""), json.loads(t.split(" ", 1)[1])
+                        if t.startswith("§lot "):
+                            self.message(*x)
+                        elif self.tete_actif():
+                            self.ecran.message(*x)
             except Exception as ex:
                 self.o.log("socle : geste de l'écran pas compris :", ex)
                 traceback.print_exc()
@@ -357,13 +380,13 @@ class Pont:
         s = str((e or {}).get("sorte") or "")
         return {"mail": "Je cherche dans tes mails", "rappel": "Je regarde tes rappels", "article": "Je regarde tes courses", "evenement": "Je regarde l'agenda"}.get(s, {"prix": "Je regarde les prix", "ouvrir": "J'ouvre ce qui en parle"}.get(nom, "Je cherche"))
 
-    def demander(self, qid, demande, n, sujet=None, plus=None, corrige=None, modele="claude-sonnet-5-6", effort="medium", tache="questions", blanc=False):
+    def demander(self, qid, demande, n, sujet=None, plus=None, corrige=None, modele="claude-sonnet-5-6", effort="medium", tache="questions", blanc=False, lui=None, page=None):
         """→ (ce que rend le socle, euros en dollars, le jeu d'outils). blanc : un contrôle, rien ne reste."""
         tete, t, compte = self._tete(n, modele, effort, self._etape, tache, qid)
         essai = blanc and re.match(r"(?:ESSAI[\s:,–-]*)?TETE ", demande)  # un contrôle peut l'essayer même éteinte
         if self.tete_actif() or essai:
             demande = re.sub(r"^ESSAI[\s:,–-]*", "", demande[essai.end():] if essai else demande)
-            return self._penser(tete, demande, sujet, plus, corrige, blanc), compte["eur"], t
+            return self._penser(tete, demande, sujet, plus, corrige, blanc, qid, lui, page), compte["eur"], t
         with self.v:
             self.suivre()
             self.s.travail.cerveau = tete
@@ -405,7 +428,7 @@ class Pont:
             x["Ce que tu lui as proposé et qu'il n'a pas encore accepté"] = [self.s.lots.vue(corrige)["nom"]] + [f"- {g['verbe']} {g.get('titre') or (self.s.base.chose(g.get('id')) or {}).get('titre') or ''}" for g in L["gestes"] if g["garde"]]
         return {k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) and k == "Météo" else v for k, v in x.items() if v}
 
-    def _penser(self, tete, demande, sujet, plus, corrige, blanc):
+    def _penser(self, tete, demande, sujet, plus, corrige, blanc, qid="", lui=None, page=None):
         e = self.e
         with self.v:
             self.suivre()
@@ -426,6 +449,8 @@ class Pont:
             r = e.recevoir(o, vue, demande, s, sujet)
             if corrige and r["lot"] and corrige != r["lot"]:
                 self.s.lots.abandonner(corrige, "skynet")
+            z = self._rendre(r, demande, sujet or "echange")
+            z["_tete"] = r["_e"] = self.ecran.noter(r, z, lui or demande, qid, sujet or "echange", page)
             if r["lot"]:
                 self.suites[r["lot"]] = (r, demande)
                 self.d["devant"] = r["lot"]
@@ -433,9 +458,9 @@ class Pont:
                 self.d["contexte"] = dict(list(self.d["contexte"].items())[-40:])
             else:
                 e.suite(r, demande)
-            z = self._rendre(r, demande, sujet or "echange")
             self._sauver()
             self._porte()
+            self.ecran.sales = True
         if z["lot"]:
             self.publier()
         return z
@@ -449,7 +474,7 @@ class Pont:
             dit = " ; ".join(re.sub(r"^(coché|retiré) : (.+)$", lambda m: f"{'je coche' if m[1] == 'coché' else 'je retire'} « {m[2]} »", x) for x in r.get("confirmer") or [])
             if dit:
                 I.append({"q": dit[:1].upper() + dit[1:] + " ?", "choix": ["Oui", "Non"], "lot": r["a_confirmer"], "sorte": "confirmer"})
-        I += [{"q": q["texte"], "choix": q["choix"] or [], "sorte": "question"} for q in r["questions"]]
+        I += [dict({"q": q["texte"], "choix": q["choix"] or [], "sorte": "question"}, **({"compteur": 1} if q.get("compteur") else {})) for q in r["questions"]]
         T = [r["reponse"]] + ([f"D'abord : {r['aller']}."] if r["aller"] else [])
         fait = [x for x in r["fait"] if x.startswith(("mode invité", "robot du bas"))]  # le reste se lit sur les lignes du lot, juste dessous
         if lieu is not None:
@@ -459,6 +484,14 @@ class Pont:
                 A[lieu] = {"le": self.o.maintenant(self.c.tz).isoformat(timespec="seconds"), "items": I, "dit": []}
             self.d["attend"] = dict(list(A.items())[-12:])
         return {"lot": r["lot"], "reponse": "\n".join(x for x in T if x), "question": I[0]["q"] if I else "", "choix": I[0]["choix"] if I else [], "fait": fait, "ordre": "" if I and I[0]["sorte"] == "question" and not r["ordres"] else " et ".join(r["ordres"]), "clair": True, "refs": r["refs"], "mission": r["recherche"] if not r["lot"] else "", "lignes": [], "a_copier": [], "module": "", "manque": ""}
+
+    def mission_de(self, mid, echange):
+        """La recherche demandée au milieu d'un sujet y revient."""
+        with self.v:
+            e = self.s.base.un("SELECT sujet FROM echange WHERE rowid=?", echange)
+            if e and e["sujet"]:
+                self.d["missions_de"] = dict(list((self.d.get("missions_de") or {}).items())[-30:], **{mid: e["sujet"]})
+                self._sauver()
 
     def attendu(self, lieu):
         """Ce que Skynet vient de lui demander à cet endroit, s'il peut encore y répondre."""
@@ -473,11 +506,23 @@ class Pont:
             A = self.attendu(lieu)
             if not A:
                 return None
-            x = A["items"][0]
-            k = next((c for c in x["choix"] if plat(c) == plat(texte)), None)
+            m = re.match(r"^À propos de tes questions : (.+)$", texte, re.S)
+            if m:  # 0.64.0 : l'écran les a posées une à une ; ses réponses arrivent ensemble
+                Q, R = [x for x in A["items"] if x["sorte"] == "question"], [y.strip() for y in m[1].split(" ; ")]
+                if not Q:
+                    return m[1]
+                A["items"] = [x for x in A["items"] if x["sorte"] != "question"]
+                D = A["dit"] + [[x["q"], y] for x, y in zip(Q, R)] + [["", y] for y in R[len(Q):]]
+                A["dit"] = []
+                if not A["items"]:
+                    self.d["attend"].pop(lieu, None)
+                self._sauver()
+                return " ; ".join(f"{q} {y}".strip() for q, y in D) if len(D) > 1 else D[0][1]
+            x = next((x for x in A["items"] if any(plat(c) == plat(texte) for c in x["choix"])), A["items"][0]) if A["items"] else None
+            k = next((c for c in x["choix"] if plat(c) == plat(texte)), None) if x else None
             if not k:
                 return None
-            A["items"].pop(0)
+            A["items"].remove(x)
             dit, lot = "", None
             if x["sorte"] == "question":
                 A["dit"].append([x["q"], k])
@@ -489,21 +534,19 @@ class Pont:
                     self.s.lots.ecrire(L)
                     self.d["devant"] = lot = x["lot"]
                     self.sigs.pop("porte", None)  # déjà devant la porte comme une question : elle doit la relire comme un oui
+                    self.ecran._repondu(x["lot"], 1, True)
                     dit = "C'est décalé. Tu préviens." if x["sorte"] == "previent" else "C'est noté."
                 elif L and L["etat"] == "pret":
                     self.s.lots.abandonner(x["lot"])
                     dit = "Je le laisse." if x["sorte"] == "confirmer" else "On voit ça ce soir à 19:30."
+                    self.ecran._repondu(x["lot"], 3 if x["sorte"] == "previent" else 2, False)
                     if x["sorte"] == "previent":
-                        n = self.o.maintenant(self.c.tz)
-                        c = next((self.s.base.chose(g["id"]) for g in L["gestes"] if g.get("id")), None)
-                        i, _ = self.s.base.poser({"sorte": "question", "titre": f"{x['quoi']} : on le met quand ?"[:160], "etat": "valide", "debut": n.replace(hour=19, minute=30).isoformat()[:16], "fin": n.replace(hour=23, minute=0).isoformat()[:16], "plus": {}})
-                        if c:
-                            self.s.base.lier(i, c["id"], "dans")
+                        self.ecran.ce_soir(L)
                 else:
                     dit = "C'est déjà réglé."
             y = A["items"][0] if A["items"] else None
             if not y:
-                self.d["attend"].pop(lieu, None)
+                (self.d.get("attend") or {}).pop(lieu, None)
             self._sauver()
             self._porte()
             if not y and A["dit"]:
@@ -601,10 +644,10 @@ class Pont:
             self.o.log("socle : mission laissée, un lot est déjà prêt")
         court = ess + (" Ouvre Skynet pour voir et dire oui." if r["lot"] and not r.get("clair") else "")
         return {"essentiel": ess, "texte": suite, "texte_court": court, "lignes": lignes, "alertes": [], "a_copier": r.get("a_copier") or [], "sait": not r.get("manque"), "sources": [], "bouton": "Préparer" if action["type"] == "mission" else "", "action": action, "agenda": "",
-                "module": r.get("module") or "", "manque": r.get("manque") or "", "ordre": {"phrase": r.get("ordre") or "", "clair": bool(r.get("clair"))}, "action_claire": False, "retenir": [], "choix": (r.get("choix") or []) if r.get("question") else [], "nouveau_titre": "", "_lot": r["lot"]}
+                "module": r.get("module") or "", "manque": r.get("manque") or "", "ordre": {"phrase": r.get("ordre") or "", "clair": bool(r.get("clair"))}, "action_claire": False, "retenir": [], "choix": (r.get("choix") or []) if r.get("question") else [], "nouveau_titre": "", "_lot": r["lot"], "_tete": r.get("_tete")}
 
     # ------------------------------------------------------------ dans un sujet, un rappel, une chose de l'agenda
-    def parler(self, qid, c, i, q, avant, n, essai=False):
+    def parler(self, qid, c, i, q, avant, n, essai=False, lui=None):
         """→ (ce que l'écran du sujet montre, la suite pour la maison), ou None si ce qu'il a sous les yeux n'est pas dans la base."""
         with self.v:
             self.suivre()
@@ -613,7 +656,7 @@ class Pont:
             return None
         y = self.toucher(q, x["id"]) if not essai else None  # 0.63.0 : une réponse touchée
         if isinstance(y, dict):
-            return dict({"r": y["texte"], "eur": 0}, **({"choix": y["choix"][:3]} if y["choix"] else {}), **({"lot": y["lot"]} if y["lot"] else {})), {}
+            return dict({"r": y["texte"], "eur": 0}, **({"choix": y["choix"][:4]} if y["choix"] else {}), **({"lot": y["lot"]} if y["lot"] else {})), {}
         reponse = bool(y)
         q = y or q
         o = self.ouverte(ids=[(avant[-1].get("lot") if avant else "") or ""])
@@ -629,7 +672,7 @@ class Pont:
         plus = {"vos_echanges_sur_ce_sujet": [{"lui": e["q"], "toi": str(e.get("r") or "")[:600], **({"fait": e["fait"]} if e.get("fait") else {})} for e in avant] or None, "vos_derniers_echanges": reflexion.fil(self.c, P, n), "a_savoir_sur_la_maison": T.get("pour_claude"),
                 "ce_que_la_maison_comprend": reflexion.SURES, "recettes_et_missions": self.c.produits(n)}
         op = self.c.opts
-        r, usd, t = self.demander(qid, q, n, x["id"], {a: b for a, b in plus.items() if b}, o["id"] if o else None, op.get("modele_liens") or op.get("modele_questions") or "claude-sonnet-5-6", op.get("effort_liens") or "medium", "sujet", essai)
+        r, usd, t = self.demander(qid, q, n, x["id"], {a: b for a, b in plus.items() if b}, o["id"] if o else None, op.get("modele_liens") or op.get("modele_questions") or "claude-sonnet-5-6", op.get("effort_liens") or "medium", "sujet", essai, lui, x["id"])
         with self.v:
             f = self._forme(r, {}, t)
         dit = "\n".join([y for y in (f["essentiel"], f["texte"]) if y] + [(f"{l['date'][8:10]}/{l['date'][5:7]} " if len(l["date"]) == 10 else "") + (l["heure"] + " : " if l["heure"] else "") + l["quoi"] for l in f["lignes"]] + [f"{z['libelle']} : {z['valeur']}" for z in f["a_copier"][:3]])
@@ -637,13 +680,17 @@ class Pont:
         if r["lot"]:
             e["lot"] = r["lot"]
         if f["choix"]:
-            e["choix"] = [str(z)[:90] for z in f["choix"][:3]]
+            e["choix"] = [str(z)[:90] for z in f["choix"][:4]]
+        if f.get("_tete"):
+            e["tete"] = f["_tete"]
         return e, {"ordre": f["ordre"], "mission": f["action"]["titre"] if f["action"]["type"] == "mission" else ""}
 
     def cible(self, c, i):
         """L'écran désigne par le numéro de la liste ; la base a le sien."""
         with self.v:
-            if c == "ev":
+            if c == "id":  # 0.64.0 : le nouvel écran connaît le numéro de la base
+                x = self.s.base.chose(i)
+            elif c == "ev":
                 x = next((e for e in self.s.base.choses("evenement", None, source="agenda", n=5000) if i in (e["plus"].get("id"), e["ref"])), None)
             else:
                 x = self.s.base.par_ref(SORTE_ECRAN.get(c, "-"), i)

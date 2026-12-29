@@ -75,9 +75,31 @@ class Sujet:
             self.b.db.execute("INSERT INTO echange (le, sujet, page, lui, toi, corps) VALUES (?,?,?,?,?,?)", [self.b.maintenant(), sujet or "", page or "", lui, toi, json.dumps(corps or {}, ensure_ascii=False)])
             return self.b.un("SELECT last_insert_rowid() AS n")["n"]
 
+    def ranger(self, n, sujet):
+        """Une chose dite rejoint son sujet ; celles d'avant, dites au même endroit et restées sans sujet, viennent avec elle."""
+        if not sujet:
+            return
+        with self.b.ensemble():
+            e = self.b.un("SELECT * FROM echange WHERE rowid=?", n)
+            if not e or e["sujet"]:
+                return
+            for x in self.b.lire("SELECT rowid AS n, * FROM echange WHERE rowid<=? AND page=? ORDER BY rowid DESC LIMIT 6", n, e["page"]):
+                if x["sujet"] or x["n"] != n and ("?" not in x["toi"] or (dt.datetime.fromisoformat(e["le"]) - dt.datetime.fromisoformat(x["le"])).total_seconds() > SUITE):
+                    break  # une question à lui, puis sa réponse : la même conversation
+                self.b.db.execute("UPDATE echange SET sujet=? WHERE rowid=?", [sujet, x["n"]])
+
+    def corps(self, n, f):
+        """Ce qui a bougé dans un échange (répondu, défait) : f(corps) le change."""
+        e = self.b.un("SELECT corps FROM echange WHERE rowid=?", n)
+        if e:
+            c = json.loads(e["corps"] or "{}")
+            f(c)
+            with self.b.ensemble():
+                self.b.db.execute("UPDATE echange SET corps=? WHERE rowid=?", [json.dumps(c, ensure_ascii=False), n])
+
     def echanges(self, sujet=None, n=ECHANGES):
         """Ceux du sujet ; sans sujet, les tout derniers."""
-        L = self.b.lire("SELECT * FROM echange WHERE (? IS NULL OR sujet=?) ORDER BY rowid DESC LIMIT ?", sujet, sujet, n)
+        L = self.b.lire("SELECT rowid AS n, * FROM echange WHERE (? IS NULL OR sujet=?) ORDER BY rowid DESC LIMIT ?", sujet, sujet, n)
         return [dict(r, corps=json.loads(r["corps"] or "{}")) for r in reversed(L)]
 
     # ------------------------------------------------------------ ce qui vit dedans

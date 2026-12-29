@@ -58,7 +58,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.63.2"
+VERSION = "0.64.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -9600,6 +9600,8 @@ class Cerveau:
                     self.compter("question_simple")
                     venu_du_lot = True
                     raise _Simple()
+                if not touche and texte.startswith("À propos de tes questions : "):
+                    touche = texte.split(" : ", 1)[1]
                 if not touche and self.pont.attendu("echange") and len(texte.split()) <= 8 and not self.pont._ordre(texte):
                     touche = texte
                 texte = touche or texte
@@ -10070,6 +10072,8 @@ class Cerveau:
             if self.avec_outils():
                 r, usd, travail = self.avec_socle(qid, texte, n, faits, mq, large, base, modele, effort, refaire, indice) or self.avec_claude(qid, texte, n, faits, mq, large, base, modele, effort, refaire, indice)
                 ouverts, lot = travail.ouverts, r.pop("_lot", None)
+                if r.get("_tete"):  # 0.64.0 : l'échange entier est dans la base, l'écran le lit là
+                    rep["tete"] = r.pop("_tete")
             else:
                 r, usd, ouverts = self.sans_outils(qid, texte, n, faits, legers, mq, large, base, de_maison, modele, effort, refaire, prenom, ag)
             lu_outils = " ".join(travail.lu) if travail else ""
@@ -10084,6 +10088,8 @@ class Cerveau:
                 mid = self.missions.lancer(qid, texte, mt, n) if self.missions.actif() else None
                 if mid:
                     rep["mission"] = {"id": mid, "titre": mt}
+                    if rep.get("tete"):
+                        self.pont.mission_de(mid, rep["tete"])
                 else:
                     r["texte"] = ("Je ne peux plus prendre de mission aujourd'hui (maximum du jour atteint). Redonne-la moi demain."
                                   if self.missions.actif() else "Les missions sont coupées dans les réglages de l'app.")
@@ -10149,6 +10155,8 @@ class Cerveau:
                     rep["sous"], rep["sous_ecran"] = rep["texte_court"], rep.get("sous") or ""
             if lot:
                 rep["lot"] = lot
+            elif rep.get("tete"):
+                rep["lot"] = f"t{rep['tete']}"
             if travail:
                 if self.essai:
                     rep["essai_outils"] = [f"{a} {b}".strip() for a, b in travail.vus]
@@ -10403,7 +10411,7 @@ class Cerveau:
     @staticmethod
     def entree_fil(rep, n):
         e = {k: rep[k] for k in ("id", "question", "le", "sait", "essentiel", "sous", "lignes", "a_copier", "alertes", "suite", "jours", "geste", "semaine", "sources",
-                                 "bouton", "action", "mission", "maison", "module", "rappels", "lien", "fait", "attend", "appris", "lot", "repris", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
+                                 "bouton", "action", "mission", "maison", "module", "rappels", "lien", "fait", "attend", "appris", "lot", "tete", "repris", "ecrit_par", "cout_eur") if rep.get(k) not in (None, "", [], {})}
         if "sous_ecran" in rep:  # 0.36.0 : ce qui n'est là que pour la notification ne va pas à l'écran
             e.pop("maison", None)
             e.pop("sous", None)
@@ -10538,6 +10546,14 @@ class Cerveau:
                 self.liens.parler(qid, texte[7:], n)
                 continue
             if texte.startswith("§lot "):  # 0.60.0 : un geste sur une proposition ; le pont l'a lu de son côté
+                continue
+            if texte.startswith("§tete "):  # 0.64.0 : le nouvel écran ; ici seulement ce qu'il dit dans une page, le reste est au pont
+                try:
+                    d = json.loads(texte[6:])
+                    if d.get("f") == "dire" and self.pont.tete_actif():
+                        self.pont.ecran.dire(qid, d, n)
+                except ValueError:
+                    log("page : demande illisible")
                 continue
             m = re.fullmatch(r"ESSAI TETE (OUI|NON)", texte.strip())
             if m and re.match(r"q[xt]", qid):
