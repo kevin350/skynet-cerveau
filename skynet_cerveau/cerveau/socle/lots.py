@@ -25,7 +25,7 @@ def _rapport(a, b):
 
 
 FINIS = ("verifie", "partiel", "annule", "abandonne", "perime")
-CHAMPS = ("verbe", "sorte", "id", "titre", "quand", "fin", "lieu", "qui", "quantite", "unite", "nombre", "prix", "ou", "detail", "pourquoi", "pour", "vers", "lien", "regle", "apres", "theme", "genre", "adultes", "enfants", "forme")
+CHAMPS = ("verbe", "sorte", "id", "titre", "quand", "fin", "lieu", "qui", "quantite", "unite", "nombre", "prix", "ou", "detail", "pourquoi", "pour", "vers", "lien", "regle", "apres", "theme", "genre", "adultes", "enfants", "forme", "maison")
 ESSAIS = 2          # une reprise automatique, pas plus
 DIRECT_MAX = 6      # au-delà, même une demande claire se montre avant
 TRANCHE = (60, 12000)  # opérations et octets envoyés à la porte en une fois : un gros lot part en plusieurs fois, avec un seul Oui

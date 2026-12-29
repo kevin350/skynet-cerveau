@@ -124,7 +124,11 @@ class Esprit:
             lignes = [x for x in lignes if x]
             if lignes:
                 L.append(f"## {titre}\n" + "\n".join(lignes))
-        bloc("Maintenant", [f"{JL[n.weekday()]} {n:%Y-%m-%d %H:%M}"] + [f"{k} : {v}" for k, v in (self.plus() or {}).items() if v])
+        X = {k: v for k, v in (self.plus() or {}).items() if v}
+        bloc("Maintenant", [f"{JL[n.weekday()]} {n:%Y-%m-%d %H:%M}"] + [f"{k} : {v}" for k, v in X.items() if isinstance(v, str) and len(v) < 160])
+        for k, v in X.items():
+            if not (isinstance(v, str) and len(v) < 160):
+                bloc(k, [("\n".join(f"{a} : {y}" for a, y in v.items()) if isinstance(v, dict) else "\n".join(map(str, v)) if isinstance(v, list) else str(v))[:5000]])
         p = b.chose(page) if page else None
         if sujet:
             dedans.add(sujet["id"])
@@ -221,6 +225,9 @@ class Esprit:
         Q = self.questions(o.get("reponse"), Q)
         ordres = self.ordres(o)
         r = {"reponse": self.dire(o.get("reponse"), Q, decide, fiche=bool(s or neuf), dits=[q for q, _, _ in previent] + [o.get("aller") or ""], titres=[g.get("titre") for g in part + [y for _, _, y in previent]], seuls=ordres if not G and not o.get("aller") else ()), "questions": [dict(q, texte=self.propre(q["texte"]), choix=[self.propre(x) for x in q.get("choix") or []][:4]) for q in Q], "sujet": s and s["id"], "fait": [], "lot": None, "a_confirmer": None, "ordres": ordres, "previent": [], "aller": o.get("aller") or "", "recherche": o.get("recherche") or "", "refs": dict(vue.R)}
+        for g in part:  # il a validé qu'on reçoive : la maison s'en occupe
+            if self.entraine(g, g.get("ref") and b.chose(vue.R.get(g["ref"], ""))):
+                g["maison"] = True
         lot = self.t.depuis_claude({"gestes": self.renumeroter(G, part), "reponse": r["reponse"], "clair": True}, vue.R, demande, s and s["id"]) if part else {"lot": None}
         r["lot"] = lot["lot"]
         if r["lot"]:
@@ -355,7 +362,7 @@ class Esprit:
             return []
         f = str(g.get("fin") or "") or (g["quand"][:10] + c["fin"][10:16] if c and c.get("fin") and c["fin"][:10] == (c["debut"] or "")[:10] else "")
         q = self.court(g["quand"][:10], self.b.horloge().date())
-        return [f"mode invité {q} de {d:%H:%M}" + (f" à {f[11:16]}" if f[:10] == g["quand"][:10] and len(f) > 10 else " au soir")] + ([f"robot du bas fini avant {d:%H:%M}"] if 9 <= d.hour <= 22 else [])
+        return [f"mode invité {q} de {d:%H:%M}" + (f" à {f[11:16]}" if f[:10] == g["quand"][:10] and len(f) > 10 else " au soir")] + ([f"robot du bas fini avant {d:%H:%M}"] if d.hour >= 11 else [])
 
     def garder(self, o, s):
         """Ce qui est prêt, guetté ou à redemander reste dans le sujet, avec sa date : c'est moment.py qui le sort au bon moment. Rien n'est écrit dans la maison."""

@@ -9588,7 +9588,22 @@ class Cerveau:
         try:
             dicte = notif or qid.startswith("v")
             net, mq = texte, None
-            if refaire or indice:
+            touche = None  # 0.63.0 : la tête a posé une question : une réponse touchée se règle ici ; écrite en peu de mots, elle repart droit à la tête
+            if not (refaire or indice or oui or venu) and self.pont.tete_actif() and not texte.startswith("ESSAI"):
+                touche = self.pont.toucher(texte)
+                if isinstance(touche, dict):
+                    rep.update({"essentiel": touche["texte"].split("\n")[0], "suite": "\n".join(touche["texte"].split("\n")[1:]), "texte": touche["texte"], "texte_court": touche["texte"].replace("\n", " "), "ecrit_par": "la maison · gratuit"})
+                    if touche["choix"]:
+                        rep["maison"] = {"genre": "preciser", "vu": True, "choix": [{"nom": c, "phrase": c, "mot": "Choisir"} for c in touche["choix"]]}
+                    if touche["lot"]:
+                        rep["lot"] = touche["lot"]
+                    self.compter("question_simple")
+                    venu_du_lot = True
+                    raise _Simple()
+                if not touche and self.pont.attendu("echange") and len(texte.split()) <= 8 and not self.pont._ordre(texte):
+                    touche = texte
+                texte = touche or texte
+            if refaire or indice or touche:
                 self.essai = texte.startswith("ESSAI")
                 texte = net = re.sub(r"^ESSAI[\s:,–-]*", "", texte)
                 mq = self.compris_maison(net, n)
@@ -10523,6 +10538,10 @@ class Cerveau:
                 self.liens.parler(qid, texte[7:], n)
                 continue
             if texte.startswith("§lot "):  # 0.60.0 : un geste sur une proposition ; le pont l'a lu de son côté
+                continue
+            m = re.fullmatch(r"ESSAI TETE (OUI|NON)", texte.strip())
+            if m and re.match(r"q[xt]", qid):
+                self.pont.regler_tete(m[1] == "OUI")
                 continue
             m = re.fullmatch(r"ESSAI SOCLE (OUI|NON)", texte.strip())
             if m and re.match(r"q[xt]", qid):

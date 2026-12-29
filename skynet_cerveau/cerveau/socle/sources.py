@@ -609,7 +609,17 @@ class Agenda(Porteur):
         d.update({k: v for k, v in {"h": "" if q[11:16] == "00:00" else q[11:16], "fi": "" if genre == "a" else f[11:16], "l": g.get("lieu") or "", "n": str(g.get("detail") or "")[:300], "a": int(g.get("adultes") or 0), "e": int(g.get("enfants") or 0)}.items() if v})
         if any((objet(i["description"]) or {}).get("j") == d["j"] and cle((objet(i["description"]) or {}).get("q")) == cle(d["q"]) for i in E.ouvertes(self.listes[0])):
             return {"deja": "C'est déjà dans l'agenda."}
+        self._accord(d, g)
         return {"uid": E.ajouter(self.listes[0], self._titre(d), ecrire(d))["uid"]}
+
+    def _accord(self, d, g):
+        """« maison » : il a validé qu'on reçoive, la maison s'en occupe. Mode invité aux heures notées ; robot si la place de finir existe (il part à 09:30)."""
+        if g.get("maison") and d.get("t") == "r":
+            d["inv"] = 1
+            if (d.get("h") or "") >= "11:00":
+                d["rob"] = 1
+            elif d.get("rob") == 1:
+                d["rob"] = 0
 
     def p_changer(self, E, g, c):
         if "/@" in c["ref"]:
@@ -636,6 +646,7 @@ class Agenda(Porteur):
                 d.pop(k, None)
                 if v:
                     d[k] = int(v)
+        self._accord(d, g)
         E.changer(l, i, description=ecrire(d), summary=self._titre(d))
         return {"uid": i["uid"]}
 

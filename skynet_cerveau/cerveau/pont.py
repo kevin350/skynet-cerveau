@@ -15,7 +15,8 @@ import traceback
 import outils
 import reflexion
 from savoir import plat
-from socle import Socle, corriger, reprise
+from socle import Socle, corriger, esprit, reprise
+from socle.esprit import Esprit
 from socle.maison import LISTE_LOTS
 
 CAPTEUR = "sensor.skynet_cerveau_lots"
@@ -26,6 +27,7 @@ CONNUES = ("maison_en_clair", "regles_maison", "meteo", "erreurs_lecture", "agen
            "affaire_dont_il_parle", "deja_affiche", "recettes_et_missions")
 AUTRES = {"name": "chercher", "description": "Ce que « trouver » n'a pas : echanges (ce qui s'est dit et fait avec Skynet, 7 jours), missions (ce que Skynet a préparé, en entier), recettes (idées, à cuisiner, consignes), affaires. « mots » vide = tout, le plus récent d'abord.",
           "input_schema": {"type": "object", "properties": {"ou": {"type": "string", "enum": ["echanges", "missions", "recettes", "affaires"]}, "mots": {"type": "string"}}, "required": ["ou"]}}
+REPONSE = 3 * 3600   # une question garde ses réponses à toucher pendant trois heures
 SORTE_ECRAN = {"suj": "sujets", "rap": "rappels", "ev": "agenda"}
 
 
@@ -45,6 +47,7 @@ class Pont:
         try:
             self.s = Socle(self.c.ha, self.o.dossier, None, (self.c.opts.get("prenom") or "lui").strip(), self.c.opts, lambda: self.o.maintenant(self.c.tz))
             self.s.lots.internes["recettes"] = self._recette
+            self.penser_avec()
             threading.Thread(target=self._vivre, name="pont", daemon=True).start()
         except Exception as ex:  # l'app marche sans lui, par le chemin d'avant
             self.s, self.panne = None, f"{type(ex).__name__} : {ex}"
@@ -53,6 +56,38 @@ class Pont:
 
     def actif(self):
         return bool(self.s and self.d.get("actif") and self.d.get("pret"))
+
+    def penser_avec(self):
+        """0.63.0 : la tête (socle/esprit.py) : le sujet entier sous les yeux, demander avant de décider, le reste se range seul."""
+        self.moment = {}
+        s = self.s
+        self.e = Esprit(s.base, s.registre, s.savoirs, s.lots, s.travail, self._planning, lambda: self.moment, self._ordre)
+        self.suites = {}  # lot → ce qui se range une fois qu'il est écrit
+
+    def tete_actif(self):
+        return bool(self.actif() and self.d.get("tete") and getattr(self, "e", None))
+
+    def regler_tete(self, oui):
+        self.d["tete"] = bool(oui)
+        self.d.pop("attend", None)
+        self._sauver()
+        self.o.log("tête : " + ("en service" if oui else "coupée, la consigne d'avant reprend"))
+
+    def _planning(self):
+        try:
+            return self.c.lire_agenda(self.o.maintenant(self.c.tz), frais=False)
+        except Exception as ex:
+            self.o.log("tête : planning illisible :", ex)
+            return None
+
+    def _ordre(self, phrase):
+        """La phrase, si la maison la comprend comme un ordre ; rien n'est lancé."""
+        try:
+            v = self.c.a_blanc(phrase, self.o.maintenant(self.c.tz))
+        except Exception as ex:
+            self.o.log("tête : ordre pas essayé :", ex)
+            return None
+        return phrase if v and v["genre"] == "ordre" else None
 
     def regler(self, oui):
         self.d["actif"] = bool(oui)
@@ -214,6 +249,9 @@ class Pont:
             x = self.s.lots.lire(i)
             if not x or x["etat"] not in ("verifie", "partiel"):
                 return
+            if i in getattr(self, "suites", {}):
+                r, demande = self.suites.pop(i)
+                self.e.suite(r, demande)
             i, dit = x["plus"].get("annule") or i, self.s.lots.dire(i)
         self.a_faire.append(lambda: self.c.marquer_fil_lot(i, dit))
 
@@ -319,6 +357,10 @@ class Pont:
     def demander(self, qid, demande, n, sujet=None, plus=None, corrige=None, modele="claude-sonnet-5-6", effort="medium", tache="questions", blanc=False):
         """→ (ce que rend le socle, euros en dollars, le jeu d'outils). blanc : un contrôle, rien ne reste."""
         tete, t, compte = self._tete(n, modele, effort, self._etape, tache, qid)
+        essai = blanc and demande.startswith("TETE ")  # un contrôle peut l'essayer même éteinte
+        if self.tete_actif() or essai:
+            demande = demande[5:] if essai else demande
+            return self._penser(tete, demande, sujet, plus, corrige, blanc), compte["eur"], t
         with self.v:
             self.suivre()
             self.s.travail.cerveau = tete
@@ -344,6 +386,127 @@ class Pont:
         if r["lot"]:
             self.publier()  # l'écran doit déjà l'avoir quand la réponse arrive
         return r, compte["eur"], t
+
+    # ------------------------------------------------------------ 0.63.0 : la tête, et ce qu'elle demande
+    def _instant(self, plus, corrige):
+        """Ce que la maison sait dire de l'instant, court : la tête lit le reste dans le sujet et avec ses outils."""
+        p = plus or {}
+        x = {"La maison en ce moment": p.get("maison_en_clair"), "Météo": p.get("meteo"), "Pourquoi le mode invité": p.get("mode_invite_raison"), "Pas lu à l'instant": p.get("erreurs_lecture"), "Ce qu'il faut savoir sur cette maison": p.get("a_savoir_sur_la_maison"), "Recettes et recherches en cours": p.get("recettes_et_missions")}
+        if not x["La maison en ce moment"]:
+            try:
+                x["La maison en ce moment"] = self.c.savoir.lire(self.o.maintenant(self.c.tz)).contexte()
+            except Exception as ex:
+                self.o.log("tête : maison pas lue :", type(ex).__name__)
+        L = self.s.lots.lire(corrige) if corrige else None
+        if L and L["etat"] == "pret":
+            x["Ce que tu lui as proposé et qu'il n'a pas encore accepté"] = [self.s.lots.vue(corrige)["nom"]] + [f"- {g['verbe']} {g.get('titre') or (self.s.base.chose(g.get('id')) or {}).get('titre') or ''}" for g in L["gestes"] if g["garde"]]
+        return {k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) and k == "Météo" else v for k, v in x.items() if v}
+
+    def _penser(self, tete, demande, sujet, plus, corrige, blanc):
+        e = self.e
+        with self.v:
+            self.suivre()
+            self.moment = self._instant(plus, corrige)
+            s = e.s.courant(sujet)
+            D, vue = e.dossier(demande, s, sujet)
+            o = tete(e.consigne(), D, demande, esprit.SCHEMA, vue)
+            if blanc:
+                try:
+                    with self.s.base.ensemble():
+                        r = e.recevoir(o, vue, demande, s, sujet)
+                        L = [x for x in [r["lot"], r["a_confirmer"]] + [p["lot"] for p in r["previent"]] if x]
+                        G = [f"{g['verbe']} {g.get('sorte') or ''} {g.get('titre') or (self.s.base.chose(g.get('id')) or {}).get('titre') or ''}".strip()[:90] + ("" if g["etat"] != "bloque" else " (bloqué)") for i in L for g in self.s.lots.lire(i)["gestes"]]
+                        r = dict(self._rendre(r, demande, None), lot=None, blanc=G, n=len(G))
+                        raise _Rien
+                except _Rien:
+                    return r
+            r = e.recevoir(o, vue, demande, s, sujet)
+            if corrige and r["lot"] and corrige != r["lot"]:
+                self.s.lots.abandonner(corrige, "skynet")
+            if r["lot"]:
+                self.suites[r["lot"]] = (r, demande)
+                self.d["devant"] = r["lot"]
+                self.d.setdefault("contexte", {})[r["lot"]] = r["sujet"] or sujet or ""
+                self.d["contexte"] = dict(list(self.d["contexte"].items())[-40:])
+            else:
+                e.suite(r, demande)
+            z = self._rendre(r, demande, sujet or "echange")
+            self._sauver()
+            self._porte()
+        if z["lot"]:
+            self.publier()
+        return z
+
+    def _rendre(self, r, demande, lieu):
+        """Ce que la tête rend, dit avec les écrans d'aujourd'hui : une chose à lui demander à la fois, avec ses réponses à toucher."""
+        I = []
+        for x in r["previent"]:
+            I.append({"q": f"{x['qui']} t'attend{'' if plat(x['qui']) in plat(x['quoi']) else ' pour « ' + x['quoi'] + ' »'} : tu préviens, et je décale ?", "choix": [x["quand"][:1].upper() + x["quand"][1:] or "Je décale", "On voit ce soir"], "lot": x["lot"], "quoi": x["quoi"], "sorte": "previent"})
+        if r["a_confirmer"]:
+            dit = " ; ".join(re.sub(r"^(coché|retiré) : (.+)$", lambda m: f"{'je coche' if m[1] == 'coché' else 'je retire'} « {m[2]} »", x) for x in r.get("confirmer") or [])
+            if dit:
+                I.append({"q": dit[:1].upper() + dit[1:] + " ?", "choix": ["Oui", "Non"], "lot": r["a_confirmer"], "sorte": "confirmer"})
+        I += [{"q": q["texte"], "choix": q["choix"] or [], "sorte": "question"} for q in r["questions"]]
+        T = [r["reponse"]] + ([f"D'abord : {r['aller']}."] if r["aller"] else [])
+        fait = [x for x in r["fait"] if x.startswith(("mode invité", "robot du bas"))]  # le reste se lit sur les lignes du lot, juste dessous
+        if lieu is not None:
+            A = self.d.setdefault("attend", {})
+            A.pop(lieu, None)
+            if I:
+                A[lieu] = {"le": self.o.maintenant(self.c.tz).isoformat(timespec="seconds"), "items": I, "dit": []}
+            self.d["attend"] = dict(list(A.items())[-12:])
+        return {"lot": r["lot"], "reponse": "\n".join(x for x in T if x), "question": I[0]["q"] if I else "", "choix": I[0]["choix"] if I else [], "fait": fait, "ordre": "" if I and I[0]["sorte"] == "question" and not r["ordres"] else " et ".join(r["ordres"]), "clair": True, "refs": r["refs"], "mission": r["recherche"] if not r["lot"] else "", "lignes": [], "a_copier": [], "module": "", "manque": ""}
+
+    def attendu(self, lieu):
+        """Ce que Skynet vient de lui demander à cet endroit, s'il peut encore y répondre."""
+        A = (self.d.get("attend") or {}).get(lieu)
+        if not A or not self.tete_actif() or (self.o.maintenant(self.c.tz) - dt.datetime.fromisoformat(A["le"])).total_seconds() > REPONSE:
+            return None
+        return A
+
+    def toucher(self, texte, lieu="echange"):
+        """Une réponse touchée. → {« texte », « choix », « lot »} : fait ici, sans Claude ; une phrase : ses réponses réunies, à la tête de continuer ; None : il parle d'autre chose."""
+        with self.v:
+            A = self.attendu(lieu)
+            if not A:
+                return None
+            x = A["items"][0]
+            k = next((c for c in x["choix"] if plat(c) == plat(texte)), None)
+            if not k:
+                return None
+            A["items"].pop(0)
+            dit, lot = "", None
+            if x["sorte"] == "question":
+                A["dit"].append([x["q"], k])
+            else:
+                oui = k == x["choix"][0]
+                L = self.s.lots.lire(x["lot"])
+                if L and L["etat"] == "pret" and oui:  # il vient de le dire du doigt : la porte l'écrit sans le redemander
+                    L["plus"]["direct"] = True
+                    self.s.lots.ecrire(L)
+                    self.d["devant"] = lot = x["lot"]
+                    self.sigs.pop("porte", None)  # déjà devant la porte comme une question : elle doit la relire comme un oui
+                    dit = "C'est décalé. Tu préviens." if x["sorte"] == "previent" else "C'est noté."
+                elif L and L["etat"] == "pret":
+                    self.s.lots.abandonner(x["lot"])
+                    dit = "Je le laisse." if x["sorte"] == "confirmer" else "On voit ça ce soir à 19:30."
+                    if x["sorte"] == "previent":
+                        n = self.o.maintenant(self.c.tz)
+                        c = next((self.s.base.chose(g["id"]) for g in L["gestes"] if g.get("id")), None)
+                        i, _ = self.s.base.poser({"sorte": "question", "titre": f"{x['quoi']} : on le met quand ?"[:160], "etat": "valide", "debut": n.replace(hour=19, minute=30).isoformat()[:16], "fin": n.replace(hour=23, minute=0).isoformat()[:16], "plus": {}})
+                        if c:
+                            self.s.base.lier(i, c["id"], "dans")
+                else:
+                    dit = "C'est déjà réglé."
+            y = A["items"][0] if A["items"] else None
+            if not y:
+                self.d["attend"].pop(lieu, None)
+            self._sauver()
+            self._porte()
+            if not y and A["dit"]:
+                return " ; ".join(f"{q} {r}" for q, r in A["dit"]) if len(A["dit"]) > 1 else A["dit"][0][1]
+        self.publier()
+        return {"texte": "\n".join(z for z in (dit, y and y["q"]) if z), "choix": y["choix"] if y else [], "lot": lot}
 
     def lot_local(self, demande, gestes, dit, clair, sujet=None, blanc=False):
         """0.61.0 : une petite écriture que le code a comprise seul. Même chemin que celles de Claude. Une ligne que la maison refuse : None, et Claude reprend."""
@@ -416,6 +579,8 @@ class Pont:
         rep = re.sub(r"\s*[—–]\s*", ", ", str(r.get("reponse") or "").strip())
         if r.get("question"):
             rep = (rep + " " if rep and plat(rep) != plat(r["question"]) else "") + r["question"] if not rep or plat(r["question"]) not in plat(rep) else rep
+        if r.get("fait"):
+            rep += ("\n" if rep else "") + "(" + " ; ".join(r["fait"]) + ")"
         ess, suite = couper(rep)
         lignes = []
         for l in (r.get("lignes") or [])[:12]:
@@ -443,11 +608,16 @@ class Pont:
         x = self.cible(c, i)
         if not x:
             return None
+        y = self.toucher(q, x["id"]) if not essai else None  # 0.63.0 : une réponse touchée
+        if isinstance(y, dict):
+            return dict({"r": y["texte"], "eur": 0}, **({"choix": y["choix"][:3]} if y["choix"] else {}), **({"lot": y["lot"]} if y["lot"] else {})), {}
+        reponse = bool(y)
+        q = y or q
         o = self.ouverte(ids=[(avant[-1].get("lot") if avant else "") or ""])
         k = self.corriger(o["id"], q) if o and not essai else None
         if k:
             return {"r": k[1], "eur": 0, **({} if k[0] == "non" else {"lot": o["id"]})}, {}
-        for tot in (True, False):  # 0.61.0 : la base d'abord, avec ce qu'il a sous les yeux
+        for tot in () if reponse or self.attendu(x["id"]) else (True, False):  # 0.61.0 : la base d'abord, avec ce qu'il a sous les yeux
             y = getattr(self.c, "par_la_base", lambda *a: None)(qid, ("ESSAI " if essai else "") + q, n, tot, x)
             if y and not isinstance(y, str):
                 return dict({"r": y["texte"][:1800], "eur": 0}, **({"lot": y["lot"]} if y.get("lot") else {})), {}
@@ -475,6 +645,10 @@ class Pont:
             else:
                 x = self.s.base.par_ref(SORTE_ECRAN.get(c, "-"), i)
         return x if x and x["etat"] != "retire" else None
+
+
+class _Rien(Exception):
+    """Un contrôle à blanc : tout ce que la base a noté est défait."""
 
 
 def couper(t):
