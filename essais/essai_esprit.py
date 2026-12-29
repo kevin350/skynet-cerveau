@@ -73,7 +73,25 @@ def essais():
     dit(e.s.courant()["id"] == x, "sans page ouverte, la suite parle du même sujet")
     t[0] += dt.timedelta(minutes=30)
     dit(e.s.courant() is None, "une demi-heure après, non")
+    # quelqu'un l'attend, un double, le ménage, ce que la maison fera
+    memoire = (ha, s, e, t)
+    ha, s, e, t = monde()
+    ev = s.base.par_ref("agenda", "e1")
+    e.poser([{"sorte": "prete", "titre": "Idées de plat", "etat": "valide", "debut": None, "fin": None, "plus": {"genre": "choix", "lignes": ["A"]}}], ev["id"])
+    D, vue = e.dossier("Zoé", ev)
+    R = {s.base.chose(i)["titre"]: r for r, i in vue.R.items()}
+    r = e.recevoir({"sujet": R["On reçoit Zoé"], "decide": True, "reponse": "", "termine": [R["Idées de plat"], R["Appeler Zoé"]], "gestes": [{"verbe": "changer", "ref": R["On reçoit Zoé"], "quand": "2027-01-17T12:00", "fin": "2027-01-17T16:00", "il_l_a_dit": True}]}, vue, "Zoé vient le 17", ev)
+    dit("Idées de plat" not in [c["titre"] for c in e.s.morceaux(ev["id"])], "ce qui a servi à choisir s'en va")
+    dit([g["verbe"] for g in s.lots.lire(r["a_confirmer"])["gestes"]] == ["cocher"], "le vrai rappel inutile se demande")
+    dit(any("mode invité" in x for x in r["fait"]) and any("robot" in x for x in r["fait"]), f"la maison dit ce qu'elle fera : {r['fait']}")
+    r = e.recevoir({"sujet": "", "decide": True, "reponse": "", "gestes": [{"verbe": "changer", "ref": R["Appeler Zoé"], "quand": "2027-01-12T10:00", "il_l_a_dit": True, "attend": "Zoé"}]}, vue, "décale", ev)
+    dit(not r["lot"] and r["previent"] and r["previent"][0]["qui"] == "Zoé", "quelqu'un l'attend : rien ne bouge avant sa réponse")
+    r = e.recevoir({"sujet": R["On reçoit Zoé"], "decide": True, "reponse": "", "gestes": [{"verbe": "changer", "ref": R["Appeler Zoé"], "quand": "2027-01-12T10:00", "il_l_a_dit": False}]}, vue, "x", ev)
+    dit(not r["lot"] and r["a_confirmer"], "une heure ne bouge pas toute seule")
+    r = e.recevoir({"sujet": "", "decide": True, "reponse": "C'est noté, tout est dans la fiche.", "gestes": [], "ordres": ["ouvre les volets"]}, vue, "ouvre les volets", None)
+    dit(r["reponse"] == "J'ouvre les volets.", r["reponse"])
     # le moment d'en parler
+    ha, s, e, t = memoire
     m = Moment(s.base, e.s)
     for h, genre, notif, son in (("2027-03-10T12:00", None, 0, 0), ("2027-03-11T20:00", "normal", 0, 0), ("2027-03-12T12:30", "urgent", 0, 0), ("2027-03-12T19:30", "urgent", 1, 0), ("2027-03-13T11:15", "urgent", 1, 1), ("2027-03-13T12:30", None, 0, 0)):
         t[0] = dt.datetime.fromisoformat(h).replace(tzinfo=TZ)
