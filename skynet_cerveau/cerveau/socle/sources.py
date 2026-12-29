@@ -545,6 +545,9 @@ ETAPES = {
 }
 
 
+FETES = re.compile(r"(?:gouter|anniversaire|anniv|repas|dejeuner|diner|brunch|apero|aperitif|barbecue|fete|soiree|raclette|reveillon|bapteme|cremaillere|pique nique)\b")
+
+
 class Agenda(Porteur):
     nom, listes, sortes = "agenda", ("todo.skynet_agenda",), ("evenement", "etape")
     GENRE = {"r": "On reçoit", "v": "On est invités", "s": "Sortie", "a": "Absents"}
@@ -561,7 +564,8 @@ class Agenda(Porteur):
             z = (dt.date.fromisoformat(d["j"]) + dt.timedelta(days=nuits or 1)).isoformat()
         t = d.get("q") or ""
         dit = t[:1].lower() + t[1:] if d.get("t") == "r" and re.match(r"(?:Les?|La|Des|Une?|Mes|Mon|Ma|Nos|Notre)\s|L['’]", t) else t  # « On reçoit les cousins »
-        c = {"sorte": "evenement", "titre": f"{self.GENRE.get(d.get('t'), 'Agenda')} {dit}".strip(), "etat": "valide" if i.get("status") == listes.OUVERT else "fait", "ref": i["uid"], "confiance": DIT,
+        fete = d.get("t") == "r" and FETES.match(plat(t))  # 0.67.0 : « Goûter d'anniversaire de Lou » se suffit, « On reçoit Goûter… » ne se dit pas
+        c = {"sorte": "evenement", "titre": t if fete else f"{self.GENRE.get(d.get('t'), 'Agenda')} {dit}".strip(), "etat": "valide" if i.get("status") == listes.OUVERT else "fait", "ref": i["uid"], "confiance": DIT,
              "debut": d["j"] + ("T" + h if h else ""), "fin": z + ("T" + d["fi"] if d.get("fi") else ""), "lieu": d.get("l") or None, "qui": t or None,
              "plus": {a: b for a, b in {"genre": d.get("t"), "adultes": d.get("a"), "enfants": d.get("e"), "invites": inv, "note": d.get("n"), "repas": d.get("rp"), "id": d.get("id"), "_l": l}.items() if b}}
         c["_contient"] = [("rappels", u) for u in d.get("ra") or [] if isinstance(u, str)]

@@ -504,6 +504,35 @@ x = P.s.lots.preparer("x", [{"verbe": "retirer", "id": a}], direct=True)
 ok("déjà retiré : ce n'est pas un raté", P.s.lots.lire(x)["gestes"][0]["etat"] == "deja", P.s.lots.lire(x)["gestes"])
 P.s.lots.abandonner(x)
 
+print("Mis de côté en parlant : pas de tuile dans la foulée")
+H0 = H[0]
+H[0] = dt.datetime(2026, 12, 29, 15, 0, tzinfo=PARIS)
+gou, _ = B.poser({"sorte": "sujet", "titre": "Goûter de Lou", "etat": "valide"})
+geste(f="page", i=gou)
+rendre.append({"reponse": "", "decide": False, "questions": [{"texte": "Et pour Mia, tu offres quelque chose ?", "choix": ["Oui", "On verra plus tard"]}], "plus_tard": [{"question": "Cadeau pour Mia : quoi ?", "avant": "2027-01-09T12:00"}, {"question": "Parking : on se gare où ?", "avant": "2027-01-12T12:00"}]})
+dire("je n'offre rien", gou)
+E.sales = True
+P.tour()
+tu = lambda: [t["so"] for t in T()["tuiles"] if t["s"] == gou]
+ok("une question mise de côté ne revient pas tout de suite en tuile", not tu() and sum(m["ou"] == "a_demander" for m in page(gou)["M"]) == 2, (tu(), page(gou)["M"]))
+rendre.append({"reponse": "", "decide": True, "gestes": [{"verbe": "ajouter", "sorte": "rappel", "titre": "Goûter : gâteau et cadeau", "quand": "2027-01-09T19:00", "il_l_a_dit": True}]})
+dire("rappelle-moi une semaine avant pour le gâteau et le cadeau", gou)
+ecrire()
+def le(q):
+    H[0] = dt.datetime.fromisoformat(q).replace(tzinfo=PARIS)
+    E.sales = True
+    P.tour()
+    return tu()
+ok("elle attend le rappel qu'il a demandé, elle ne le devance pas", not le("2027-01-08T20:00") and not le("2027-01-09T11:30") and le("2027-01-09T19:01") == ["Cadeau pour Mia : quoi ?"], tu())
+ok("celle qui parle d'autre chose garde sa date : la veille", "Parking : on se gare où ?" in str([m for m in page(gou)["M"]]) and le("2027-01-11T19:00"), tu())
+H[0] = H0
+r9 = next(c for c in B.choses("rappel") if c["titre"].startswith("Goûter : gâteau"))
+ok("un rappel déplacé se dit rappel : ce n'est pas le goûter qui bouge", E.e.mot({"v": "changer", "k": "rappel", "t": r9["titre"], "quand": "2027-01-10T19:00"}, H0.date()).startswith("rappel déplacé dimanche 10/01 19:00"))
+
+ag = next(x for x in P.s.lots.reg.toutes.values() if x.nom == "agenda")
+nom9 = lambda q: ag.lire("todo.skynet_agenda", {"uid": "u9", "status": "needs_action", "description": json.dumps({"k": "ev", "t": "r", "j": "2027-01-16", "h": "15:00", "q": q})})[0]["titre"]
+ok("une fête garde son nom, des invités gardent « On reçoit »", [nom9(q) for q in ("Goûter d'anniversaire de Lou", "Les voisins", "Mamie")] == ["Goûter d'anniversaire de Lou", "On reçoit les voisins", "On reçoit Mamie"], nom9("Goûter d'anniversaire de Lou"))
+
 vieille = B.poser({"sorte": "prete", "titre": "Vieille liste", "etat": "valide", "plus": {"genre": "liste", "lignes": ["Drive : 32 grandes tortillas", "Biocoop : 3 salades vertes"], "W": [{"t": "Drive : 32 grandes tortillas", "n": 1, "m": "D"}, {"t": "Biocoop : 3 salades vertes", "n": 1, "m": "B"}]}})[0]
 B.lier(vieille, toit["r"], "dans")
 E.redresser()

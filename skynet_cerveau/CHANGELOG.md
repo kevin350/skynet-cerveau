@@ -1,3 +1,8 @@
+# 0.67.0
+
+- Une question mise de côté en parlant ne revient plus en tuile dans la foulée : elle attend la veille du jour où ça presse, ou le rappel demandé pour elle.
+- Un rappel déplacé se dit « Rappel déplacé », ce n'est plus l'événement qui semble bouger. Une fête garde son nom, sans « On reçoit » devant.
+
 # 0.66.0
 
 - Une réponse claire vaut le Oui : ajouter ou retirer des articles part tout de suite, vérifié ensuite. Ce qui demande encore un appui montre toujours sa question, jamais « Je l'écris » sans fin.

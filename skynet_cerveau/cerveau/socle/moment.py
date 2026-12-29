@@ -7,6 +7,7 @@
 - un jour de travail, ce qui n'est que pour le lendemain reste discret jusqu'à 18:00 ;
 - l'heure d'un rappel n'est pas une limite : c'est lui qui l'a choisie ;
 - « Plus tard » range la tuile sans rien demander (« range » : quand il l'a dit) : elle ne revient que la veille de sa limite, ou s'il y a du neuf ;
+- une question que Skynet a mise de côté en parlant ne revient pas en tuile dans la foulée : la veille du jour où ça presse, ou au rappel qu'il a demandé pour elle ;
 - un moment qu'il a dit (« tard ») est tenu : rien ne revient avant, sauf la dernière heure avant la limite.
 Les règles tiennent dans les données (« montrer », « avant ») : aucun cas particulier ici."""
 import datetime as dt
@@ -91,6 +92,8 @@ class Moment:
                 continue  # l'échéance est passée : ce n'est plus une question, le sujet garde la trace
             if self.dort(c["plus"], montrer, avant, n):
                 continue
+            if c["sorte"] == "question" and avant and not montrer and c["source"] == "base" and not veille(avant, n):
+                continue  # 0.67.0 : mise de côté en parlant (« on verra plus tard », « rappelle-moi ») : elle attend la veille du jour où ça presse
             if c["sorte"] == "question" and not avant and not montrer:
                 continue  # une question sans date vit dans le sujet ; elle ne vient pas le chercher
             urgent = self.presse(avant, n)

@@ -225,12 +225,14 @@ class Esprit:
             tous += B
         else:
             liste, B = None, []
-        part, attend, previent = [], [], []
+        part, attend, previent, voulus = [], [], [], []
         bouge = {c["id"] for g in G if g.get("quand") and g.get("verbe") == "changer" and g.get("ref") and (c := b.chose(vue.R.get(g["ref"], ""))) and (g.get("il_l_a_dit") or decide and s and c["id"] == s["id"])}
         suit = bool(s and s["id"] in bouge)  # le sujet change de date : ce qui est dedans peut suivre
         for g in G:
             c = b.chose(vue.R.get(g.get("ref"), "")) if g.get("ref") else None
             dit = bool(g.pop("il_l_a_dit", False))
+            if dit and g.get("quand") and g.get("verbe") in ("ajouter", "changer") and (g.get("sorte") or (c or {}).get("sorte")) == "rappel":
+                voulus.append((g, c))
             qui = (g.pop("attend", "") or "").strip()
             if g.get("sorte") == "article":
                 g["titre"] = re.sub(r"\s*\([^)]*\)\s*$", "", g.get("titre") or "") or g.get("titre")
@@ -282,6 +284,10 @@ class Esprit:
             r["force"] = force
         r["garde"] = self.garder(o, s)
         r["range"] = self.ranger(o.get("ranger"), page or (s and s["id"]))
+        if s and r["lot"]:
+            for g, c in voulus:
+                if any(g is h for h in part):
+                    self.au_rappel(s, g, c)
         r["_neuf"] = next((f"n:{L.index(h) + 1}" for L in (part, attend if force else []) for i, h in enumerate(tous, 1) if h and neuf == f"n:{i}" and h in L), None)
         return r
 
@@ -456,6 +462,19 @@ class Esprit:
             self.b.poser({"id": c["id"], **self.remis(c["plus"], d)}, qui="lui")
         return len(L)
 
+    def au_rappel(self, s, g, c=None):
+        """0.67.0 : « rappelle-moi une semaine avant pour le gâteau et le cadeau » : les questions du sujet qui parlent de ça attendent ce rappel-là, elles ne le devancent pas."""
+        try:
+            d = self.b.local(dt.datetime.fromisoformat(g["quand"][:16]))
+        except ValueError:
+            return
+        M = self.longs(" ".join(str(x) for x in (g.get("titre"), g.get("detail"), (c or {}).get("titre")) if x))
+        for x in self.s.morceaux(s["id"]):
+            if d <= self.b.horloge() or x["sorte"] != "question" or x["etat"] not in OUVERTS or not M & self.longs(x["titre"]):
+                continue
+            fin = x["fin"] if x["fin"] and x["fin"][:16] > g["quand"][:16] else s["debut"] if (s["debut"] or "")[:16] > g["quand"][:16] else None
+            self.b.poser({"id": x["id"], "fin": fin, **self.remis(x["plus"], d)}, qui="lui")
+
     def remis(self, plus, d=None):
         """« Plus tard » : à un moment dit, ou sans moment (rangé)."""
         p, n = {k: v for k, v in plus.items() if k not in ("vu", "tard", "range")}, self.b.horloge().isoformat(timespec="minutes")
@@ -565,7 +584,7 @@ class Esprit:
         v, k, t, q = g["v"], g.get("k"), g.get("t") or "", cls.court(g.get("quand"), auj)
         if k == "article" and v == "ajouter":
             return ", ".join(x for x in (t, g.get("q") if g.get("q") != "×1" else "", "à Biocoop" if g.get("m") == "B" else "au Drive") if x)
-        return {"ajouter": {"rappel": f"rappel {q} : {t}", "evenement": f"agenda {q} : {t}", "savoir": f"retenu : {t}", "sujet": f"sujet : {t}", "achat": f"à acheter : {t}"}.get(k, f"{k} : {t}"), "changer": f"{g.get('quoi') or t} : " + (f"déplacé {q}" if q else "mis à jour"),
+        return {"ajouter": {"rappel": f"rappel {q} : {t}", "evenement": f"agenda {q} : {t}", "savoir": f"retenu : {t}", "sujet": f"sujet : {t}", "achat": f"à acheter : {t}"}.get(k, f"{k} : {t}"), "changer": f"rappel déplacé {q} : {g.get('quoi') or t}" if k == "rappel" and q else f"{g.get('quoi') or t} : " + (f"déplacé {q}" if q else "mis à jour"),
                 "cocher": f"coché : {g.get('quoi') or t}", "retirer": f"retiré : {t}", "lier": f"rangé ici : {t}", "delier": f"séparé : {t}"}[v]
 
     @staticmethod
