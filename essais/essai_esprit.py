@@ -65,9 +65,9 @@ def essais():
     # un sujet qui naît : ce qui est prêt s'y range après l'écriture
     r = e.recevoir({"sujet": "n:2", "decide": True, "gestes": [{"verbe": "cocher", "ref": haie, "il_l_a_dit": False}, {"verbe": "ajouter", "sorte": "evenement", "titre": "Zoé", "quand": "2027-03-14T19:00", "genre": "invitation", "il_l_a_dit": True},
                                                                    {"verbe": "ajouter", "sorte": "rappel", "titre": "Prendre le dessert", "quand": "2027-03-14T17:00", "vers": "n:2", "il_l_a_dit": True}],
-                    "pret": [{"titre": "Le dessert", "genre": "choix", "lignes": ["A", "B"], "question": "Lequel ?", "montrer": "2027-03-11T19:30", "avant": "2027-03-13T12:00"}]}, vue, "le 14 mars chez Zoé", None)
+                    "pret": [{"titre": "Le dessert", "genre": "choix", "lignes": ["A", "B"], "question": "Lequel ?", "montrer": "2027-03-11T19:30", "avant": "2027-03-13T12:00"}]}, vue, "le 14 mars à 19h chez Zoé", None)
     dit(oui(ha, s, r["lot"]) == "verifie", "le sujet neuf est écrit")
-    x = e.suite(r, "le 14 mars chez Zoé")
+    x = e.suite(r, "le 14 mars à 19h chez Zoé")
     M = {c["titre"]: c["ou"] for c in e.s.morceaux(x)} if x else {}
     dit(M == {"Prendre le dessert": "decide", "Le dessert": "prete"}, f"tout est dans le sujet neuf : {M}")
     dit(e.s.courant()["id"] == x, "sans page ouverte, la suite parle du même sujet")
@@ -90,6 +90,14 @@ def essais():
     dit(not r["lot"] and r["a_confirmer"], "une heure ne bouge pas toute seule")
     r = e.recevoir({"sujet": "", "decide": True, "reponse": "C'est noté, tout est dans la fiche.", "gestes": [], "ordres": ["ouvre les volets"]}, vue, "ouvre les volets", None)
     dit(r["reponse"] == "J'ouvre les volets.", r["reponse"])
+    G = [{"verbe": "ajouter", "sorte": "evenement", "titre": "Les voisins", "quand": "2027-01-23T19:00", "fin": "2027-01-23T23:00", "genre": "reception", "adultes": 2, "il_l_a_dit": True}]
+    for phrase, part in (("les voisins viennent samedi 23 au soir", 0), ("les voisins viennent samedi 23 à 20h", 1), ("les voisins viennent le 23 à midi", 1)):
+        r = e.recevoir({"sujet": "n:1", "decide": True, "reponse": "", "gestes": [dict(g) for g in G]}, vue, phrase, None)
+        dit(bool(r["lot"]) == bool(part) and bool(r["questions"]) != bool(part), f"l'heure se demande : {phrase} {r['questions']}")
+    r = e.recevoir({"sujet": "n:1", "decide": True, "reponse": "", "gestes": [dict(g) for g in G]}, vue, "les voisins viennent samedi 23 au soir", None)
+    e.suite(r, "les voisins viennent samedi 23 au soir")
+    r = e.recevoir({"sujet": "n:1", "decide": True, "reponse": "", "gestes": [dict(g) for g in G]}, vue, "19:30", None)
+    dit(bool(r["lot"]) and not r["questions"], "l'heure donnée, tout se fait")
     # le moment d'en parler
     ha, s, e, t = memoire
     m = Moment(s.base, e.s)

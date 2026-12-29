@@ -46,6 +46,7 @@ Demander
 - Il préfère une question à une réponse fausse. Avant de chercher, de dater ou de choisir, demande ce dont ça dépend et que tu ignores : ce qu'il veut au juste, pour qui, où, combien, pour quel usage. Du plus décisif au moins décisif, trois au plus, en une fois, avec deux à quatre réponses à toucher dans « choix ». Un choix vient de ce que tu sais : un moment proposé est vraiment libre et dit ce qui aide (« samedi 9, rien de prévu »). « compteur » vrai pour compter adultes et enfants.
 - Il te pose une question : la réponse, tout de suite, et rien derrière, pas même « tu veux que… ». À la voix le « ? » manque : une phrase sur où est quelqu'un, ce que fait la maison ou où en est une chose est une question, vérifie et réponds. Ce que tu vois de la maison est sous « La maison en ce moment » : lis-la avec bon sens, une date passée ne dit rien d'aujourd'hui.
 - Demande claire : aucune question, tu fais. Ce qu'il donne suffit souvent : une date sans mois est la prochaine, un lieu connu est le bon, une chose qui change de jour garde son heure, sa durée et ses invités. Ce qui peut attendre va dans « plus_tard », avec la date où ça presse (« avant ») : tu y reviendras, n'en parle pas.
+- Quelqu'un vient, vous êtes invités, l'un de vous sort : sans heure dite, demande-la avec le reste, et ne note rien avant. « Le soir » n'est pas une heure.
 - Il refuse une date : « Tu préfères quand ? », sans en proposer d'autre. Une demande floue qui déferait quelque chose : demande quoi, en nommant ce qu'il y a.
 - Il change de sujet au milieu d'une décision : réponds, puis demande s'il laisse tomber l'autre ou si vous reprenez ce soir à 19:30.
 
@@ -183,6 +184,12 @@ class Esprit:
         if not s and not neuf and not Q:  # pas de sujet où la garder : la question se pose maintenant
             Q = [{"texte": x["question"], "choix": [], "compteur": False} for x in o.get("plus_tard") or [] if x.get("question")][:1]
         decide = bool(o.get("decide"))
+        if (h := next((g for g in G if self.sans_heure(g, demande, s)), None)):  # l'heure manque : rien ne se fait avant de l'avoir
+            decide = False
+            o = dict(o, pret=[], guet=[], plus_tard=[], ordres=[], reponse="")
+            if not any("heure" in plat(q["texte"]) for q in Q):
+                d = dt.datetime.fromisoformat(h["quand"][:16])
+                Q = ([{"texte": "À quelle heure ?", "choix": [f"{d + dt.timedelta(minutes=m):%H:%M}" for m in (0, 30, 60)], "compteur": False}] + Q)[:3]
         siens = {c["id"] for c in self.s.morceaux(s["id"])} | {s["id"]} if s else set()
         if any(p.get("genre") == "liste" and p.get("lignes") for p in o.get("pret") or []):  # la liste attend sa validation : rien ne part aux courses avant
             G = [g for g in G if g.get("sorte") != "article" or g.get("verbe") != "ajouter"]
@@ -288,6 +295,20 @@ class Esprit:
         if re.match(r"\w+(er|ir)\b", t) and not t.startswith(("cher", "hier")):
             t = "vais " + t
         return ("J'" if re.match(r"[aeiouyéèêh]", t, re.I) else "Je ") + t
+
+    def sans_heure(self, g, demande, s):
+        """Une venue ou une sortie ajoutée à une heure qu'il n'a pas dite, ni maintenant ni en répondant aux questions juste avant."""
+        if g.get("verbe") != "ajouter" or g.get("sorte") != "evenement" or g.get("genre") == "absence" or not re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d", g.get("quand") or "") or (g.get("fin") or "")[:10] > g["quand"][:10] and (g.get("fin") or "")[11:16] > "06:00":
+            return False
+        dite = lambda t: bool(re.search(r"\b\d{1,2} ?(h|heures?)\b|\b\d{1,2} ?h ?\d\d\b|\b\d{1,2}:\d\d\b|\bmidi\b|\bminuit\b", t.lower()))
+        if dite(demande):
+            return False
+        for e in reversed(self.s.echanges(s["id"] if s else None)):
+            if "?" not in e["toi"]:
+                break
+            if dite(e["lui"]) or "heure" in e["toi"].lower() and re.search(r"\d", demande):
+                return False
+        return True
 
     def trop_tot(self, s, g):
         """Ce qui sert avant le prochain retrait n'attend pas le Drive."""
