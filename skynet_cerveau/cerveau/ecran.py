@@ -11,6 +11,7 @@ import urllib.parse
 
 from savoir import plat
 from socle import entrer
+from socle.esprit import modeles
 from socle.guetter import Guetteur
 from socle.moment import Moment
 from socle.sources import cle, dire_quantite
@@ -28,7 +29,7 @@ _QTE = re.compile(r"^(.*?)[\s:,]*(?:×\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|l|cl|ml|paq
 
 def vers_ligne(x):
     """« Pâtes 500 g (Biocoop) » → un article. Un nombre seul compte des paquets."""
-    t = re.sub(r"\s+", " ", str(x or "")).strip(" -•")
+    t = re.sub(r"\s+", " ", re.sub(r"https?://\S+", "", str(x or ""))).strip(" -•·")
     ou = "biocoop" if re.search(r"\bbiocoop\b", t, re.I) else ""
     t = re.sub(r"\s*[(,]?\s*(?:au |à |chez )?(?:drive|biocoop)\)?\s*$", "", t, flags=re.I)
     t = re.sub(r"[,;]?\s*(?:≈|environ)?\s*\d+(?:[.,]\d+)?\s*€\s*$", "", t).strip()
@@ -42,6 +43,8 @@ def vers_ligne(x):
     if u in ("kg", "g", "l", "cl", "ml"):
         k = {"kg": ("g", 1000), "g": ("g", 1), "l": ("ml", 1000), "cl": ("ml", 10), "ml": ("ml", 1)}[u]
         return dict(r, quantite=q * k[1], unite=k[0])
+    if q > 99:  # une référence ou une année, pas un nombre de paquets
+        return {"titre": t[:1].upper() + t[1:], "nombre": 1, "ou": ou}
     return dict(r, nombre=max(1, int(q)))
 
 
@@ -81,10 +84,27 @@ class Ecran:
             try:
                 self.entrer()
                 self.guetter()
+                self.redresser()
             except Exception as ex:
                 self.o.log("écran : ce qui est prêt n'est pas entré :", type(ex).__name__, ex)
                 traceback.print_exc()
         self.publier()
+
+    def redresser(self):
+        """0.65.1 : des modèles rangés à tort en liste de courses redeviennent un choix, sans quantité ni magasin inventés.
+        Un seul modèle, déjà noté à acheter dans le même sujet : il a choisi, il n'y a plus rien à lui demander."""
+        with self.p.v:
+            for c in self.b.choses("prete"):
+                p, L = c["plus"], c["plus"].get("lignes") or []
+                if modeles(p):
+                    p = dict({k: v for k, v in p.items() if k != "W"}, genre="choix")
+                if p.get("genre") == "choix" and len(L) == 1 and not p.get("choisi"):
+                    t, mots = self.e.s.tete(c["id"]), set(plat(str(L[0]).split(" · ")[0]).split())
+                    if t and len(mots) > 2 and any(x["sorte"] == "achat" and x["ou"] == "decide" and mots <= set(plat(x["titre"]).split()) for x in self.e.s.morceaux(t["id"])):
+                        p = dict(p, choisi=str(L[0]).split(" · ")[0][:120])
+                if p is not c["plus"]:
+                    self.b.poser({"id": c["id"], "plus": p}, note=False)
+                    self.sales = True
 
     def effacer(self):
         for k in (TUILES, PAGES):
@@ -857,14 +877,14 @@ class Ecran:
                 dit = {"maison": e["r"]} if e["r"] != a else {}
             with self.p.v:
                 if not e.get("tete"):  # répondu sans la tête : la conversation le garde quand même
-                    e["tete"] = self.e.s.dire(str(m.get("v") or q), e["r"], i, i, {"reponse": e["r"], **({"lots": [e["lot"]]} if e.get("lot") else {})}) if not essai else None
+                    e["tete"] = self.e.s.dire(str(m.get("v") or q), e["r"], i, i, {"id": qid, "reponse": e["r"], **({"lots": [e["lot"]]} if e.get("lot") else {})}) if not essai else None
                 elif dit:
                     self.e.s.corps(e["tete"], lambda k: k.update(reponse=dit["maison"], ordres=[]))
         except Exception as ex:
             self.o.log(f"page {qid} : impossible :", type(ex).__name__, ex)
             traceback.print_exc()
             with self.p.v:
-                self.e.s.dire(str(m.get("v") or q), "Claude ne répond pas en ce moment.", i, i, {"reponse": "", "panne": 1})
+                self.e.s.dire(str(m.get("v") or q), "Claude ne répond pas en ce moment.", i, i, {"id": qid, "reponse": "", "panne": 1})
         finally:
             with self.p.v:
                 self.encours.pop(i, None)

@@ -1281,6 +1281,8 @@ class Local:
         return self.i_point({"x": ""}, D, f, p) if self.ctx else None
 
     def i_bien(self, g, D, f, p):
+        if re.search(r"\bnotes?\b", self.brut, re.I):  # 0.65.1 : « ok note » demande de noter ; seul « noté » veut dire « vu »
+            return None
         return rep("Ça marche") if not D and "?" not in self.brut else None
 
     def i_ici_ou(self, g, D, f, p):

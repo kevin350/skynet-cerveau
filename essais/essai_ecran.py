@@ -389,6 +389,33 @@ geste(f="page", i=hache, av=A0)
 p = G()["pages"][hache]
 ok("en remontant : les plus anciens, et le dernier toujours là", min(p["conv"]) < A0 and max(p["conv"]) == P.e.s.echanges(hache, 1)[0]["n"], p["conv"])
 
+print("0.65.1 : une réponse immédiate est reconnue, « ok note » note, des modèles ne sont pas des courses")
+pat = B.poser({"sorte": "sujet", "titre": "Les patins", "etat": "valide"})[0]
+LIEN = "https://www.exemple.fr/p/patin-decouverte/_/m9038914"
+faux = B.poser({"sorte": "prete", "titre": "Patins : 3 modèles", "etat": "valide", "plus": {"genre": "liste", "lignes": ["Patin découverte réglable 25-32 · 19,99 € · " + LIEN]}})[0]
+deux = B.poser({"sorte": "prete", "titre": "Casques", "etat": "valide", "plus": {"genre": "liste", "lignes": ["Casque bleu · 15 € · " + LIEN, "Casque vert · 12 € · " + LIEN]}})[0]
+vrai = B.poser({"sorte": "prete", "titre": "Goûter", "etat": "valide", "plus": {"genre": "liste", "lignes": ["Lait 2", "Farine 500 g"]}})[0]
+for v in (faux, deux, vrai):
+    B.lier(v, pat, "dans")
+E.redresser()
+ok("des modèles avec leur page redeviennent un choix", B.chose(faux)["plus"]["genre"] == B.chose(deux)["plus"]["genre"] == "choix" and "W" not in B.chose(faux)["plus"], B.chose(faux))
+ok("une vraie liste de courses reste une liste", B.chose(vrai)["plus"]["genre"] == "liste")
+ok("pas encore noté : le choix attend", not B.chose(faux)["plus"].get("choisi"))
+B.lier(B.poser({"sorte": "achat", "titre": "Patin découverte réglable 25-32 pour elle", "etat": "valide"})[0], pat, "dans")
+E.redresser()
+ok("déjà noté à acheter : le choix est réglé, l'autre reste", B.chose(faux)["plus"].get("choisi") == "Patin découverte réglable 25-32" and not B.chose(deux)["plus"].get("choisi"), B.chose(faux)["plus"])
+ok("une référence n'est jamais une quantité", module.ecran.vers_ligne("Patin 25-32 · 19,99 € · " + LIEN)["nombre"] == 1 and module.ecran.vers_ligne("Patin 9038914")["nombre"] == 1 and module.ecran.vers_ligne("Lait 2")["nombre"] == 2)
+AVANT = getattr(c, "par_la_base", None)
+c.par_la_base = lambda qid, t, n, tot, ctx=None: {"texte": "Ça marche."}
+geste(f="page", i=pat)
+E.dire("qzz1", {"f": "dire", "i": pat, "q": "parfait"}, maintenant())
+x = G()["echanges"][str(G()["pages"][pat]["conv"][-1])]
+ok("une réponse immédiate porte le numéro de la demande : l'attente s'arrête", x.get("id") == "qzz1" and x["reponse"] == "Ça marche." and "att" not in G()["pages"][pat], x)
+if AVANT is None:
+    del c.par_la_base
+else:
+    c.par_la_base = AVANT
+
 print("Tailles, et couper")
 geste(f="page", i=toit["r"])
 for k in range(60):

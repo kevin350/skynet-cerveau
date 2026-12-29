@@ -54,6 +54,10 @@ ok("et vendredi", str(ess("et vendredi")).startswith("Biocoop : fermé"), ess("e
 print("Ce qui reste à la maison ou à Claude")
 for t in ("pourquoi le couvreur ne répond pas", "le toit c'est pas fini", "je n'ai pas appelé Paul", "le robot arrive quand", "écris un mail à Paul", "jeudi je suis au bureau", "le couvreur a répondu", "trouve-moi un couvreur ouvert dimanche", "où en est le chauffage", "où en est la piscine", "merci", "annule"):
     ok(t, q(t) is None, q(t))
+for t in ("ok note", "OK note.", "note"):
+    ok(t, q(t) is None, q(t))  # 0.65.1 : il demande de noter, un « Ça marche » mentirait
+for t in ("c'est noté", "ok parfait"):
+    ok(t, ess(t) == "Ça marche", ess(t))
 print("Ce qui s'écrit : jamais autre chose que ce qu'il a nommé")
 r = q("j'ai appelé Paul pour le toit")
 ok("fait : proposé, pas fait d'office", isinstance(r, repond.Gestes) and not r.clair and [g["verbe"] for g in r] == ["cocher"], r)
