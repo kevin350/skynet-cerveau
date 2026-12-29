@@ -37,7 +37,11 @@ class Moment:
             if c["plus"].get("choisi") or c["plus"].get("vu") and c["plus"]["vu"] >= (c["maj"] or ""):
                 continue
             t = self.s.tete(c["id"])
-            yield c, t if t and t["id"] != c["id"] else None, lire(c["debut"], self.b), lire(c["fin"], self.b)
+            t = t if t and t["id"] != c["id"] else None
+            avant = lire(c["fin"], self.b)
+            if not avant and c["sorte"] == "prete" and t and t["sorte"] == "evenement" and len(t["debut"] or "") > 10:  # prêt pour une date : après, ça ne sert plus
+                avant = lire(t["debut"], self.b)
+            yield c, t, lire(c["debut"], self.b), avant
 
     def tuiles(self, maison=True):
         """→ [{sujet, chose, genre, titre, dit, notifier, enceinte}], la plus pressée d'abord. Une tuile par sujet."""

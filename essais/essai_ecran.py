@@ -281,6 +281,23 @@ P.tour()
 q = [k["t"] for k in G()["pages"][toit["r"]]["M"] if k["ou"] == "a_demander"]
 ok("sans réponse au bout du délai : une question, jamais le silence", any("toujours rien" in k for k in q), q)
 
+print("Le rappel du mail, « Demain matin » pour toute la notification, les notes de la maison")
+suj, _ = B.poser({"sorte": "sujet", "titre": "Le portail", "etat": "valide"})
+rap, _ = B.poser({"sorte": "rappel", "titre": "Envoyer le mail au maçon", "etat": "valide", "debut": "2027-01-12T13:00"})
+ml, _ = B.poser({"sorte": "prete", "titre": "Mail au maçon", "etat": "valide", "plus": {"genre": "mail", "lignes": ["Bonjour"], "mail": {"type": "nouveau", "a": ["jean-pierre.macon@exemple.fr"]}}})
+B.lier(rap, suj, "dans"), B.lier(ml, suj, "dans")
+geste(f="envoye", m=ml)
+L = [c for c in B.lies(suj, "dans", "de")]
+ok("le mail parti, il propose de cocher le rappel qui le demandait", any(c["sorte"] == "question" and "je coche « Envoyer le mail au maçon »" in c["titre"] for c in L), [c["titre"] for c in L])
+ok("et il guette la réponse", any(c["sorte"] == "guet" and "jean pierre macon" in c["titre"] for c in L), [c["titre"] for c in L])
+a1, _ = B.poser({"sorte": "prete", "titre": "Un", "etat": "valide", "plus": {"genre": "texte", "lignes": ["x"]}})
+a2, _ = B.poser({"sorte": "prete", "titre": "Deux", "etat": "valide", "plus": {"genre": "texte", "lignes": ["x"]}})
+geste(f="tard", M=[a1, a2], q="2027-01-12T08:00")
+ok("« Demain matin » reporte tout ce que la notification citait", all(B.chose(x)["debut"] == "2027-01-12T08:00" for x in (a1, a2)))
+D = module.ecran.detail
+ok("les notes que la maison s'écrit ne s'affichent pas", (D("Lié par Skynet. Le portail"), D("Dicté à la voix : « mets un rappel »"), D("à voir : https://exemple.fr/x")) == ("Le portail", "", "à voir"), D("à voir : https://exemple.fr/x"))
+ok("un détail n'est jamais coupé au milieu d'un mot", D("mot " * 60 + "interminable", 100).endswith("mot…"))
+
 print("Tailles, et couper")
 for k in range(60):
     i, _ = B.poser({"sorte": "sujet", "titre": f"Sujet {k} " + "très long " * 9, "etat": "valide"})

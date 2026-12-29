@@ -44,6 +44,13 @@ def vers_ligne(x):
     return dict(r, nombre=max(1, int(q)))
 
 
+def detail(t, n=160):
+    """La note d'une chose, sans ses adresses ni ce que la maison y écrit pour elle-même ; jamais coupée au milieu d'un mot."""
+    t = re.sub(r"\s*:?\s*https?://\S+", "", t)
+    t = re.sub(r"(?:^|(?<=[\n.·]))\s*(?:(?:propos|li|prépar|ajout)é par skynet\.?|dicté à la voix\s*:\s*«[^»]*»\.?)", "", t, flags=re.I).strip(" .·\n") if re.search(r"par skynet|dicté à la voix", t, re.I) else t.strip()
+    return t if len(t) <= n else re.sub(r"\s+\S*$", "", t[:n]).rstrip(" ,;:") + "…"
+
+
 class Ecran:
     def __init__(self, pont):
         self.p, self.c, self.o, self.d = pont, pont.c, pont.o, pont.d
@@ -225,7 +232,7 @@ class Ecran:
 
     def element(self, c, plein=False):
         p, q = c["plus"], lambda s: str(s or "")[:16]
-        x = {"r": c["id"], "s": c["sorte"], "ou": c.get("ou") or "decide", "t": c["titre"], "q": q(c["debut"]), "l": c["lieu"]}
+        x = {"r": c["id"], "s": c["sorte"], "ou": c.get("ou") or "decide", "t": c["titre"].lstrip("! "), "q": q(c["debut"]), "l": c["lieu"]}
         if c["sorte"] == "question":
             x.update(d=p.get("detail"), av=q(c["fin"]), cx=p.get("choix"))
         elif c["sorte"] == "guet":
@@ -234,7 +241,7 @@ class Ecran:
             x.update(g=p.get("genre") or "texte", qu=p.get("question"), av=q(c["fin"]), ch=p.get("choisi"), vu=1 if p.get("vu") or p.get("jete") else 0, so=self.sous(c))
             if p.get("arrive") and not p.get("vu"):
                 x["ou"] = "arrive"
-            if p.get("envoye"):
+            if p.get("envoye") or p.get("choisi"):
                 x["ou"] = "fait"
             if plein:
                 L = p.get("lignes") or []
@@ -258,7 +265,7 @@ class Ecran:
                         x["de"] = o["qui"]
         else:
             n = p.get("detail") or p.get("note") or p.get("bref")
-            x.update(d=str(n)[:160] if n else None)
+            x.update(d=detail(str(n), self.long) if n else None)
             if c["sorte"] == "evenement":
                 x["f"] = q(c["fin"])
             if c["quantite"] is not None:
@@ -345,7 +352,7 @@ class Ecran:
     # ------------------------------------------------------------ les pages
     def sujet(self, c):
         p = c["plus"]
-        x = {"r": c["id"], "s": c["sorte"], "t": c["titre"], "q": (c["debut"] or "")[:16], "f": (c["fin"] or "")[:16], "l": c["lieu"], "a": p.get("adultes"), "e": p.get("enfants"), "but": p.get("but") or p.get("note"), "u": c["ref"], "k": c["source"], "g": p.get("genre")}
+        x = {"r": c["id"], "s": c["sorte"], "t": c["titre"], "q": (c["debut"] or "")[:16], "f": (c["fin"] or "")[:16], "l": c["lieu"], "a": p.get("adultes"), "e": p.get("enfants"), "but": p.get("but") or p.get("note"), "u": c["ref"], "v": p.get("id") if c["source"] == "agenda" else c["ref"] if c["source"] == "sujets" else None, "k": c["source"], "g": p.get("genre")}
         return {k: v for k, v in x.items() if v not in (None, "", 0)}
 
     def morceaux(self, c):
@@ -365,6 +372,8 @@ class Ecran:
         rang = {"a_demander": 0, "prete": 1, "guet": 2, "decide": 3, "fait": 4}
         F = [m for m in R if m["ou"] == "fait"]
         return sorted([m for m in R if m["ou"] != "fait"], key=lambda m: (rang[m["ou"]], m["debut"] or "9")) + sorted(F, key=lambda m: m["maj"] or "", reverse=True)[:8]
+
+    long = 160  # ce qui s'affiche d'un détail : tout, dans la page qu'il a sous les yeux
 
     def page(self, i, ouvert=None, combien=DERNIERS):
         """La page d'un sujet : la fiche et l'échange. ouvert : la chose prête montrée en entier."""
@@ -400,7 +409,8 @@ class Ecran:
         if fin:
             t = f"{nom}, {v} avant {d:%H:%M}"
         elif ur:
-            t = f"{nom} {'demain' if (d.date() - n.date()).days == 1 else 'aujourd’hui'} {v}".replace("’", "'")
+            j = "demain" if (d.date() - n.date()).days == 1 else "aujourd'hui"
+            t = f"{nom} {j} {v}" if nom != s["titre"] else f"{nom} : {v} avant {j}{f' {d:%H:%M}' if a and len(a) > 10 else ''}"
         else:
             t = c["plus"].get("question") if c["plus"].get("arrive") and c["plus"].get("question") else s["titre"]
         so = c["titre"] if g == "question" else ("La liste est prête, " if g == "liste" else "") + self.sous(c)
@@ -438,7 +448,7 @@ class Ecran:
         self.d["notifies"] = dict(list(f.items())[-40:])
         u = len(L) == 1
         return {"id": f"{genre}{n:%m%d%H%M}", "genre": genre, "titre": L[0]["t"] if u else f"{len(L)} choses à voir " + ("ce soir" if genre == "soir" else "maintenant"), "texte": L[0]["so"] if u else "\n".join(t["t"] for t in L[:4]),
-                "sujet": L[0]["s"] if u else "", "element": L[0]["m"] if u else "", "bouton": L[0]["bo"] if u else "Voir", "enceinte": genre == "fin" and any(x["enceinte"] for t, x in D if t in L), "dire": f"{L[0]['t']}." if u else f"Tu as {len(L)} choses à valider dans l'heure."}
+                "sujet": L[0]["s"] if u else "", "element": L[0]["m"] if u else "", "bouton": L[0]["bo"] if u else "Voir", "tous": [t["m"] for t in L][:12], "enceinte": genre == "fin" and any(x["enceinte"] for t, x in D if t in L), "dire": f"{L[0]['t']}." if u else f"Tu as {len(L)} choses à valider dans l'heure."}
 
     def sujets(self, T):
         """« Mes sujets » : tout ce qui est ouvert, le plus proche d'abord."""
@@ -454,7 +464,12 @@ class Ecran:
             nb = lambda o: sum(1 for m in M if m["ou"] == o and not m["plus"].get("vu") and not m["plus"].get("choisi"))
             if c["ref"] == "diners" and not nb("prete"):
                 continue
-            L.append({k: v for k, v in {"r": c["id"], "t": c["titre"], "q": (c["debut"] or "")[:16], "u": c["ref"], "nq": nb("a_demander"), "np": nb("prete"), "ng": nb("guet"), "ur": 1 if U.get(c["id"], {}).get("ur") else 0}.items() if v})
+            L.append({k: v for k, v in {"r": c["id"], "t": c["titre"], "q": (c["debut"] or "")[:16], "u": c["ref"], "v": c["plus"].get("id"), "nq": nb("a_demander"), "np": nb("prete"), "ng": nb("guet"), "pr": min([m["debut"][:16] for m in M if m["ou"] == "decide" and (m["debut"] or "") > n.isoformat()] or [""]), "ur": 1 if U.get(c["id"], {}).get("ur") else 0}.items() if v})
+        for c in self.b.choses("prete", n=200):  # prêt sans sujet : sa propre page, ou celle du rappel qu'il sert
+            if c["etat"] == "valide" and not any(c["plus"].get(k) for k in ("vu", "choisi", "envoye", "jete")):
+                s = self.e.s.tete(c["id"])
+                if s["etat"] == "valide" and s["sorte"] not in TETES and not any(x["r"] == s["id"] for x in L):
+                    L.append({k: v for k, v in {"r": s["id"], "t": s["titre"].lstrip("! "), "np": 1, "ur": 1 if U.get(s["id"], {}).get("ur") else 0}.items() if v})
         return sorted(L, key=lambda x: x.get("q") or "9")[:60]
 
     # ------------------------------------------------------------ publier : deux capteurs, seulement quand quelque chose a bougé
@@ -484,6 +499,7 @@ class Ecran:
             for k, i in enumerate(dict.fromkeys(x for x in suite if x)):
                 vis = [t["m"] for t in T if t["s"] == i][:1]
                 for plein, conv in ((el if i == ouv and el else vis[0] if vis else None, DERNIERS + 20 * (i == ouv and bool(self.d.get("loin")))), (el if i == ouv else None, 2), (None, 1), (None, 0)):
+                    self.long = 700 if i == ouv and conv else 160
                     x, C = self.page(i, plein, max(conv, 1))
                     if not x:
                         break
@@ -498,7 +514,7 @@ class Ecran:
                         break
                 if reste < 900:
                     break
-            a = {"friendly_name": "Skynet · tuiles", "icon": "mdi:head-lightbulb-outline", "actif": True, "tuiles": T, "sujets": S, "notif": self.d.get("notif") or {}, "dites": (self.d.get("dites_e") or [])[-10:]}
+            a = {"friendly_name": "Skynet · tuiles", "icon": "mdi:head-lightbulb-outline", "actif": True, "tuiles": T, "sujets": S, "notif": self.d.get("notif") or {}, "pris": [c["plus"]["mail"]["ref"] for c in self.b.choses("prete") if c["etat"] == "valide" and not c["plus"].get("vu") and (c["plus"].get("mail") or {}).get("ref")][:40], "dites": (self.d.get("dites_e") or [])[-10:]}
             while len(json.dumps(a, ensure_ascii=False).encode()) > TAILLE and a["sujets"]:
                 a["sujets"].pop()
             b = {"friendly_name": "Skynet · pages", "icon": "mdi:file-document-outline", "actif": True, "ouverte": ouv, "element": el or "", "pages": P, "echanges": E}
@@ -565,6 +581,8 @@ class Ecran:
 
     def g_tard(self, m):
         """« Plus tard » : c'est lui qui dit quand. Au-delà de la limite, la limite gagne : la tuile revient la veille."""
+        if isinstance(m.get("M"), list):  # « Demain matin » sous la notification du soir : tout ce qu'elle citait
+            return any([self.g_tard({"m": i, "q": m.get("q")}) for i in m["M"][:12]])
         c = self._prete(m)
         try:
             q = dt.datetime.fromisoformat(str(m.get("q"))[:16])
@@ -648,11 +666,15 @@ class Ecran:
         self._plus(c, envoye=self.b.maintenant(), vu="9")
         self.b.poser({"id": c["id"], "etat": "fait"}, qui="lui")
         t, a = self.e.s.tete(c["id"]), [str(x) for x in (c["plus"].get("mail") or {}).get("a") or []]
-        qui = (self.b.par_ref("mails", (c["plus"].get("mail") or {}).get("ref") or "") or {}).get("qui") or (a[0].split("@")[0].replace(".", " ") if a else "")
-        if qui and t and t["id"] != c["id"] and not any(g["etat"] == "valide" and g["plus"].get("ou") == "mail" for g in self.b.lies(t["id"], "dans", "de") if g["sorte"] == "guet"):
+        qui = (self.b.par_ref("mails", (c["plus"].get("mail") or {}).get("ref") or "") or {}).get("qui") or (re.sub(r"[._-]+", " ", a[0].split("@")[0]) if a else "")
+        if qui and t and t["id"] != c["id"] and not any(g["etat"] == "valide" and (g["sorte"] == "attente" or g["sorte"] == "guet" and g["plus"].get("ou") == "mail") for g in self.b.lies(t["id"], "dans", "de")):
             f = (self.b.horloge() + dt.timedelta(days=7)).replace(hour=19, minute=30)
             i, _ = self.b.poser({"sorte": "guet", "titre": f"La réponse de {qui}"[:160], "etat": "valide", "fin": f.isoformat()[:16], "plus": {"ou": "mail", "mots": qui, "alors": "voir ce que ça change"}})
             self.b.lier(i, t["id"], "dans")
+        for r in self.b.lies(t["id"], "dans", "de") if t and t["id"] != c["id"] else []:  # le rappel qui disait de l'écrire : à lui de dire s'il est réglé
+            if r["sorte"] == "rappel" and r["etat"] == "valide" and re.match(r"(?:r?envoyer|(?:re|r)?écrire|répondre|transmettre)\b", r["titre"].lower()):
+                i, _ = self.b.poser({"sorte": "question", "titre": f"Le mail est parti : je coche « {r['titre']} » ?"[:160], "etat": "valide", "source": "envoi", "ref": "coche/" + r["id"], "plus": {"choix": ["Oui", "Non"]}})
+                self.b.lier(i, t["id"], "dans")
         return True
 
     def g_recette(self, m):

@@ -1,3 +1,12 @@
+# 0.64.0
+
+- L'écran de la nouvelle tête : deux capteurs, `sensor.skynet_cerveau_tete` (les tuiles, les sujets, la notification) et `sensor.skynet_cerveau_pages` (la page ouverte et ses échanges). Tête éteinte, ils sont vides et rien ne change.
+- Tout entre dans les sujets : missions, affaires, réponses aux mails, recettes, ce qui attend une réponse.
+- La tuile change de couleur la veille ; à 19:30, une seule notification qui regroupe ; une autre dans la dernière heure.
+- « Décider » : chaque ligne écrite s'annule ou se remet seule, sans toucher aux autres.
+- Listes, choix, mails et textes prêts, retouchés au doigt ou en parlant. Un mail envoyé : la réponse est guettée, et le rappel qui le demandait se propose à cocher.
+- Guetter une réponse, un prix, une promo ou une date : sans nouvelle au bout du délai, une question, jamais le silence.
+
 # 0.63.2
 
 - La nouvelle tête, une fois allumée, prend aussi « quelqu'un vient », « on sort » et « on annule » : l'heure et le nombre se demandent avant de noter.

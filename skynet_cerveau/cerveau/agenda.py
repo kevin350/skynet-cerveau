@@ -133,7 +133,8 @@ class Agenda:
     def dire(self, e):
         n = (e.get("a") or 0) + (e.get("e") or 0)
         if e["t"] == "r":
-            return "On reçoit " + (e.get("q") or (f"{n} personne{'s' if n > 1 else ''}" if n else "du monde"))
+            q = str(e.get("q") or "")
+            return "On reçoit " + ((q[:1].lower() + q[1:] if re.match(r"(?:Les?|La|Des|Une?|Mes|Mon|Ma|Nos|Notre)\s|L['’]", q) else q) or (f"{n} personne{'s' if n > 1 else ''}" if n else "du monde"))
         return EV[e["t"]] + (f" : {e['q']}" if e.get("q") else "")
 
     def detail(self, e):

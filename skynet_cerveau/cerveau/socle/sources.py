@@ -560,7 +560,8 @@ class Agenda(Porteur):
         if z == d["j"] and (nuits or d.get("fi") and h and d["fi"] <= h):
             z = (dt.date.fromisoformat(d["j"]) + dt.timedelta(days=nuits or 1)).isoformat()
         t = d.get("q") or ""
-        c = {"sorte": "evenement", "titre": f"{self.GENRE.get(d.get('t'), 'Agenda')} {t}".strip(), "etat": "valide" if i.get("status") == listes.OUVERT else "fait", "ref": i["uid"], "confiance": DIT,
+        dit = t[:1].lower() + t[1:] if d.get("t") == "r" and re.match(r"(?:Les?|La|Des|Une?|Mes|Mon|Ma|Nos|Notre)\s|L['’]", t) else t  # « On reçoit les cousins »
+        c = {"sorte": "evenement", "titre": f"{self.GENRE.get(d.get('t'), 'Agenda')} {dit}".strip(), "etat": "valide" if i.get("status") == listes.OUVERT else "fait", "ref": i["uid"], "confiance": DIT,
              "debut": d["j"] + ("T" + h if h else ""), "fin": z + ("T" + d["fi"] if d.get("fi") else ""), "lieu": d.get("l") or None, "qui": t or None,
              "plus": {a: b for a, b in {"genre": d.get("t"), "adultes": d.get("a"), "enfants": d.get("e"), "invites": inv, "note": d.get("n"), "repas": d.get("rp"), "id": d.get("id"), "_l": l}.items() if b}}
         c["_contient"] = [("rappels", u) for u in d.get("ra") or [] if isinstance(u, str)]
