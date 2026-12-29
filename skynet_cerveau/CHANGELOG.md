@@ -1,5 +1,6 @@
 # 0.67.0
 
+- « Décider » modifie aussi : jour, heure et texte d'un rappel ou d'une chose de l'agenda ; nom, quantité et magasin d'un article. La même ligne reste, « Annuler » la défait en entier.
 - Une question mise de côté en parlant ne revient plus en tuile dans la foulée : elle attend la veille du jour où ça presse, ou le rappel demandé pour elle.
 - Un rappel déplacé se dit « Rappel déplacé », ce n'est plus l'événement qui semble bouger. Une fête garde son nom, sans « On reçoit » devant.
 

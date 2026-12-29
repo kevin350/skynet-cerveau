@@ -14,7 +14,7 @@ from socle import entrer
 from socle.esprit import FICHE, modeles
 from socle.guetter import Guetteur
 from socle.moment import Moment
-from socle.sources import cle, dire_quantite
+from socle.sources import UNITES, cle, dire_quantite
 from socle.sujet import TETES
 
 TUILES, PAGES = "sensor.skynet_cerveau_tete", "sensor.skynet_cerveau_pages"
@@ -360,7 +360,15 @@ class Ecran:
         return "Réponse prête à relire" if p.get("arrive") else "Mail prêt à relire" if g == "mail" else "Texte prêt à copier"
 
     # ------------------------------------------------------------ un échange, avec ce qui a vraiment été fait
-    def echange(self, r):
+    def modifiable(self, c, g):
+        """Ce que « Modifier » montre pour cette ligne : l'état d'aujourd'hui, pas celui du jour où elle a été écrite."""
+        if c["sorte"] == "article":
+            k = UNITES.get(cle(c["unite"])) if c["unite"] else None
+            q = c["quantite"] if c["unite"] else None
+            return {a: b for a, b in {"k": "a", "t": c["titre"] if g["verbe"] == "ajouter" else None, "q": q * k[1] if k and q is not None else q, "u": k[0] if k else c["unite"], "n": None if q is not None else c["plus"].get("nombre") or 1, "m": g.get("range") or "D"}.items() if b is not None}
+        return {"k": "r" if c["sorte"] == "rappel" else "e", "t": (c["titre"] if c["sorte"] == "rappel" else c["qui"] or c["titre"]).lstrip("! "), "q": (c["debut"] or "")[:16]}
+
+    def echange(self, r, der=False):
         """r : une ligne de la conversation. Le fait est relu dans les lots, jamais recopié de ce qui était prévu."""
         k = r["corps"]
         x = {"n": r["n"], "le": r["le"][:16], "lui": r["lui"][:600]}
@@ -385,12 +393,20 @@ class Ecran:
                 x["reponse"] = self.lots.dire(lot)
             V = self.lots.vue(lot)["lignes"]
             ne = {g["n"]: g.get("ne") for g in L["gestes"] if g["verbe"] == "ajouter"}
+            G = {g["n"]: g for g in L["gestes"]}
             for g in V:
                 if not g.get("ok") or g.get("remis") or L["etat"] in ("pret", "en_cours") and g["e"] == "a_faire":
                     continue
                 c = self.b.chose(ne[g["n"]]) if ne.get(g["n"]) else None
                 off = g["e"] == "defait" or L["etat"] == "annule" or bool(c and c["etat"] == "retire")  # partie avec ce qui la contenait
                 F.append({a: b for a, b in {"t": self.e.mot(g, auj), "lot": lot, "n": g["n"], "off": 1 if off else 0, "non": (g.get("r") or "pas écrit") if g["e"] in ("rate", "bloque") else "", "re": 1 if g["e"] == "rate" else 0}.items() if b})
+                j = self.lots.lire((G[g["n"]].get("corrige") or [""])[-1]) if not off else None
+                if j and j["etat"] in ("pret", "en_cours"):
+                    F[-1]["mw"] = 1
+                elif j and j["etat"] != "verifie":
+                    F[-1]["mr"] = (j["gestes"][0]["raison"] or "pas écrit")[:120]
+                if der and not off and len(V) <= 15 and g["e"] in ("fait", "deja") and L["etat"] in ("verifie", "partiel") and (c1 := self.lots.touchee(L, G[g["n"]])):
+                    F[-1]["md"] = self.modifiable(c1, self.lots.corrigee(G[g["n"]]))
             if L["etat"] in ("verifie", "partiel", "annule"):
                 for t in k.get("entraine") or [] if lot == k["lots"][0] else []:
                     c = next((v for a, v in ENTRAINES.items() if t.startswith(a)), None)
@@ -582,8 +598,8 @@ class Ecran:
             P, E, reste = {}, {}, TAILLE - 500
             suite = [ouv] + [t["s"] for t in T if t.get("ur")] + [t["s"] for t in T] + [s["r"] for s in S[:12]]
             taille = lambda x: len(json.dumps(x, ensure_ascii=False).encode()) + 24
-            for e in ([] if ouv else self.recents()):  # l'échange général : les dernières choses dites, d'où qu'elles viennent
-                x = self.echange(e)
+            for z, e in enumerate([] if ouv else self.recents()):  # l'échange général : les dernières choses dites, d'où qu'elles viennent
+                x = self.echange(e, z == 0)
                 if taille(x) < reste - 4000:
                     E[str(e["n"])] = x
                     reste -= taille(x)
@@ -595,7 +611,7 @@ class Ecran:
                     x, C = self.page(i, plein, max(conv, 1), av if conv else None)
                     if not x:
                         break
-                    C = {str(e["n"]): self.echange(e) for e in C} if conv else {}
+                    C = {str(e["n"]): self.echange(e, i == ouv and e is C[-1]) for e in C} if conv else {}
                     if not conv:
                         x.update(conv=[], M=x["M"][:24], plus=1)
                     t = taille(x) + sum(taille(v) for a, v in C.items() if a not in E)
@@ -889,11 +905,62 @@ class Ecran:
         i, n = str(m.get("lot") or ""), m.get("n")
         if n in ENTRAINES.values():
             return self._entraine(i, n, "non")
-        a = self.lots.annuler(i, [n] if isinstance(n, int) else None)
+        a = isinstance(n, int) and self.lots.defaire_corrigee(i, n) or self.lots.annuler(i, [n] if isinstance(n, int) else None)
         if not a:
             return False
         self._devant(a)
         return True, a
+
+    def g_modifier(self, m):
+        """0.67.0 : « Modifier » sous une ligne faite. t : le texte ou l'article ; q : le moment (rappel, agenda) ou la quantité, u ; n9 : le nombre ; m : « D » ou « B »."""
+        i, n = str(m.get("lot") or ""), m.get("n")
+        L = self.lots.lire(i)
+        g = next((g for g in (L or {}).get("gestes") or [] if g["n"] == n), None)
+        c = self.lots.touchee(L, g) if g else None
+        if not c:
+            return False
+        a, d, t = self.modifiable(c, self.lots.corrigee(g)), {}, re.sub(r"\s+", " ", str(m.get("t") or "")).strip()[:120]
+        if t and t != a.get("t"):
+            d["titre"] = ("! " if c["titre"].startswith("! ") else "") + t[0].upper() + t[1:] if c["sorte"] != "evenement" else t
+        if c["sorte"] == "article":
+            if d.get("titre") and any(cle(x["titre"]) == cle(t) and x["id"] != c["id"] for x in self.b.choses("article", etats=("valide",))):
+                return False  # déjà dans la liste : pas deux lignes du même nom
+            if isinstance(m.get("q"), (int, float)) and m["q"] > 0 and m["q"] != a.get("q"):
+                d.update(quantite=m["q"], unite=a.get("u") or "")
+            elif isinstance(m.get("n9"), int) and 0 < m["n9"] <= 99 and m["n9"] != a.get("n"):
+                d["nombre"] = m["n9"]
+            if m.get("m") in ("D", "B") and m["m"] != a["m"]:
+                d["ou"] = m["m"]
+        elif m.get("q") and str(m["q"])[:16] != a["q"]:
+            try:
+                q = dt.datetime.fromisoformat(str(m["q"])[:16])
+            except ValueError:
+                return False
+            if q.date() < self.n().date():
+                return False
+            d["quand"] = str(m["q"])[:16]
+            if c["sorte"] == "evenement" and c["fin"] and len(c["fin"]) > 10 and len(c["debut"] or "") > 10 and len(d["quand"]) > 10:  # il garde sa durée
+                f = q + (dt.datetime.fromisoformat(c["fin"][:16]) - dt.datetime.fromisoformat(c["debut"][:16]))
+                if c["fin"][:10] == c["debut"][:10] and f.date() == q.date():
+                    d["fin"] = f.isoformat(timespec="minutes")
+        if not d:
+            return True
+        j = self.lots.corriger(i, n, d)
+        if j is None:
+            return False
+        if not j:
+            return True
+        if d.get("quand"):
+            s = self.e.s.tete(c["id"])
+            if s and s["id"] == c["id"]:
+                self.e.decaler(s, d["quand"])
+                X, e = self.e.entraine({"verbe": "changer", "quand": d["quand"], "fin": d.get("fin")}, c), self._echange_de(i)
+                if e and g.get("maison"):
+                    self.e.s.corps(e, lambda k: k.update(entraine=X))
+            elif s and c["sorte"] == "rappel":
+                self.e.au_rappel(s, dict(d, titre=d.get("titre") or c["titre"]), c)
+        self._devant(j)
+        return True, j
 
     def g_remettre(self, m):
         i, n = str(m.get("lot") or ""), m.get("n")

@@ -540,13 +540,65 @@ class Lots:
                 elif e.get("fait"):
                     (b.delier if e["f"] == "lier" else b.lier)(*e["fait"], e["sorte"], source="lui", lot=L["id"] + "a")
 
+    def corriger(self, id, n, d):
+        """0.67.0 : une ligne déjà faite, modifiée du doigt sous « Décider » (d : titre, quand, fin, quantite, unite, nombre, ou). → le lot qui l'écrit, "" si rien ne change, None si c'est impossible."""
+        L = self.lire(id)
+        g = next((g for g in (L or {}).get("gestes") or [] if g["n"] == n and g["etat"] in ("fait", "deja")), None)
+        c = self.touchee(L, g) if g else None
+        if not c or L["etat"] not in ("verifie", "partiel"):
+            return None
+        i = self.preparer("Modifier : " + c["titre"], [dict(d, verbe="changer", id=c["id"])], sujet=L["sujet"], direct=True)
+        etat = self.lire(i)["gestes"][0]["etat"]
+        if etat != "a_faire":
+            self.abandonner(i, "skynet")
+            return "" if etat == "deja" else None
+        g["corrige"] = (g.get("corrige") or []) + [i]
+        self.ecrire(L)
+        return i
+
+    def touchee(self, L, g):
+        """La chose encore ouverte que cette ligne a ajoutée ou changée. None si elle n'est plus là, ou si elle vit dans une autre."""
+        c = self.b.chose(self._id_de(L, f"n:{g['n']}") or "") if g["verbe"] == "ajouter" else self.b.chose(g.get("id") or "") if g["verbe"] == "changer" else None
+        return c if c and c["etat"] == "valide" and c["ref"] and "/" not in c["ref"] and c["sorte"] in ("rappel", "evenement", "article") else None
+
+    def corrigee(self, g):
+        """La ligne telle qu'il l'a modifiée, une fois écrit pour de bon."""
+        for i in g.get("corrige") or []:
+            x = self.lire(i)
+            z = x["gestes"][0] if x and x["etat"] in ("verifie", "partiel") else None
+            if not z or z["etat"] not in ("fait", "deja"):
+                continue
+            if z.get("quantite") is not None or z.get("nombre"):
+                g = {k: v for k, v in g.items() if k not in ("quantite", "unite", "nombre")}
+            g = dict(g, **{k: z[k] for k in ("titre", "quand", "fin", "quantite", "unite", "nombre", "ou") if z.get(k) not in (None, "")})
+            if z.get("ou"):
+                g["range"] = z["ou"]
+        return g
+
+    def defaire_corrigee(self, id, n):
+        """« Annuler » sur une ligne qu'il avait modifiée : elle repart en entier. → le lot à écrire, ou None pour le chemin ordinaire."""
+        L = self.lire(id)
+        g = next((g for g in (L or {}).get("gestes") or [] if g["n"] == n and g.get("corrige")), None)
+        c = self.touchee(L, g) if g else None
+        if not c:
+            return None
+        if c["sorte"] == "article" and g["verbe"] == "ajouter":  # renommé, il a pu changer de numéro dans la liste
+            return self.preparer("Retirer " + c["titre"], [{"verbe": "retirer", "id": c["id"]}], sujet=L["sujet"], direct=True)
+        for i in g["corrige"]:  # ce que sa propre retouche a écrit n'est pas le changement de quelqu'un d'autre
+            for e in (self.lire(i) or {"plus": {}})["plus"].get("envers") or []:
+                for o in L["plus"].get("envers") or []:
+                    if e["v"] == o["v"] == "changer" and (e["l"], e.get("u")) == (o["l"], o.get("u")):
+                        o["si"] = e["si"]
+        self.ecrire(L)
+        return None
+
     def remettre(self, id, n):
         """Une ligne défaite que finalement il veut : le même geste, dans un lot neuf. → son numéro, ou None."""
         L = self.lire(id)
         S = [g for g in (L or {}).get("gestes") or [] if g["n"] == n and (g["etat"] == "defait" or L["etat"] == "annule" or g.get("ne") and (self.b.chose(g["ne"]) or {}).get("etat") == "retire")]
         if not S:
             return None
-        G = [{k: (self._id_de(L, v) or "" if isinstance(v, str) and v.startswith("n:") else v) for k, v in g.items() if k in CHAMPS} for g in S]
+        G = [{k: (self._id_de(L, v) or "" if isinstance(v, str) and v.startswith("n:") else v) for k, v in self.corrigee(g).items() if k in CHAMPS} for g in S]
         i = self.preparer(L["demande"], G, sujet=L["sujet"], direct=True)
         x, c = self.lire(i), self.b.chose(self._id_de(L, f"n:{n}") or "")
         if c and c["ref"] and "/" not in str(c["ref"]):  # la même chose revient : ce que le sujet contenait la suit
@@ -603,7 +655,7 @@ class Lots:
         """Ce que l'écran unique montre : des lignes, groupées, retouchables. Le même format pour tout."""
         L = self.lire(id)
         G, F = [], L["plus"].get("faites") or {}
-        for g in L["gestes"]:
+        for g in map(self.corrigee, L["gestes"]):
             O = [o for o in L["plus"].get("ops") or [] if g["n"] in o["gs"]] if L["etat"] == "en_cours" else []
             c = self.b.chose(g["id"]) if g.get("id") and not str(g["id"]).startswith("n:") else None
             p = g.get("prix_vu") or {}
