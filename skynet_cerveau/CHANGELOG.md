@@ -1,3 +1,7 @@
+# 0.63.2
+
+- La nouvelle tête, une fois allumée, prend aussi « quelqu'un vient », « on sort » et « on annule » : l'heure et le nombre se demandent avant de noter.
+
 # 0.63.1
 
 - Un contrôle à blanc atteint bien la nouvelle tête.

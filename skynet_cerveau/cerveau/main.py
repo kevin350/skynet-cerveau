@@ -58,7 +58,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.63.1"
+VERSION = "0.63.2"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -11047,6 +11047,8 @@ class Cerveau:
                 break
             d = d if d and d["type"] in ("noter", "planning", "manque") else {"type": "manque", "quoi": "tout"}
         d = d or agenda.comprendre(t, n, a, at or None)
+        if d and d["type"] in ("noter", "manque", "retirer") and self.pont.pour_la_tete(texte):  # 0.63.2 : quelqu'un vient, on sort, on annule : la tête demande ce qui manque et range tout ce qui va avec
+            return None
         if at:
             self.etat["agenda_attend"] = {}
         av = self.etat.get("agenda_avant") or {}

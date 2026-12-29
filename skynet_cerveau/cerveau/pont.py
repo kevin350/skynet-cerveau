@@ -67,6 +67,9 @@ class Pont:
     def tete_actif(self):
         return bool(self.actif() and self.d.get("tete") and getattr(self, "e", None))
 
+    def pour_la_tete(self, texte):
+        return self.tete_actif() or bool(re.match(r"ESSAI[\s:,–-]*TETE ", texte))
+
     def regler_tete(self, oui):
         self.d["tete"] = bool(oui)
         self.d.pop("attend", None)
