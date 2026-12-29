@@ -80,7 +80,7 @@ ok("les deux réponses repartent ensemble", y == "Un plat ? Gratin ; Un dessert 
 ok("après, plus rien n'est attendu", P.toucher("Glace") is None)
 
 print("Quelqu'un l'attend")
-rendre.append(lambda D: {"decide": True, "gestes": [{"verbe": "changer", "ref": ref(D, "Appeler Paul"), "quand": "2027-01-04T18:00", "il_l_a_dit": True, "attend": "Paul"}], "aller": "Garage à Bourgoin", "ordres": ["ouvre les volets"]})
+rendre.append(lambda D: {"decide": True, "gestes": [{"verbe": "changer", "ref": ref(D, "Appeler Paul"), "quand": "2027-01-04T18:00", "il_l_a_dit": True, "attend": "Paul"}], "aller": "Garage à Lyon", "ordres": ["ouvre les volets"]})
 r = dire("je file décale Paul et ouvre les volets")
 ok("rien ne bouge avant sa réponse", not r["_lot"] and "Paul t'attend" in r["essentiel"] + r["texte"] and r["choix"][1] == "On voit ce soir" and r["ordre"] == {"phrase": "ouvre les volets", "clair": True}, r)
 y = P.toucher(r["choix"][0])

@@ -127,7 +127,7 @@ ok("deux questions, quatre réponses, le compteur suit", len(x["questions"][0]["
 y = P.toucher("À propos de tes questions : 19:00 ; 3 adultes et 1 enfant")
 ok("ses réponses repartent ensemble", y == "À quelle heure ? 19:00 ; Vous serez combien ? 3 adultes et 1 enfant", y)
 rendre.append({"sujet": "n:1", "decide": True, "gestes": [dict(R, adultes=3, enfants=1), {"verbe": "ajouter", "sorte": "rappel", "titre": "Sortir la table", "quand": "2027-01-23T15:00", "vers": "n:1", "il_l_a_dit": True}, {"verbe": "ajouter", "sorte": "achat", "titre": "Jus de pomme", "vers": "n:1", "il_l_a_dit": True}],
-               "pret": [{"titre": "Le repas", "genre": "liste", "lignes": ["Carottes 1 kg", "Lait ×3", "Olives (Biocoop)"], "question": "J'ajoute ?", "montrer": "2026-12-30T08:00", "avant": "2026-12-31T12:00"}], "aller": "Garage à Bourgoin"})
+               "pret": [{"titre": "Le repas", "genre": "liste", "lignes": ["Carottes 1 kg", "Lait ×3", "Olives (Biocoop)"], "question": "J'ajoute ?", "montrer": "2026-12-30T08:00", "avant": "2026-12-31T12:00"}], "aller": "Garage à Lyon"})
 r = dire(y)
 x = G()["echanges"][str(r["_tete"])]
 ok("en route : rien n'est dit fait", x.get("w") and not x.get("fait") and x["aller"]["u"].startswith("https://waze.com/ul?q=Garage"), x)
