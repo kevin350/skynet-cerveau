@@ -441,8 +441,11 @@ class Esprit:
         dort = lambda x: x["plus"].get("range") or x["plus"].get("tard") and str(x["debut"] or "")[:16] > n.isoformat()[:16]
         remis = None if neuf else next((x for x in self.b.lies(sujet, "dans", "de") if x["sorte"] in ("prete", "question") and x["etat"] in OUVERTS and dort(x)), None)
         for c in L:
-            a = next((x for x in self.b.lies(sujet, "dans", "de") if x["sorte"] == c["sorte"] and x["etat"] in OUVERTS and (cle(x["titre"]) == cle(c["titre"]) or c["sorte"] != "question" and self.pareil(x, c))), None)
+            X = [x for x in self.b.lies(sujet, "dans", "de") if x["sorte"] == c["sorte"] and x["etat"] in OUVERTS]
+            a = next((x for x in X if cle(x["titre"]) == cle(c["titre"])), None) or next((x for x in X if c["sorte"] != "question" and self.pareil(x, c)), None)
             p = dict(a["plus"], **c["plus"]) if a else c["plus"]
+            if a and c["plus"].get("lignes") and c["plus"]["lignes"] != a["plus"].get("lignes"):  # 0.65.2 : ce qui décrivait l'ancien contenu part avec lui
+                p = {k: v for k, v in p.items() if k in c["plus"] or k not in ("W", "tx", "resume", "suppose", "contexte", "choisi")}
             if neuf:
                 p = {k: v for k, v in p.items() if k not in ("range", "tard")}
             x = dict(c, plus=p, **({"id": a["id"], "titre": a["titre"]} if a else {}))  # rendu sans son contenu : l'ancien reste
@@ -458,7 +461,7 @@ class Esprit:
     def pareil(a, c):
         if c["sorte"] == "prete" and not c["plus"].get("lignes") and a["plus"].get("lignes"):  # nommé sans son contenu : c'est celui qui existe
             return a["plus"].get("genre") == c["plus"].get("genre")
-        A, C = set(cle(a["titre"]).split()), set(cle(c["titre"]).split())
+        A, C = (({m for m in cle(x["titre"]).split() if not m.isdigit() and m not in ("modele", "modeles", "choix", "idee", "idees")}) for x in (a, c))  # « 3 modèles » ne dit pas lesquels
         return len(A & C) >= 2 and len(A & C) >= 0.6 * min(len(A), len(C)) and a["plus"].get("genre") == c["plus"].get("genre")
 
     def parentheses(self, lot):

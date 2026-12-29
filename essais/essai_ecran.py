@@ -405,6 +405,19 @@ B.lier(B.poser({"sorte": "achat", "titre": "Patin découverte réglable 25-32 po
 E.redresser()
 ok("déjà noté à acheter : le choix est réglé, l'autre reste", B.chose(faux)["plus"].get("choisi") == "Patin découverte réglable 25-32" and not B.chose(deux)["plus"].get("choisi"), B.chose(faux)["plus"])
 ok("une référence n'est jamais une quantité", module.ecran.vers_ligne("Patin 25-32 · 19,99 € · " + LIEN)["nombre"] == 1 and module.ecran.vers_ligne("Patin 9038914")["nombre"] == 1 and module.ecran.vers_ligne("Lait 2")["nombre"] == 2)
+from socle import entrer as EN
+mis = {"id": "mzz", "statut": "prete", "titre": "Gants : 3 modèles", "forme": "choix", "le": "2027-01-10T10:00", "resume": "Trois styles", "propositions": [{"titre": "Gant A", "budget": "10 €"}, {"titre": "Gant B", "budget": "20 €"}, {"titre": "Gant C", "budget": "30 €"}]}
+EN.missions(B, [mis], None, {"mzz": pat})
+gz = B.par_ref("entrer", "m/mzz")
+P.e.garder({"pret": [{"titre": "Gants : 3 modèles", "genre": "choix", "lignes": ["Gant D · 15 €"]}]}, B.chose(pat))
+ok("il fait changer le choix en parlant : l'ancien résumé part", B.chose(gz["id"])["plus"]["lignes"] == ["Gant D · 15 €"] and "resume" not in B.chose(gz["id"])["plus"], B.chose(gz["id"])["plus"])
+EN.missions(B, [mis], None, {"mzz": pat})
+ok("un redémarrage ne ramène pas les anciens modèles", B.chose(gz["id"])["plus"]["lignes"] == ["Gant D · 15 €"] and "resume" not in B.chose(gz["id"])["plus"], B.chose(gz["id"])["plus"])
+B.poser({"id": gz["id"], "etat": "abandonne"})
+EN.missions(B, [mis], None, {"mzz": pat})
+ok("laissé : il ne revient pas", B.chose(gz["id"])["etat"] == "abandonne")
+EN.missions(B, [dict(mis, propositions=[{"titre": "Gant E", "budget": "12 €"}])], None, {"mzz": pat})
+ok("une recherche vraiment refaite, elle, revient", B.chose(gz["id"])["etat"] == "valide" and B.chose(gz["id"])["plus"]["lignes"] == ["Gant E · 12 €"], B.chose(gz["id"]))
 AVANT = getattr(c, "par_la_base", None)
 c.par_la_base = lambda qid, t, n, tot, ctx=None: {"texte": "Ça marche."}
 geste(f="page", i=pat)

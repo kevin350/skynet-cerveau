@@ -2,6 +2,9 @@
 
 Chaque chose est reconnue par sa référence d'origine : relire deux fois ne double rien. Ce qui n'a pas de sujet sûr reste sur le rappel
 qui l'a demandé, sinon en devient un. Une fois tout repris, les anciens morceaux ne servent plus."""
+import hashlib
+import json
+
 from .base import DEDUIT, OUVERTS, PROUVE
 from .sources import cle
 
@@ -38,10 +41,19 @@ def sur(m, s):
     return bool(mots(m["qui"]) & S or S and mots(s["titre"]) <= A or len(A & S) >= 2)
 
 
+DIT = ("lignes", "genre", "question", "resume", "suppose", "contexte")  # ce que la conversation peut changer d'une chose prête
+
+
 def _ranger(base, x, ou, nom=""):
-    a = base.par_ref(x["source"], x["ref"])
+    a, src = base.par_ref(x["source"], x["ref"]), ""
+    if x["sorte"] == "prete" and x["plus"].get("genre") != "recettes":
+        src = hashlib.md5(json.dumps(x["plus"].get("lignes") or [], ensure_ascii=False).encode()).hexdigest()[:10]
+        x = dict(x, plus=dict(x["plus"], src=src))
     if a and x.get("plus") is not None:
         neuf = a["plus"].get("lignes") != x["plus"].get("lignes") or a["plus"].get("R") != x["plus"].get("R") and x["plus"].get("genre") != "recettes"  # refaite : il ne l'a pas encore vue
+        if neuf and src and a["plus"].get("src") == src:  # 0.65.2 : la recherche n'a pas bougé, c'est lui qui l'a fait changer en parlant : ce qui en est sorti reste
+            neuf = False
+            x = dict(x, plus={k: v for k, v in dict(x["plus"], **{k: a["plus"].get(k) for k in DIT}).items() if v})
         garde = {k: a["plus"][k] for k in SES_GESTES if k in a["plus"] and not (neuf and k in ("vu", "range", "W", "tx", "choisi", "jete"))}
         x = dict(x, plus=dict(garde, **{k: v for k, v in x["plus"].items() if k != "choisi" or v}))
         if a["etat"] in ("fait", "abandonne") and not neuf:
