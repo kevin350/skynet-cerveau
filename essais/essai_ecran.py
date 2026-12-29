@@ -298,7 +298,99 @@ D = module.ecran.detail
 ok("les notes que la maison s'écrit ne s'affichent pas", (D("Lié par Skynet. Le portail"), D("Dicté à la voix : « mets un rappel »"), D("à voir : https://exemple.fr/x")) == ("Le portail", "", "à voir"), D("à voir : https://exemple.fr/x"))
 ok("un détail n'est jamais coupé au milieu d'un mot", D("mot " * 60 + "interminable", 100).endswith("mot…"))
 
+print("0.65.0 : la conversation reste où il parle, « Plus tard » range, un report dit est tenu")
+notes = []
+c.noter_page, c.fin_en_cours = (lambda e, n: notes.append(e)), (lambda: None)
+H[0] = dt.datetime(2027, 1, 13, 10, 0, tzinfo=PARIS)
+Q = lambda t, **p: B.poser({"sorte": "prete", "titre": t, "etat": "valide", "plus": dict({"genre": "choix", "lignes": ["Un · ≈ 70 €", "Deux · ≈ 45 €"]}, **p)})[0]
+ou = lambda i: next((t for t in T()["tuiles"] if t["m"] == i), None)
+hache = B.poser({"sorte": "sujet", "titre": "La hache", "etat": "valide"})[0]
+jard = B.poser({"sorte": "sujet", "titre": "Jardinerie, bois et sel", "etat": "valide"})[0]
+h1 = Q("Trois haches")
+B.lier(h1, hache, "dans")
+E.sales = True
+E.publier()
+ok("la tuile est là", ou(h1), T()["tuiles"])
+geste(f="page", i=hache, m=h1)
+rendre.append(lambda D: {"sujet": ref(D, "Jardinerie, bois et sel"), "decide": True, "ranger": "oui", "gestes": [{"verbe": "ajouter", "sorte": "note", "titre": "Regarder une hache sur place", "il_l_a_dit": True}]})
+dire("je vais à la jardinerie bois et sel bientôt je regarderai là-bas", hache)
+p = G()["pages"][hache]
+x = G()["echanges"].get(str((p["conv"] or [0])[-1])) or {}
+ok("rangée dans un autre sujet, la réponse est quand même là où il a parlé, et le dit", x.get("lui", "").startswith("je vais à la jardinerie") and x.get("sn") == "Jardinerie, bois et sel" and "att" not in p, (p, x))
+ok("l'autre sujet l'a aussi", len(P.e.s.echanges(jard)) == 1)
+ok("ce qu'il règle autrement quitte l'accueil", not ou(h1), T()["tuiles"])
+ok("et rejoint l'échange général", notes and notes[-1]["sj"]["t"] == "La hache" and notes[-1]["tete"] == x["n"], notes)
+rendre.append({"decide": False, "ranger": "", "reponse": "Les trois sont là.", "pret": [{"titre": "Trois haches", "genre": "choix", "lignes": [], "montrer": "2027-01-13T10:00", "avant": "2027-01-14T10:00"}, {"titre": "Mail au vendeur", "genre": "mail", "lignes": ["Bonjour"], "montrer": "2027-01-13T10:00", "avant": "2027-01-20T10:00"}]})
+dire("c'est quoi les haches ?", hache)
+ok("une question ne ramène pas la tuile, même la veille d'une limite", not [t for t in T()["tuiles"] if t["s"] == hache], T()["tuiles"])
+ok("toute la conversation est là", len(G()["pages"][hache]["conv"]) == 2)
+b1 = Q("Trois bancs")
+banc = B.poser({"sorte": "sujet", "titre": "Le banc", "etat": "valide"})[0]
+B.lier(b1, banc, "dans")
+rendre.append({"decide": False, "ranger": "2027-01-14T19:00", "reponse": "C'est calé demain à 19:00."})
+dire("Demain stp", banc)
+ok("« demain » vaut pour la tuile", not ou(b1) and B.chose(b1)["debut"] == "2027-01-14T19:00", B.chose(b1))
+rendre.append({"decide": False, "reponse": "Oui.", "pret": [{"titre": "Trois bancs", "genre": "choix", "lignes": ["Un"], "montrer": "2027-01-13T10:00", "avant": "2027-01-14T19:00"}]})
+dire("et le banc ?", banc)
+ok("en reparler ne l'avance pas", not ou(b1), T()["tuiles"])
+H[0] = dt.datetime(2027, 1, 14, 18, 30, tzinfo=PARIS)
+E.sales = True
+E.publier()
+ok("la dernière heure avant la limite, elle revient", ou(b1), T()["tuiles"])
+H[0] = dt.datetime(2027, 1, 15, 9, 0, tzinfo=PARIS)
+v1, v2 = Q("Sans limite"), B.poser({"sorte": "prete", "titre": "Limite dans dix jours", "etat": "valide", "fin": "2027-01-25T12:00", "plus": {"genre": "texte", "lignes": ["x"]}})[0]
+for v in (v1, v2):
+    geste(f="tard", m=v)
+ok("« Plus tard » sans date : les deux tuiles partent", not ou(v1) and not ou(v2), T()["tuiles"])
+ok("elles restent dans Mes sujets", {"Sans limite", "Limite dans dix jours"} <= {s["t"] for s in T()["sujets"]}, [s["t"] for s in T()["sujets"]])
+H[0] = dt.datetime(2027, 1, 24, 9, 0, tzinfo=PARIS)
+E.sales = True
+E.publier()
+ok("la veille de la limite revient, l'autre non", ou(v2) and ou(v2).get("ur") and not ou(v1), T()["tuiles"])
+geste(f="tard", m=v2)
+ok("rangée ce jour-là : plus rien avant la dernière heure", not ou(v2))
+H[0] = dt.datetime(2027, 1, 25, 11, 10, tzinfo=PARIS)
+E.sales = True
+E.publier()
+ok("dernière heure", ou(v2) and ou(v2).get("fin"), T()["tuiles"])
+P.e.garder({"pret": [{"titre": "Trois haches", "genre": "choix", "lignes": ["Nouvelle"]}]}, B.chose(hache), neuf=True)
+E.sales = True
+E.publier()
+ok("du neuf la ramène", ou(h1), T()["tuiles"])
+H[0] = dt.datetime(2027, 2, 2, 10, 0, tzinfo=PARIS)
+dos = B.poser({"sorte": "sujet", "titre": "Le dossier", "etat": "valide"})[0]
+B.lier(B.poser({"sorte": "rappel", "titre": "Revoir le dossier", "etat": "valide", "debut": "2027-02-03T10:00"})[0], dos, "dans")
+d1 = B.poser({"sorte": "prete", "titre": "Texte du dossier", "etat": "valide", "fin": "2027-02-03T10:00", "plus": {"genre": "texte", "lignes": ["x"]}})[0]
+B.lier(d1, dos, "dans")
+w1 = B.poser({"sorte": "prete", "titre": "Commande de demain", "etat": "valide", "fin": "2027-02-03T12:00", "plus": {"genre": "texte", "lignes": ["x"]}})[0]
+travail = ["o"]
+P.e.s.planning = lambda: NS(val=lambda j, p: travail[0], resume=lambda j: "")
+E.sales = True
+E.publier()
+ok("l'heure d'un rappel n'est pas une limite", ou(d1) and not ou(d1).get("ur"), ou(d1))
+ok("une vraie limite, un jour libre : la veille, en orange", ou(w1).get("ur"), ou(w1))
+travail[0] = "t"
+E.sales = True
+E.publier()
+ok("un jour de travail : rien en orange pour demain", ou(w1) and not ou(w1).get("ur"), ou(w1))
+geste(f="tard", m=w1)
+ok("rangée pendant le travail", not ou(w1))
+H[0] = dt.datetime(2027, 2, 2, 18, 5, tzinfo=PARIS)
+E.sales = True
+E.publier()
+ok("le soir, la vraie limite revient", ou(w1) and ou(w1).get("ur"), ou(w1))
+for k in range(30):
+    P.e.s.dire(f"phrase {k} " + "mots " * 30, "réponse " * 40, hache, hache, {"reponse": "réponse " * 40})
+geste(f="page", i=hache)
+p = G()["pages"][hache]
+A0 = min(p["conv"])
+ok("longue conversation : autant que la place le permet, et la suite se demande", len(p["conv"]) >= 8 and p.get("plus") and all(str(k) in G()["echanges"] for k in p["conv"]), len(p["conv"]))
+geste(f="page", i=hache, av=A0)
+p = G()["pages"][hache]
+ok("en remontant : les plus anciens, et le dernier toujours là", min(p["conv"]) < A0 and max(p["conv"]) == P.e.s.echanges(hache, 1)[0]["n"], p["conv"])
+
 print("Tailles, et couper")
+geste(f="page", i=toit["r"])
 for k in range(60):
     i, _ = B.poser({"sorte": "sujet", "titre": f"Sujet {k} " + "très long " * 9, "etat": "valide"})
     for j in range(12):

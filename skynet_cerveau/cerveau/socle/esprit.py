@@ -30,6 +30,7 @@ SCHEMA = _obj({
     "guet": {"type": "array", "items": _obj({"quoi": _T, "ou": {"type": "string", "enum": OU_GUETTER}, "mots": _T, "jusqua": _T, "alors": _T})},
     "plus_tard": {"type": "array", "items": _obj({"question": _T, "avant": _T})},
     "termine": {"type": "array", "items": _T},  # ce qui servait à décider et ne sert plus
+    "ranger": _T,  # il remet, ferme ou règle autrement ce qu'il a sous les yeux : « oui », ou le moment où en reparler
     "recherche": _T, "ordres": {"type": "array", "items": _T}, "aller": _T})
 
 CONSIGNE = """Tu es Skynet, l'assistant de {prenom}, chez lui. Il te parle vite, souvent à la voix : mots mal entendus, pas de « ? ». Tu prends un sujet et tu le mènes au bout : tu demandes ce que tu ne peux pas savoir, il décide, le reste se range tout seul dans le sujet.
@@ -61,7 +62,8 @@ Quand il décide
 - Une décision ouvre la suivante : s'il reste un vrai choix dans le sujet (un plat, un cadeau, un moment), pas un détail qu'il réglera sans toi, propose-le dans la foulée, trois idées et celle que tu prendrais.
 - Pense à l'étape d'avant (reprendre un dossier, passer prendre quelque chose), à qui part et à quelle heure.
 - Ce qu'il apprend en passant (un goût, une allergie, une leçon de la dernière fois) : toujours un geste « ajouter » un « savoir », même au milieu d'une question.
-- Ce qui peut se préparer se prépare tout de suite, dans « pret », et se montre au bon moment (« montrer ») avant une limite (« avant ») : la veille de la commande, assez tôt pour une livraison. Un mail est écrit en entier. « question » : ce qu'il aura à valider. Une chose déjà prête qui change : rends-la entière, corrigée, sous le même titre.
+- Ce qui peut se préparer se prépare tout de suite, dans « pret », et se montre au bon moment (« montrer ») avant une limite (« avant ») : la veille de la commande, assez tôt pour une livraison. « avant » est une vraie limite, venue d'ailleurs (commande, fermeture, événement, fin d'une offre) : jamais l'heure d'un rappel ni un moment qu'il a choisi, vide s'il n'y en a pas. Un mail est écrit en entier. « question » : ce qu'il aura à valider. Une chose déjà prête qui change : rends-la entière, corrigée, sous le même titre.
+- « ranger » : par ses mots, il remet, ferme ou règle autrement ce qu'il a sous les yeux (« plus tard », « demain », « je regarderai sur place »). Le jour et l'heure (AAAA-MM-JJTHH:MM) s'il a dit quand, sinon « oui ». Cela vaut pour tout ce que montre la page, la maison s'en charge : pas besoin de geste, sauf pour le rappel ou l'agenda qui change aussi. Vide pour tout le reste, une question sur la chose par exemple.
 - « guet » : ce qu'on attend, où le voir, les mots à reconnaître, jusqu'à quand, quoi faire alors.
 - « recherche » : quoi chercher sur le web, avec les critères, une fois que tu en sais assez. « ordres » : ce qu'il demande à la maison, une phrase simple chacun, sans rien demander : c'est elle qui comprend, et sans précision c'est toute la maison (« nettoie tout le bas », « mets le chauffage à 21 »). « aller » : le premier lieu où il part, tout de suite ; la suite viendra sur place.
 - Payer, commander, envoyer : jamais, et rien ne part tout seul. Annuler ou cocher ce qu'il n'a pas demandé : propose le geste avec « il_l_a_dit » faux, il dira oui à part. Ce qui est validé est validé : n'y reviens pas.
@@ -241,6 +243,7 @@ class Esprit:
             r["a_confirmer"] = z["lot"]
             r["confirmer"] = self.parentheses(z["lot"]) if z["lot"] else []
         r["garde"] = self.garder(o, s)
+        r["range"] = self.ranger(o.get("ranger"), page or (s and s["id"]))
         r["_neuf"] = next((f"n:{part.index(h) + 1}" for i, h in enumerate(G, 1) if neuf == f"n:{i}" and h in part), None)
         return r
 
@@ -364,7 +367,30 @@ class Esprit:
         q = self.court(g["quand"][:10], self.b.horloge().date())
         return [f"mode invité {q} de {d:%H:%M}" + (f" à {f[11:16]}" if f[:10] == g["quand"][:10] and len(f) > 10 else " au soir")] + ([f"robot du bas fini avant {d:%H:%M}"] if d.hour >= 11 else [])
 
-    def garder(self, o, s):
+    def ranger(self, quand_, page):
+        """Ce qu'il remet en le disant quitte l'accueil tout de suite, en entier : tout ce qui est prêt ou en question dans la page. → combien de choses."""
+        q = str(quand_ or "").strip()
+        t = self.b.chose(page) if q and page else None
+        if not t:
+            return 0
+        n, h = self.b.horloge(), self.s.tete(t["id"])
+        try:
+            d = dt.datetime.fromisoformat(q[:16])
+            d = self.b.local(d if len(q) > 10 else d.replace(hour=8))
+            d = d if d > n else None
+        except ValueError:
+            d = None
+        L = {c["id"]: c for c in [t] + self.s.morceaux(t["id"]) + (self.s.morceaux(h["id"]) if h else []) if c["sorte"] in ("prete", "question") and c["etat"] == "valide" and not c["plus"].get("choisi")}
+        for c in L.values():
+            self.b.poser({"id": c["id"], **self.remis(c["plus"], d)}, qui="lui")
+        return len(L)
+
+    def remis(self, plus, d=None):
+        """« Plus tard » : à un moment dit, ou sans moment (rangé)."""
+        p, n = {k: v for k, v in plus.items() if k not in ("vu", "tard", "range")}, self.b.horloge().isoformat(timespec="minutes")
+        return {"debut": d.isoformat(timespec="minutes")[:16], "plus": dict(p, tard=n)} if d else {"plus": dict(p, range=n)}
+
+    def garder(self, o, s, neuf=False):
         """Ce qui est prêt, guetté ou à redemander reste dans le sujet, avec sa date : c'est moment.py qui le sort au bon moment. Rien n'est écrit dans la maison."""
         b, L = self.b, []
         for k, X in (("prete", o.get("pret")), ("guet", o.get("guet")), ("question", o.get("plus_tard"))):
@@ -377,7 +403,7 @@ class Esprit:
                     plus.pop("question", None)
                 L.append({"sorte": k, "titre": t[:160], "etat": "valide", "debut": x.get("montrer") or None, "fin": x.get("avant") or x.get("jusqua") or None, "plus": plus})
         if s:
-            self.poser(L, s["id"])
+            self.poser(L, s["id"], neuf)
         return L
 
     def suite(self, r, demande):
@@ -401,11 +427,23 @@ class Esprit:
         toi = " ".join(x for x in [r["reponse"]] + [q["texte"] + (f" ({' / '.join(q['choix'])})" if q["choix"] else "") for q in r["questions"]] if x)
         return self.s.dire(demande, toi, r["sujet"] or "", page, dict(corps or {}, **({"fait": ", ".join(r["fait"])} if r["fait"] else {})))
 
-    def poser(self, L, sujet):
-        """La même chose, redite : mise à jour, jamais en double."""
+    def poser(self, L, sujet, neuf=False):
+        """La même chose, redite : mise à jour, jamais en double. Ce qu'il a remis ou rangé le reste (0.65.0) : en reparler ne ramène pas la tuile ; neuf : ce qu'il attendait est arrivé, là elle revient."""
+        n = self.b.horloge()
+        dort = lambda x: x["plus"].get("range") or x["plus"].get("tard") and str(x["debut"] or "")[:16] > n.isoformat()[:16]
+        remis = None if neuf else next((x for x in self.b.lies(sujet, "dans", "de") if x["sorte"] in ("prete", "question") and x["etat"] in OUVERTS and dort(x)), None)
         for c in L:
             a = next((x for x in self.b.lies(sujet, "dans", "de") if x["sorte"] == c["sorte"] and x["etat"] in OUVERTS and (cle(x["titre"]) == cle(c["titre"]) or c["sorte"] != "question" and self.pareil(x, c))), None)
-            i, _ = self.b.poser(dict(c, **({"id": a["id"], "plus": dict(a["plus"], **c["plus"]), "titre": a["titre"]} if a else {})))  # rendu sans son contenu : l'ancien reste
+            p = dict(a["plus"], **c["plus"]) if a else c["plus"]
+            if neuf:
+                p = {k: v for k, v in p.items() if k not in ("range", "tard")}
+            x = dict(c, plus=p, **({"id": a["id"], "titre": a["titre"]} if a else {}))  # rendu sans son contenu : l'ancien reste
+            r = a if a and dort(a) else remis if not a and c["sorte"] != "guet" else None
+            if r and not neuf:
+                x["plus"] = dict(p, **{k: r["plus"][k] for k in ("range", "tard") if r["plus"].get(k)})
+                if r["plus"].get("tard"):
+                    x["debut"] = r["debut"]
+            i, _ = self.b.poser(x)
             self.b.lier(i, sujet, "dans")
 
     @staticmethod

@@ -29,7 +29,7 @@ def ressemble(base, *textes):
     return N[0][1] if N and (len(N) == 1 or N[0][0] > N[1][0] or N[0][1]["sorte"] != "rappel") else None
 
 
-SES_GESTES = ("vu", "choisi", "tard", "W", "tx", "envoye", "jete")  # ce que lui a fait d'une chose prête : la relire ne l'efface pas
+SES_GESTES = ("vu", "choisi", "tard", "range", "W", "tx", "envoye", "jete")  # ce que lui a fait d'une chose prête : la relire ne l'efface pas
 
 
 def sur(m, s):
@@ -42,7 +42,7 @@ def _ranger(base, x, ou, nom=""):
     a = base.par_ref(x["source"], x["ref"])
     if a and x.get("plus") is not None:
         neuf = a["plus"].get("lignes") != x["plus"].get("lignes") or a["plus"].get("R") != x["plus"].get("R") and x["plus"].get("genre") != "recettes"  # refaite : il ne l'a pas encore vue
-        garde = {k: a["plus"][k] for k in SES_GESTES if k in a["plus"] and not (neuf and k in ("vu", "W", "tx", "choisi", "jete"))}
+        garde = {k: a["plus"][k] for k in SES_GESTES if k in a["plus"] and not (neuf and k in ("vu", "range", "W", "tx", "choisi", "jete"))}
         x = dict(x, plus=dict(garde, **{k: v for k, v in x["plus"].items() if k != "choisi" or v}))
         if a["etat"] in ("fait", "abandonne") and not neuf:
             x["etat"] = a["etat"]

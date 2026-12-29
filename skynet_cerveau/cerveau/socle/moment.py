@@ -3,13 +3,18 @@
 - une tuile toujours : rien n'est jeté ;
 - la veille de l'échéance, la tuile change de couleur, passe devant et se nomme par l'échéance ; une notification à l'heure calme, une seule, groupée ;
 - la dernière heure, une notification dans tous les cas, et l'enceinte s'il est à la maison ;
-- au bout, rien n'est fait à sa place.
+- au bout, rien n'est fait à sa place ;
+- un jour de travail, ce qui n'est que pour le lendemain reste discret jusqu'à 18:00 ;
+- l'heure d'un rappel n'est pas une limite : c'est lui qui l'a choisie ;
+- « Plus tard » range la tuile sans rien demander (« range » : quand il l'a dit) : elle ne revient que la veille de sa limite, ou s'il y a du neuf ;
+- un moment qu'il a dit (« tard ») est tenu : rien ne revient avant, sauf la dernière heure avant la limite.
 Les règles tiennent dans les données (« montrer », « avant ») : aucun cas particulier ici."""
 import datetime as dt
 
 from .sujet import JL
 
 CALME = dt.time(19, 30)      # les enfants sont couchés
+DEBUT, SOIR = dt.time(8), dt.time(18)  # ses heures de travail, au bureau comme en télétravail
 VEILLE, DERNIERE = dt.timedelta(days=1), dt.timedelta(hours=1)
 A_LUI = ("prete", "question")
 
@@ -27,9 +32,42 @@ def echeance(d, n):
     return f"{'aujourd hui' if j == 0 else 'demain' if j == 1 else JL[d.weekday()]}{f' avant {d:%H:%M}' if j == 0 else ''}".replace("aujourd hui", "aujourd'hui")
 
 
+def veille(avant, n):
+    return bool(avant and (avant - n <= VEILLE or avant.date() == n.date() + VEILLE and n.time() >= dt.time(8)))
+
+
 class Moment:
     def __init__(self, base, sujets):
         self.b, self.s = base, sujets
+
+    def presse(self, avant, n):
+        """La veille, sauf pendant qu'il travaille : là, le lendemain attend le soir."""
+        if not veille(avant, n):
+            return False
+        if avant.date() <= n.date() or not DEBUT <= n.time() < SOIR:
+            return True
+        try:
+            ag = self.s.planning()
+            return not (ag and ag.val(n.date().isoformat(), "K") in ("b", "t"))
+        except Exception:
+            return True
+
+    def rappelee(self, c, t, avant):
+        """Cette « limite » est l'heure d'un de ses rappels dans le même sujet."""
+        q = avant.isoformat()[:16]
+        return any(x["sorte"] in ("rappel", "routine") and str(x["debut"] or "")[:16] == q for x in ([t] + self.s.morceaux(t["id"]) if t else []))
+
+    def dort(self, p, montrer, avant, n):
+        """Il l'a rangée ou remise, ou ce n'est pas encore l'heure de la montrer."""
+        if p.get("range"):  # rangée la veille même : elle a déjà été vue ce jour-là, il ne reste que la dernière heure
+            r = lire(p["range"], self.b)
+            return not avant or not (avant - n <= DERNIERE or self.presse(avant, n) and not (r and self.presse(avant, r)))
+        if not montrer or montrer <= n:
+            return False
+        if p.get("tard") and avant:
+            dite = lire(p["tard"], self.b) if isinstance(p["tard"], str) else None
+            return not (avant - n <= DERNIERE or montrer > avant and self.presse(avant, n) and not (dite and self.presse(avant, dite)))
+        return not (avant and avant - n <= VEILLE)
 
     def attentes(self):
         """Ce qui attend un mot de lui : chaque chose avec son sujet, le moment de la montrer et sa limite."""
@@ -39,6 +77,8 @@ class Moment:
             t = self.s.tete(c["id"])
             t = t if t and t["id"] != c["id"] else None
             avant = lire(c["fin"], self.b)
+            if avant and c["sorte"] == "prete" and self.rappelee(c, t, avant):
+                avant = None
             if not avant and c["sorte"] == "prete" and t and t["sorte"] == "evenement" and len(t["debut"] or "") > 10:  # prêt pour une date : après, ça ne sert plus
                 avant = lire(t["debut"], self.b)
             yield c, t, lire(c["debut"], self.b), avant
@@ -49,11 +89,11 @@ class Moment:
         for c, t, montrer, avant in self.attentes():
             if avant and avant < n:
                 continue  # l'échéance est passée : ce n'est plus une question, le sujet garde la trace
-            if montrer and montrer > n and not (avant and avant - n <= VEILLE):
+            if self.dort(c["plus"], montrer, avant, n):
                 continue
             if c["sorte"] == "question" and not avant and not montrer:
                 continue  # une question sans date vit dans le sujet ; elle ne vient pas le chercher
-            urgent = bool(avant and (avant - n <= VEILLE or avant.date() == n.date() + VEILLE and n.time() >= dt.time(8)))
+            urgent = self.presse(avant, n)
             fin = bool(avant and avant - n <= DERNIERE)
             nom = (t or c)["titre"]
             x = {"sujet": (t or c)["id"], "chose": c["id"], "genre": "urgent" if urgent else "normal", "titre": f"{nom} : {echeance(avant, n)}" if urgent else nom, "dit": c["plus"].get("question") or c["titre"], "avant": avant and avant.isoformat(timespec="minutes"),

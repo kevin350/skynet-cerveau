@@ -97,9 +97,9 @@ class Sujet:
             with self.b.ensemble():
                 self.b.db.execute("UPDATE echange SET corps=? WHERE rowid=?", [json.dumps(c, ensure_ascii=False), n])
 
-    def echanges(self, sujet=None, n=ECHANGES):
-        """Ceux du sujet ; sans sujet, les tout derniers."""
-        L = self.b.lire("SELECT rowid AS n, * FROM echange WHERE (? IS NULL OR sujet=?) ORDER BY rowid DESC LIMIT ?", sujet, sujet, n)
+    def echanges(self, sujet=None, n=ECHANGES, avant=None):
+        """Ceux du sujet, et ceux dits dans sa page même s'ils parlaient d'autre chose (0.65.0) ; sans sujet, les tout derniers. avant : seulement les plus anciens que ce numéro."""
+        L = self.b.lire("SELECT rowid AS n, * FROM echange WHERE (? IS NULL OR sujet=? OR page=?) AND (? IS NULL OR rowid<?) ORDER BY rowid DESC LIMIT ?", sujet, sujet, sujet, avant, avant, n)
         return [dict(r, corps=json.loads(r["corps"] or "{}")) for r in reversed(L)]
 
     # ------------------------------------------------------------ ce qui vit dedans

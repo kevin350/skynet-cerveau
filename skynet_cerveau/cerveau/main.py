@@ -58,7 +58,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.64.0"
+VERSION = "0.65.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1393,7 +1393,7 @@ def lien_ligne(cible, faits, ouverts=()):
     return {}
 
 
-FIL_JOURS, FIL_MAX = 7, 40
+FIL_JOURS, FIL_MAX = 7, 70  # 0.65.0 : ce qu'il dit dans un sujet y est aussi
 
 
 def alleger_fil(l):
@@ -9182,7 +9182,7 @@ class Cerveau:
 
     def refaire(self, e, raison, n):
         """0.50.0 : « Faux » ou « À côté » sous une réponse de moins d'une heure : elle est refaite, une seule fois, par le modèle au-dessus. Jamais un ordre à la maison."""
-        if not e or raison not in ("Faux", "À côté") or not self.opts.get("refaire_actif", True) or e.get("repris"):
+        if not e or e.get("sj") or raison not in ("Faux", "À côté") or not self.opts.get("refaire_actif", True) or e.get("repris"):
             return
         if e.get("appris") and self.appris.oublier(e["appris"]):  # une tournure mal apprise ne sert plus
             log(f"tournure {e['appris']} : retirée (« {raison} »)")
@@ -10436,6 +10436,14 @@ class Cerveau:
         except Exception as ex:  # le fil ne bloque jamais une réponse
             log("fil : demande pas gardée :", ex)
         self.publier_fil()
+
+    def noter_page(self, e, n):
+        """0.65.0 : un échange tenu dans un sujet. Le fil général le montre ; la nuit, il est lu comme les autres."""
+        self.noter_fil(e)
+        try:
+            self.appris.noter(e["id"], e["question"], e, n)
+        except Exception as ex:
+            log("appris : pas noté :", ex)
 
     def marquer_fil(self, ident, **champs):  # un champ à None est retiré
         """Ce que Kevin ou la maison a fait d'une réponse (rappel créé, bouton appuyé, annulé)."""

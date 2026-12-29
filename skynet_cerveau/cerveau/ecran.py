@@ -19,7 +19,8 @@ from socle.sujet import TETES
 TUILES, PAGES = "sensor.skynet_cerveau_tete", "sensor.skynet_cerveau_pages"
 TAILLE = 14800
 JOURS_MAIL = 14          # un mail reste « arrivé » deux semaines dans son sujet
-DERNIERS = 5             # échanges montrés dans une page ; le reste est derrière « Voir le début »
+DERNIERS = 5             # échanges montrés dans une page qui n'est pas ouverte
+FIL = (25, 14, 8, 4, 2)  # 0.65.0 : la page ouverte a toute sa conversation, autant que la place le permet ; les plus anciens viennent en remontant
 PREPARE_MAX = 12         # ce que Claude prépare par jour sans qu'il parle (une réponse guettée est arrivée…)
 ENTRAINES = {"mode invité": "invite", "robot du bas": "robot"}
 _QTE = re.compile(r"^(.*?)[\s:,]*(?:×\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|l|cl|ml|paquets?|bocal|bocaux|bo[iî]tes?|pots?|)\s*$", re.I)
@@ -185,7 +186,7 @@ class Ecran:
                 o = tete(self.e.consigne(), D, dit, __import__("socle.esprit", fromlist=["SCHEMA"]).SCHEMA, vue)
                 P = [p for p in o.get("pret") or [] if p.get("lignes")]
                 if P:
-                    self.e.garder({"pret": P}, s)
+                    self.e.garder({"pret": P}, s, neuf=True)
                     i = self.b.chose(x["prete"])
                     if i:
                         self.b.poser({"id": i["id"], "plus": dict(i["plus"], vu="9")})
@@ -327,6 +328,10 @@ class Ecran:
         P = [i for i in k.get("prets") or [] if (c := self.b.chose(i)) and c["etat"] == "valide" and not c["plus"].get("choisi") and not c["plus"].get("vu")]
         x["prets"] = P or None
         x["s"] = r["sujet"] or None
+        if r["page"] and r["sujet"] and r["page"] != r["sujet"]:  # rangé ailleurs que là où il l'a dit : l'écran le dit
+            t, s = self.e.s.tete(r["page"]), self.b.chose(r["sujet"])
+            if s and s["etat"] != "retire" and (not t or t["id"] != s["id"]):
+                x["sn"] = s["titre"][:80]
         return {a: b for a, b in x.items() if b is not None}
 
     def noter(self, r, z, demande, qid, lieu, page):
@@ -375,19 +380,24 @@ class Ecran:
 
     long = 160  # ce qui s'affiche d'un détail : tout, dans la page qu'il a sous les yeux
 
-    def page(self, i, ouvert=None, combien=DERNIERS):
-        """La page d'un sujet : la fiche et l'échange. ouvert : la chose prête montrée en entier."""
+    def page(self, i, ouvert=None, combien=DERNIERS, avant=None):
+        """La page d'un sujet : la fiche et l'échange. ouvert : la chose prête montrée en entier. avant : il remonte la conversation, le numéro du plus ancien qu'il a déjà."""
         c = self.b.chose(i)
         if not c:
             return None, []
-        x, E = self.sujet(c), self.e.s.echanges(i, combien + 1)
+        x, E = self.sujet(c), self.e.s.echanges(i, combien + 1, avant)
         x["M"] = [self.element(m, m["id"] == ouvert) for m in self.morceaux(c)][:60]
         x["conv"] = [e["n"] for e in E[-combien:]]
         if len(E) > combien:
             x["plus"] = 1
+        E = E[-combien:]
+        if avant and combien:  # ce qu'il vient de dire reste là aussi
+            D = [e for e in self.e.s.echanges(i, 2) if e["n"] >= avant]
+            E += D
+            x["conv"] += [e["n"] for e in D]
         if i in self.encours:
             x["att"] = self.encours[i]
-        return x, E[-combien:]
+        return x, E
 
     # ------------------------------------------------------------ les tuiles et « Mes sujets »
     VERBE = {"liste": "à valider", "choix": "à choisir", "mail": "à envoyer", "texte": "à envoyer", "question": "à décider", "recettes": "à choisir", "info": "à voir"}
@@ -475,7 +485,7 @@ class Ecran:
     # ------------------------------------------------------------ publier : deux capteurs, seulement quand quelque chose a bougé
     def publier(self):
         n = self.n()
-        m = (self.b.db.total_changes, n.strftime("%H%M"), len(self.d.get("dites_e") or []), json.dumps([self.d.get("page"), self.d.get("el"), self.d.get("loin"), self.encours], default=str), (self.d.get("dites_e") or [[""]])[-1][0])
+        m = (self.b.db.total_changes, n.strftime("%H%M"), len(self.d.get("dites_e") or []), json.dumps([self.d.get("page"), self.d.get("el"), self.d.get("av"), self.encours], default=str), (self.d.get("dites_e") or [[""]])[-1][0])
         if m == self.sig.get("m") and not self.sales:
             return
         self.sales = False
@@ -498,9 +508,10 @@ class Ecran:
                     reste -= taille(x)
             for k, i in enumerate(dict.fromkeys(x for x in suite if x)):
                 vis = [t["m"] for t in T if t["s"] == i][:1]
-                for plein, conv in ((el if i == ouv and el else vis[0] if vis else None, DERNIERS + 20 * (i == ouv and bool(self.d.get("loin")))), (el if i == ouv else None, 2), (None, 1), (None, 0)):
+                av = self.d.get("av") if i == ouv else None
+                for plein, conv in ([(el, k) for k in FIL] + [(None, 4)] if i == ouv else [(vis[0] if vis else None, DERNIERS), (None, 2)]) + [(None, 1), (None, 0)]:
                     self.long = 700 if i == ouv and conv else 160
-                    x, C = self.page(i, plein, max(conv, 1))
+                    x, C = self.page(i, plein, max(conv, 1), av if conv else None)
                     if not x:
                         break
                     C = {str(e["n"]): self.echange(e) for e in C} if conv else {}
@@ -529,7 +540,7 @@ class Ecran:
             self.p._sauver()
 
     def recents(self):
-        L = self.b.lire("SELECT rowid AS n, * FROM echange WHERE page='' AND le>=? ORDER BY rowid DESC LIMIT 6", (self.b.horloge() - dt.timedelta(hours=12)).isoformat(timespec="seconds"))
+        L = self.b.lire("SELECT rowid AS n, * FROM echange WHERE le>=? ORDER BY rowid DESC LIMIT 6", (self.b.horloge() - dt.timedelta(hours=12)).isoformat(timespec="seconds"))
         return [dict(r, corps=json.loads(r["corps"] or "{}")) for r in L]
 
     # ------------------------------------------------------------ ses doigts : « §tete {…} »
@@ -562,7 +573,8 @@ class Ecran:
         if i and not self.b.chose(i):
             c = next((c for k in ("agenda", "sujets", "rappels", "mails", "entrer") if (c := self.b.par_ref(k, i))), None)
             i = c["id"] if c else ""
-        self.d.update(page=i, el=str(m.get("m") or "") or None, loin=1 if m.get("loin") else 0)
+        self.d.pop("loin", None)
+        self.d.update(page=i, el=str(m.get("m") or "") or None, av=m["av"] if isinstance(m.get("av"), int) else None)
         return True
 
     def _prete(self, m):
@@ -580,16 +592,20 @@ class Ecran:
         return c
 
     def g_tard(self, m):
-        """« Plus tard » : c'est lui qui dit quand. Au-delà de la limite, la limite gagne : la tuile revient la veille."""
+        """« Plus tard » : sans moment, la tuile est rangée (0.65.0) ; avec, c'est lui qui a dit quand. Au-delà de la limite, la limite gagne : la tuile revient la veille."""
         if isinstance(m.get("M"), list):  # « Demain matin » sous la notification du soir : tout ce qu'elle citait
             return any([self.g_tard({"m": i, "q": m.get("q")}) for i in m["M"][:12]])
         c = self._prete(m)
         try:
-            q = dt.datetime.fromisoformat(str(m.get("q"))[:16])
+            q = dt.datetime.fromisoformat(str(m["q"])[:16]) if m.get("q") else None
         except ValueError:
             return False
-        if c:
-            self.b.poser({"id": c["id"], "debut": q.isoformat(timespec="minutes"), "plus": dict({k: v for k, v in c["plus"].items() if k != "vu"}, tard=1)}, qui="lui")
+        if c and q:
+            self.b.poser({"id": c["id"], **self.e.remis(c["plus"], q)}, qui="lui")
+        elif c:  # la tuile montre un sujet, pas une seule chose : tout ce qu'elle aurait montré ensuite se range avec
+            t = self.e.s.tete(c["id"])
+            for x in {x["id"]: x for x in [c] + (self.e.s.morceaux(t["id"]) if t else []) if x["sorte"] in ("prete", "question") and x["etat"] == "valide" and not x["plus"].get("choisi") and not x["plus"].get("vu")}.values():
+                self.b.poser({"id": x["id"], **self.e.remis(x["plus"])}, qui="lui")
         return c
 
     def g_laisse(self, m):
@@ -823,7 +839,9 @@ class Ecran:
             self.sales = True
         self.dite(qid, True)
         self.publier()
-        dit = {}
+        dit, e = {}, None
+        if hasattr(self.c, "fin_en_cours"):  # 0.65.0 : l'écran dit ce qu'il est en train de regarder
+            self.c.en_cours(qid=qid, dit="", src="")
         try:
             z = self.p.parler(qid, "id", i, q, [], n, essai, lui=str(m.get("v") or "") or None)
             if not z:
@@ -853,6 +871,23 @@ class Ecran:
                 self.sales = True
                 self.p._porte()
             self.publier()
+            if hasattr(self.c, "fin_en_cours"):
+                self.c.fin_en_cours()
+            if e and e.get("tete"):
+                self.au_fil(qid, e, n)
+
+    def au_fil(self, qid, e, n):
+        """0.65.0 : ce qu'il dit dans un sujet rejoint aussi l'échange général : il s'y retrouve, la mémoire de la nuit, les pouces et la revue le lisent."""
+        try:
+            with self.p.v:
+                r = self.b.un("SELECT rowid AS n, * FROM echange WHERE rowid=?", e["tete"])
+                p = self.b.chose(r["page"]) if r else None
+            if not p or not hasattr(self.c, "noter_page"):
+                return
+            self.c.noter_page({"id": qid, "question": r["lui"][:400], "le": self.n().isoformat(timespec="seconds"), "pose": n.isoformat(timespec="seconds"), "sait": True, "voix": False, "essentiel": (r["toi"] or "C'est noté.")[:400],
+                               "tete": e["tete"], "lot": e.get("lot") or f"t{e['tete']}", "sj": {"r": p["id"], "t": p["titre"].lstrip("! ")[:60]}, **({"cout_eur": e["eur"], "ecrit_par": "Claude"} if e.get("eur") else {})}, n)
+        except Exception as ex:
+            self.o.log("page : pas rangé dans le fil :", type(ex).__name__, ex)
 
 
 __all__ = ["Ecran", "TUILES", "PAGES", "vers_ligne"]
