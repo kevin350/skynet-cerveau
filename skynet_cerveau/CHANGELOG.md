@@ -1,3 +1,10 @@
+# 0.66.0
+
+- Une réponse claire vaut le Oui : ajouter ou retirer des articles part tout de suite, vérifié ensuite. Ce qui demande encore un appui montre toujours sa question, jamais « Je l'écris » sans fin.
+- « C'est noté » seulement une fois relu. Une chose déjà faite n'est plus un raté, une chose qui n'a pas bougé n'est plus « déplacée », une demande ne part plus par deux chemins.
+- Une seule liste de courses par sujet : corrigée, jamais refaite de tête ; article, quantité, magasin et prix sur chaque ligne ; « Remplacer ». Retirée des courses, elle redevient prête.
+- Sans Claude : « attends, mets pas », « enlève le bacon », les réponses touchées qui ne changent rien, « Oui, mets-la ».
+
 # 0.64.0
 
 - L'écran de la nouvelle tête : deux capteurs, `sensor.skynet_cerveau_tete` (les tuiles, les sujets, la notification) et `sensor.skynet_cerveau_pages` (la page ouverte et ses échanges). Tête éteinte, ils sont vides et rien ne change.

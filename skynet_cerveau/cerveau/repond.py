@@ -695,6 +695,8 @@ class Local:
         if not c or not (D or g["x"] or self.ctx):
             return None
         C = self.contenu(c)
+        if re.search(r"\b(?:repas|menu)\b.*:", plat_note := (c["plus"].get("note") or "").split("\n")[-1].lower()) and "idee" not in plat(plat_note) or any(x["sorte"] == "prete" and x["plus"].get("genre") == "liste" for x in self.b.lies(c["id"], "dans", "de")):
+            C["etapes"] = [e for e in C["etapes"] if e["plus"].get("etape") != "repas"]  # 0.66.0 : le repas est dit, ou ses courses sont prêtes : il est choisi
         reste = [self.nom(e) for e in C["etapes"]] + [self.nom(x) for x in C["apres"]]
         L = [{"quand": "À faire", "quoi": x} for x in reste] + [self.ligne(x) for x in C["rappels"] if cle(x["titre"]) != cle(c["titre"]) and not plat(x["titre"]).startswith("sortie")] + [{"quand": "On attend", "quoi": self._attente(x)} for x in C["attentes"]] + [{"quand": "À acheter", "quoi": self.nom(x)} for x in C["achats"]] + [{"quand": "Noté", "quoi": self.nom(x)} for x in C["notes"]]
         k = len(L) - len(C["notes"])

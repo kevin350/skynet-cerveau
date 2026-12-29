@@ -13,6 +13,7 @@ sequence:
   - variables:
       permises: [todo.maison, todo.hors_courses, todo.hors_budget, todo.skynet_rappels, todo.skynet_agenda, todo.skynet_suivis, todo.skynet_carnet]
       textes: [input_text.courses_magasin_cette_fois]
+      courses: [todo.maison, todo.hors_courses, todo.hors_budget]  # une demande claire y part en entier, retraits compris (0.66.0)
       c: "{{ {'lot': state_attr('sensor.skynet_cerveau_lot', 'lot'), 'e': state_attr('sensor.skynet_cerveau_lot', 'empreinte'), 'sorte': state_attr('sensor.skynet_cerveau_lot', 'sorte')} }}"
       ops: "{{ state_attr('sensor.skynet_cerveau_lot', 'ops') or [] }}"
       num: "{{ state_attr('sensor.skynet_cerveau_lot', 'numeros') or {} }}"
@@ -41,7 +42,9 @@ sequence:
          or ops | rejectattr('v', 'in', ['ajouter', 'changer', 'retirer', 'cocher', 'rouvrir', 'texte']) | list | count > 0
          or ops | selectattr('v', 'eq', 'texte') | rejectattr('l', 'in', textes) | list | count > 0
          or ops | rejectattr('v', 'eq', 'texte') | rejectattr('l', 'in', permises) | list | count > 0
-         or (c.sorte == 'direct' and (ops | count > 6 or ops | selectattr('v', 'in', ['retirer', 'rouvrir']) | list | count > 0)) }}
+         or (c.sorte == 'direct' and (ops | selectattr('l', 'in', courses) | list | count > 40
+             or ops | rejectattr('l', 'in', courses + textes) | list | count > 6
+             or ops | rejectattr('l', 'in', courses) | selectattr('v', 'in', ['retirer', 'rouvrir']) | list | count > 0)) }}
     then:
       - stop: "Déjà fait, ou pas permis"
         response_variable: c

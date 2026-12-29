@@ -11,7 +11,7 @@ import urllib.parse
 
 from savoir import plat
 from socle import entrer
-from socle.esprit import modeles
+from socle.esprit import FICHE, modeles
 from socle.guetter import Guetteur
 from socle.moment import Moment
 from socle.sources import cle, dire_quantite
@@ -25,18 +25,41 @@ FIL = (25, 14, 8, 4, 2)  # 0.65.0 : la page ouverte a toute sa conversation, aut
 PREPARE_MAX = 12         # ce que Claude prépare par jour sans qu'il parle (une réponse guettée est arrivée…)
 ENTRAINES = {"mode invité": "invite", "robot du bas": "robot"}
 _QTE = re.compile(r"^(.*?)[\s:,]*(?:×\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|l|cl|ml|paquets?|bocal|bocaux|bo[iî]tes?|pots?|)\s*$", re.I)
+_MAG = {"drive": "drive", "intermarche": "drive", "biocoop": "biocoop"}
+_BOITE = r"(?:paquets?|bocal|bocaux|bo[iî]tes?|pots?|flacons?|bouteilles?|sachets?|barquettes?|briques?|packs?|plaquettes?|tubes?|filets?|bottes?|lots?)"
+_AVANT = re.compile(r"^(\d+(?:[.,]\d+)?)\s*(kg|g|cl|ml|l)?\s+(?:(" + _BOITE + r")\s+)?(?:de\s+|d['’]\s*)?(\D.*)$", re.I)
+PIECES = 12              # au-delà, un nombre compte des pièces (32 tortillas), pas des paquets
 
 
 def vers_ligne(x):
-    """« Pâtes 500 g (Biocoop) » → un article. Un nombre seul compte des paquets."""
+    """« Pâtes | 500 g | biocoop | 2,10 », « Pâtes 500 g (Biocoop) » ou « Drive : 1,2 kg de poulet » → un article, sa quantité, son magasin. Un nombre seul compte des paquets."""
     t = re.sub(r"\s+", " ", re.sub(r"https?://\S+", "", str(x or ""))).strip(" -•·")
+    if "|" in t:
+        C = [y.strip() for y in t.split("|")] + ["", "", ""]
+        r = vers_ligne(f"{C[0]} {C[1]}" if re.match(r"×?\s*\d", C[1]) else C[0])
+        m, p = _MAG.get(plat(C[2]), ""), re.search(r"\d+(?:[.,]\d+)?", C[3])
+        return {k: v for k, v in dict(r, ou=m or r["ou"], prix=float(p[0].replace(",", ".")) if p else None).items() if v is not None}
+    m = re.match(r"^(drive|intermarch[ée]|biocoop)\s*:\s*(.+)$", t, re.I)
+    if m:  # 0.66.0 : le magasin devant n'est pas le nom de l'article
+        return dict(vers_ligne(m[2]), ou=_MAG[plat(m[1])])
     ou = "biocoop" if re.search(r"\bbiocoop\b", t, re.I) else ""
-    t = re.sub(r"\s*[(,]?\s*(?:au |à |chez )?(?:drive|biocoop)\)?\s*$", "", t, flags=re.I)
-    t = re.sub(r"[,;]?\s*(?:≈|environ)?\s*\d+(?:[.,]\d+)?\s*€\s*$", "", t).strip()
-    m = _QTE.match(t) or re.match(r"^()(\d+(?:[.,]\d+)?)\s*(kg|g|l|cl|ml|)\s+(?:de |d')?(.+)$", t, re.I)
+    for _ in range(2):  # le magasin et le prix, dans un ordre ou dans l'autre
+        t = re.sub(r"\s*[(,]?\s*(?:au |à |chez )?\b(?:drive|biocoop)\)?\s*$", "", t, flags=re.I)
+        t = re.sub(r"[,;]?\s*(?:≈|environ)?\s*\d+(?:[.,]\d+)?\s*€\s*$", "", t).strip()
+    m = _AVANT.match(t)
+    if m:
+        nom, q, u = m[4].strip(" :,"), float(m[1].replace(",", ".")), (m[2] or "").lower()
+        nom = nom[:1].upper() + nom[1:]
+        if u:
+            k = {"kg": ("g", 1000), "g": ("g", 1), "l": ("ml", 1000), "cl": ("ml", 10), "ml": ("ml", 1)}[u]
+            return {"titre": nom, "ou": ou, "quantite": round(q * k[1], 3), "unite": k[0]}
+        if q > 99:
+            return {"titre": t[:1].upper() + t[1:], "nombre": 1, "ou": ou}
+        return {"titre": nom, "ou": ou, "nombre": max(1, int(q))} if m[3] or q <= PIECES else {"titre": nom, "ou": ou, "quantite": q, "unite": "pièces"}
+    m = _QTE.match(t)
     if not m:
         return {"titre": t[:1].upper() + t[1:], "nombre": 1, "ou": ou}
-    nom, q, u = (m[1] or (m[4] if m.lastindex and m.lastindex >= 4 else "")).strip(" :,"), float(m[2].replace(",", ".")), m[3].lower()
+    nom, q, u = m[1].strip(" :,"), float(m[2].replace(",", ".")), m[3].lower()
     if not nom:
         return {"titre": t[:1].upper() + t[1:], "nombre": 1, "ou": ou}
     r = {"titre": nom[:1].upper() + nom[1:], "ou": ou}
@@ -63,6 +86,7 @@ class Ecran:
         self.moment = Moment(self.b, self.e.s)
         self.guetteur = Guetteur(self.b, self.e.s)
         self.sig, self.t_entrer, self.sig_e, self.sales, self.mains = {}, 0.0, "", True, []
+        self.e.rangees = self.rangees
         self.encours = {}  # une chose dite dans un sujet, le temps que la réponse arrive : {sujet: {q, id, le}}
 
     def actif(self):
@@ -81,6 +105,7 @@ class Ecran:
             return
         if horloge - self.t_entrer >= 20:
             self.t_entrer = horloge
+            self.sales = self.sales or bool(self.lots.ouverts(("pret",)))  # 0.66.0 : un lot que rien n'écrit redevient une question
             try:
                 self.entrer()
                 self.guetter()
@@ -96,6 +121,11 @@ class Ecran:
         with self.p.v:
             for c in self.b.choses("prete"):
                 p, L = c["plus"], c["plus"].get("lignes") or []
+                if p.get("genre") == "liste" and L and any(re.match(r"(?:drive|biocoop)\s*:", str(w.get("t")), re.I) for w in p.get("W") or []):  # 0.66.0 : lue de travers, elle se relit
+                    p = {k: v for k, v in p.items() if k != "W"}
+                if p.get("genre") == "liste" and p.get("choisi"):
+                    r = self.revenue(c)
+                    p = {k: v for k, v in r.items() if k in p} if r else p
                 if modeles(p):
                     p = dict({k: v for k, v in p.items() if k != "W"}, genre="choix")
                 if p.get("genre") == "choix" and len(L) == 1 and not p.get("choisi"):
@@ -105,6 +135,17 @@ class Ecran:
                 if p is not c["plus"]:
                     self.b.poser({"id": c["id"], "plus": p}, note=False)
                     self.sales = True
+
+    def revenue(self, c):
+        """0.66.0 : une liste ajoutée puis retirée de ses courses, par « Annuler », en le disant ou dans Bring, est de nouveau prête. → ce qu'elle devient, ou None."""
+        L = self.lots.lire(c["plus"].get("lot") or "") or self.lots.lire((self.b.un("SELECT id FROM lot WHERE demande=? ORDER BY cree DESC LIMIT 1", c["titre"]) or {"id": ""})["id"])
+        if not L or L["etat"] in ("pret", "en_cours"):
+            return None
+        A = [g for g in L["gestes"] if g["verbe"] == "ajouter" and g.get("sorte") == "article" and g["garde"]]
+        parti = lambda g: g["etat"] == "defait" or (self.b.chose(self.lots._id_de(L, f"n:{g['n']}") or "") or {}).get("etat") == "retire"
+        if L["etat"] in ("abandonne", "perime", "annule") or A and all(parti(g) for g in A):
+            return {k: v for k, v in c["plus"].items() if k not in ("choisi", "vu", "lot")}
+        return None
 
     def effacer(self):
         for k in (TUILES, PAGES):
@@ -222,6 +263,7 @@ class Ecran:
         if p.get("W"):
             return p["W"]
         G = [dict({k: v for k, v in vers_ligne(x).items() if v}, verbe="ajouter", sorte="article") for x in p.get("lignes") or []]
+        dits = [g.get("prix") for g in G]
         if not G:
             return []
         i = self.lots.preparer("Liste prête : " + c["titre"], G)
@@ -230,18 +272,13 @@ class Ecran:
         finally:
             self.lots.abandonner(i, "skynet")
         W = []
-        for g in V:
+        for g, dit in zip(V, dits):
             w = {"t": g.get("t"), "m": g.get("m") or "D"}
             if g.get("qq") is not None:
                 w.update(q=g["qq"], u=g.get("qu") or "")
             else:
                 w["n"] = g.get("qn") or 1
-            for o in "DB":
-                x = self.s.savoirs.prix(w["t"], w.get("q", w.get("n")), w.get("u"), o)
-                if x["prix"] is not None:
-                    w["p" + o] = x["prix"]
-                    if x["nature"] == "releve":
-                        w["r"] = w.get("r", "") + o
+            self.tarif(w, dit)
             a = " ".join(x for x in g.get("a") or [] if isinstance(x, str)) or (g.get("r") if g.get("e") in ("deja", "bloque") else "")
             if a:
                 w["a"] = a[:120]
@@ -250,6 +287,17 @@ class Ecran:
             W.append(w)
         self.b.poser({"id": c["id"], "plus": dict(p, W=W)}, note=False)
         return W
+
+    def tarif(self, w, dit=None):
+        """Le prix de cette ligne dans chaque magasin : relevé si la maison le connaît, sinon l'estimation de Claude, dite comme telle."""
+        for k in ("pD", "pB", "r"):
+            w.pop(k, None)
+        for o in "DB":
+            x = self.s.savoirs.prix(w["t"], w.get("q", w.get("n")), w.get("u"), o, dit if o == w.get("m", "D") else None)
+            if x["prix"] is not None:
+                w["p" + o] = x["prix"]
+                if x["nature"] == "releve":
+                    w["r"] = w.get("r", "") + o
 
     def element(self, c, plein=False):
         p, q = c["plus"], lambda s: str(s or "")[:16]
@@ -316,17 +364,25 @@ class Ecran:
         """r : une ligne de la conversation. Le fait est relu dans les lots, jamais recopié de ce qui était prévu."""
         k = r["corps"]
         x = {"n": r["n"], "le": r["le"][:16], "lui": r["lui"][:600]}
-        if "reponse" not in k and "questions" not in k:
+        if not set(k) - {"id", "fait"}:  # 0.66.0 : une demande à confirmer, seule, sans phrase ni question, se montre aussi
             return dict(x, reponse=r["toi"][:900])
         x.update({a: k[a] for a in ("reponse", "questions", "aller", "cherche", "ordres", "lignes", "copier", "id", "rep", "panne") if k.get(a)})
-        F, attente, auj = [], False, self.n().date()
+        F, attente, auj, sur = [], False, self.n().date(), True
         for lot in k.get("lots") or []:
             L = self.lots.lire(lot)
             if not L:
                 continue
-            attente |= L["etat"] in ("pret", "en_cours")
+            sorte = self.lots.pour_la_porte(lot)["sorte"] if L["etat"] == "pret" else ""
+            if L["etat"] == "pret" and sorte != "direct" and not self.appuye(L):  # 0.66.0 : il manque son appui, on le lui demande au lieu de faire semblant d'écrire
+                x["conf"] = {"lot": lot, "L": self.e.a_confirmer(lot)}
+            else:
+                attente |= L["etat"] in ("pret", "en_cours")
+            sur &= L["etat"] in ("verifie", "annule") or L["etat"] == "partiel" and not any(g["etat"] in ("rate", "bloque") and g["garde"] for g in L["gestes"])
             if L["etat"] in ("abandonne", "perime"):
+                x["laisse"] = 1
                 continue
+            if L["plus"].get("genre") == "annuler" and L["etat"] == "partiel":
+                x["reponse"] = self.lots.dire(lot)
             V = self.lots.vue(lot)["lignes"]
             ne = {g["n"]: g.get("ne") for g in L["gestes"] if g["verbe"] == "ajouter"}
             for g in V:
@@ -344,7 +400,12 @@ class Ecran:
         if attente:
             x["w"] = 1
         x["prev"] = [p for p in k.get("prev") or []] or None
-        x["conf"] = k.get("conf") or None
+        c = k.get("conf")
+        if c and (self.lots.lire(c["lot"]) or {}).get("etat") in ("abandonne", "perime"):
+            x["laisse"] = 1
+        x["conf"] = c or x.get("conf")
+        if not sur and x.get("reponse") and x["reponse"] in (FICHE, "C'est noté.", k.get("apres")):  # rien n'est dit fait avant d'avoir été relu
+            x.pop("reponse")
         P = [i for i in k.get("prets") or [] if (c := self.b.chose(i)) and c["etat"] == "valide" and not c["plus"].get("choisi") and not c["plus"].get("vu")]
         x["prets"] = P or None
         x["s"] = r["sujet"] or None
@@ -357,7 +418,7 @@ class Ecran:
     def noter(self, r, z, demande, qid, lieu, page):
         """La réponse de la tête, gardée telle que l'écran la montrera. → son numéro."""
         k = {"id": qid, "reponse": r["reponse"], "questions": [{a: q[a] for a in ("texte", "choix", "compteur") if q.get(a)} for q in r["questions"]],
-             "prev": [{a: p[a] for a in ("qui", "quoi", "quand", "lot")} for p in r["previent"]], "lots": [r["lot"]] if r["lot"] else [], "entraine": [x for x in r["fait"] if x.startswith(tuple(ENTRAINES))],
+             "prev": [{a: p[a] for a in ("qui", "quoi", "quand", "lot")} for p in r["previent"]], "lots": [r["lot"]] if r["lot"] else [], "entraine": r.get("entraine") or [],
              "aller": self.trajet(r["aller"]) if r["aller"] else None, "cherche": 1 if r["recherche"] else 0, "ordres": r["ordres"]}
         if r["a_confirmer"]:
             k["conf"] = {"lot": r["a_confirmer"], "L": r.get("confirmer") or []}
@@ -654,10 +715,24 @@ class Ecran:
         for k, x in m.get("W") or []:
             x = {a: b for a, b in x.items() if a in ("t", "q", "u", "n", "m", "off")}
             if k == "+" and str(x.get("t") or "").strip():
-                W.append(dict({"n": 1, "m": "D"}, **x))
+                w = dict({"m": self.s.registre.toutes["courses"].magasin(x["t"])}, **{a: b for a, b in x.items() if b})
+                w = w if w.get("q") else dict({"n": 1}, **w)
+                self.tarif(w)
+                W.append(w)
             elif isinstance(k, int) and 0 <= k < len(W):
                 a = W[k]
                 n0, n1 = a.get("q") or a.get("n") or 1, x.get("q") or x.get("n") or a.get("q") or a.get("n") or 1
+                if "n" in x and a.get("q") is not None and "q" not in x:  # « prends-en 2 » : le poids d'avant ne vaut plus
+                    a.pop("q"), a.pop("u", None)
+                    x["_prix"] = 1
+                if "t" in x and plat(x["t"]) != plat(a.get("t")):  # « Remplacer » : un autre article, donc un autre prix
+                    x = dict(x, _prix=1, t=str(x["t"]).strip()[:40])
+                    x["t"] = x["t"][:1].upper() + x["t"][1:]
+                    a.pop("a", None)
+                if x.pop("_prix", 0):
+                    a.update(x)
+                    self.tarif(a)
+                    continue
                 if n0 != n1:
                     for o in "DB":
                         if a.get("p" + o) is not None:
@@ -673,14 +748,29 @@ class Ecran:
         if not W:
             return False
         t = self.e.s.tete(c["id"])
-        G = [dict({"verbe": "ajouter", "sorte": "article", "titre": w["t"], "ou": "biocoop" if w.get("m") == "B" else "drive"}, **({"quantite": w["q"], "unite": w.get("u") or ""} if w.get("q") else {"nombre": w.get("n") or 1})) for w in W]
+        G = self.e.articles(c)
         i = self.lots.preparer(c["titre"], G, sujet=t["id"] if t and t["id"] != c["id"] else None, direct=True)
-        self._plus(c, choisi=f"{len(W)} article{'s' if len(W) > 1 else ''} dans les courses", vu="9")
+        self.ajoutee(c, i, len(W))
         self._devant(i)
+        if m.get("tu"):
+            return True, i
         self.dire_fait(t["id"] if t and t["id"] != c["id"] else c["id"], f"Ajoute {len(W)} article{'s' if len(W) > 1 else ''}", [i])
         return True, i
 
+    def ajoutee(self, c, lot, n):
+        """La liste part dans ses courses avec ce lot : s'il est défait ou laissé, elle redevient prête (revenue)."""
+        self._plus(c, choisi=f"{n} article{'s' if n > 1 else ''} dans les courses", vu="9", lot=lot)
+
+    def appuye(self, L):
+        """Son doigt vient de le demander : le téléphone porte l'appui, quelques secondes."""
+        a = L["plus"].get("appui")
+        return bool(a) and (self.b.horloge() - dt.datetime.fromisoformat(a)).total_seconds() < 20
+
     def _devant(self, i):
+        L = self.lots.lire(i)
+        if L and L["etat"] == "pret":
+            L["plus"]["appui"] = self.b.maintenant()
+            self.lots.ecrire(L)
         self.d["devant"] = i
         self.p.sigs.pop("porte", None)
 
@@ -877,7 +967,7 @@ class Ecran:
                 dit = {"maison": e["r"]} if e["r"] != a else {}
             with self.p.v:
                 if not e.get("tete"):  # répondu sans la tête : la conversation le garde quand même
-                    e["tete"] = self.e.s.dire(str(m.get("v") or q), e["r"], i, i, {"id": qid, "reponse": e["r"], **({"lots": [e["lot"]]} if e.get("lot") else {})}) if not essai else None
+                    e["tete"] = self.e.s.dire(str(m.get("v") or q), e["r"], i, i, {"id": qid, "reponse": e["r"], **({"lots": [e["lot"]], "apres": e["r"]} if e.get("lot") else {}), **({"prets": e["prets"]} if e.get("prets") else {})}) if not essai else None
                 elif dit:
                     self.e.s.corps(e["tete"], lambda k: k.update(reponse=dit["maison"], ordres=[]))
         except Exception as ex:
@@ -904,7 +994,7 @@ class Ecran:
                 p = self.b.chose(r["page"]) if r else None
             if not p or not hasattr(self.c, "noter_page"):
                 return
-            self.c.noter_page({"id": qid, "question": r["lui"][:400], "le": self.n().isoformat(timespec="seconds"), "pose": n.isoformat(timespec="seconds"), "sait": True, "voix": False, "essentiel": (r["toi"] or "C'est noté.")[:400],
+            self.c.noter_page({"id": qid, "question": r["lui"][:400], "le": self.n().isoformat(timespec="seconds"), "pose": n.isoformat(timespec="seconds"), "sait": True, "voix": False, "essentiel": (r["toi"] or ("C'est parti." if e.get("lot") else "C'est noté."))[:400],
                                "tete": e["tete"], "lot": e.get("lot") or f"t{e['tete']}", "sj": {"r": p["id"], "t": p["titre"].lstrip("! ")[:60]}, **({"cout_eur": e["eur"], "ecrit_par": "Claude"} if e.get("eur") else {})}, n)
         except Exception as ex:
             self.o.log("page : pas rangé dans le fil :", type(ex).__name__, ex)

@@ -19,6 +19,7 @@ from savoir import plat
 from socle import Socle, corriger, esprit, reprise
 from socle.esprit import Esprit
 from socle.maison import LISTE_LOTS
+from socle.sources import UNITES, cle
 
 CAPTEUR = "sensor.skynet_cerveau_lots"
 TAILLE = 14500
@@ -28,6 +29,10 @@ CONNUES = ("maison_en_clair", "regles_maison", "meteo", "erreurs_lecture", "agen
            "affaire_dont_il_parle", "deja_affiche", "recettes_et_missions")
 AUTRES = {"name": "chercher", "description": "Ce que « trouver » n'a pas : echanges (ce qui s'est dit et fait avec Skynet, 7 jours), missions (ce que Skynet a préparé, en entier), recettes (idées, à cuisiner, consignes), affaires. « mots » vide = tout, le plus récent d'abord.",
           "input_schema": {"type": "object", "properties": {"ou": {"type": "string", "enum": ["echanges", "missions", "recettes", "affaires"]}, "mots": {"type": "string"}}, "required": ["ou"]}}
+# « attends, mets pas dans mon drive » : un verbe qui défait, et rien d'autre que des mots vides ou les courses
+ANNULE = re.compile(r"^(?:(?:non|oups|euh|mince|zut|attends?|stop|ah|oh|finalement|en fait|tu)\s+)*(?:(?:annule|enleve|retire|supprime|defais)\w*|(?:ne )?(?:(?:les?|l|la) )?(?:mets?|ajoutes?|rajoutes?) (?:(?:les?|l|la|ca) )?pas)\b\s*(.*)$")
+VIDES = set("ca cela tout tous toute toutes les le la l dans sur mon ma mes au a du de des drive courses liste panier biocoop intermarche articles article stp svp finalement en fait ces cette chez moi maintenant pour instant y plait s il te".split())
+COURSES = {"drive", "courses", "panier", "biocoop", "intermarche", "article", "articles"}
 REPONSE = 3 * 3600   # une question garde ses réponses à toucher pendant trois heures
 SORTE_ECRAN = {"suj": "sujets", "rap": "rappels", "ev": "agenda"}
 
@@ -271,7 +276,7 @@ class Pont:
                 r, demande = self.suites.pop(i)
                 self.e.suite(r, demande)
             if getattr(self, "ecran", None):
-                self.ecran.sales = True
+                self.ecran.sales, self.ecran.t_entrer = True, 0.0  # une liste défaite redevient prête tout de suite
             if x["plus"].get("lignes"):  # une ligne défaite : le reste est toujours fait, l'échange le montre déjà
                 return
             i, dit = x["plus"].get("annule") or i, self.s.lots.dire(i)
@@ -449,6 +454,10 @@ class Pont:
             r = e.recevoir(o, vue, demande, s, sujet)
             if corrige and r["lot"] and corrige != r["lot"]:
                 self.s.lots.abandonner(corrige, "skynet")
+            self._en_suspens(r, sujet)
+            if r.get("liste") and (r["lot"] or r["a_confirmer"]):
+                l = self.s.base.chose(r["liste"])
+                self.ecran.ajoutee(l, r["lot"] or r["a_confirmer"], len(e.articles(l)))
             z = self._rendre(r, demande, sujet or "echange")
             z["_tete"] = r["_e"] = self.ecran.noter(r, z, lui or demande, qid, sujet or "echange", page)
             if r["lot"]:
@@ -456,6 +465,8 @@ class Pont:
                 self.d["devant"] = r["lot"]
                 self.d.setdefault("contexte", {})[r["lot"]] = r["sujet"] or sujet or ""
                 self.d["contexte"] = dict(list(self.d["contexte"].items())[-40:])
+            elif r.get("force") and r["a_confirmer"] and not r["sujet"]:  # le sujet naîtra de son Oui : ce qui va dedans l'attend
+                self.suites[r["a_confirmer"]] = (dict(r, lot=r["a_confirmer"]), demande)
             else:
                 e.suite(r, demande)
             self._sauver()
@@ -465,16 +476,29 @@ class Pont:
             self.publier()
         return z
 
+    def _en_suspens(self, r, page):
+        """0.66.0 : ce qu'on lui demandait de confirmer ici et qu'il n'a pas confirmé. Une nouvelle proposition prend sa place ; sinon la question reste devant lui."""
+        if not page:
+            return
+        for x in reversed(self.s.lots.ouverts(("pret",))):
+            L = self.s.lots.lire(x)
+            if x in (r["lot"], r["a_confirmer"]) or x in [p["lot"] for p in r["previent"]] or not self.ecran._echange_de(x) or (self.d.get("contexte") or {}).get(x, L["sujet"]) not in (page, r["sujet"]) and L["sujet"] not in (page, r["sujet"]) or self.s.lots.pour_la_porte(x)["sorte"] == "direct":
+                continue
+            if r["lot"] or r["a_confirmer"] or r["questions"]:
+                self.s.lots.abandonner(x, "skynet")
+            elif L["gestes"] or L["plus"].get("annule"):
+                r["a_confirmer"], r["confirmer"] = x, self.e.a_confirmer(x)
+
     def _rendre(self, r, demande, lieu):
         """Ce que la tête rend, dit avec les écrans d'aujourd'hui : une chose à lui demander à la fois, avec ses réponses à toucher."""
         I = []
         for x in r["previent"]:
             I.append({"q": f"{x['qui']} t'attend{'' if plat(x['qui']) in plat(x['quoi']) else ' pour « ' + x['quoi'] + ' »'} : tu préviens, et je décale ?", "choix": [x["quand"][:1].upper() + x["quand"][1:] or "Je décale", "On voit ce soir"], "lot": x["lot"], "quoi": x["quoi"], "sorte": "previent"})
         if r["a_confirmer"]:
-            dit = " ; ".join(re.sub(r"^(coché|retiré) : (.+)$", lambda m: f"{'je coche' if m[1] == 'coché' else 'je retire'} « {m[2]} »", x) for x in r.get("confirmer") or [])
+            dit = " ; ".join(re.sub(r"^(coché|retiré) : (.+)$", lambda m: f"{'je coche' if m[1] == 'coché' else 'je retire'} " + (m[2] if re.match(r"\d+ articles", m[2]) else f"« {m[2]} »"), x) for x in r.get("confirmer") or [])
             if dit:
                 I.append({"q": dit[:1].upper() + dit[1:] + " ?", "choix": ["Oui", "Non"], "lot": r["a_confirmer"], "sorte": "confirmer"})
-        I += [dict({"q": q["texte"], "choix": q["choix"] or [], "sorte": "question"}, **({"compteur": 1} if q.get("compteur") else {})) for q in r["questions"]]
+        I += [dict({"q": q["texte"], "choix": q["choix"] or [], "sorte": "question"}, **({"compteur": 1} if q.get("compteur") else {}), **{k: q[k] for k in ("rien", "liste") if q.get(k)}) for q in r["questions"]]
         T = [r["reponse"]] + ([f"D'abord : {r['aller']}."] if r["aller"] else [])
         fait = [x for x in r["fait"] if x.startswith(("mode invité", "robot du bas"))]  # le reste se lit sur les lignes du lot, juste dessous
         if lieu is not None:
@@ -511,6 +535,9 @@ class Pont:
                 Q, R = [x for x in A["items"] if x["sorte"] == "question"], [y.strip() for y in m[1].split(" ; ")]
                 if not Q:
                     return m[1]
+                z = self._sans_claude(A, Q, R, lieu)
+                if z:
+                    return z
                 A["items"] = [x for x in A["items"] if x["sorte"] != "question"]
                 D = A["dit"] + [[x["q"], y] for x, y in zip(Q, R)] + [["", y] for y in R[len(Q):]]
                 A["dit"] = []
@@ -553,6 +580,76 @@ class Pont:
                 return " ; ".join(f"{q} {r}" for q, r in A["dit"]) if len(A["dit"]) > 1 else A["dit"][0][1]
         self.publier()
         return {"texte": "\n".join(z for z in (dit, y and y["q"]) if z), "choix": y["choix"] if y else [], "lot": lot}
+
+    def _sans_claude(self, A, Q, R, lieu):
+        """0.66.0 : les réponses touchées dont la suite est déjà connue. Rien à changer, ou la liste prête à ajouter : fait ici, tout de suite."""
+        if A["dit"] or len(R) != len(Q):
+            return None
+        rien = lambda x, y: any(plat(y) == plat(z) for z in x.get("rien") or [])
+        L = self.e.liste(self.e.s.courant(lieu)) if lieu != "echange" and len(Q) == 1 and Q[0].get("liste") and plat(Q[0]["liste"]) == plat(R[0]) else None
+        if not L and not all(rien(x, y) for x, y in zip(Q, R)):
+            return None
+        lot = None
+        if L:
+            ok = self.ecran.g_ajoute({"m": L["id"], "tu": 1})
+            if not ok:
+                return None
+            lot = ok[1]
+            x = self.s.lots.lire(lot)
+            x["plus"].update(vu=True)
+            x["plus"].pop("appui", None)
+            self.s.lots.ecrire(x)
+        A["items"] = [x for x in A["items"] if x["sorte"] != "question"]
+        if not A["items"]:
+            (self.d.get("attend") or {}).pop(lieu, None)
+        self._sauver()
+        self._porte()
+        return {"texte": "" if lot else "D'accord, je ne change rien.", "choix": [], "lot": lot}
+
+    def _annule_dit(self, q, x):
+        """0.66.0 : « attends, mets pas dans mon drive », « annule » juste après un ajout : c'est ce qui vient d'être fait qui se défait, sans Claude. → (phrase, lot) ou None."""
+        m = ANNULE.match(plat(q))
+        if not m or set(m[1].split()) - VIDES or {"drive", "biocoop"} <= set(m[1].split()):
+            return None
+        E = self.e.s.echanges(x["id"], 1)
+        if not E or not E[0]["corps"].get("lots") or (self.s.base.horloge() - dt.datetime.fromisoformat(E[0]["le"])).total_seconds() > 600:
+            return None
+        i = E[0]["corps"]["lots"][-1]
+        L = self.s.lots.lire(i)
+        A = [g for g in L["gestes"] if g["verbe"] == "ajouter" and g.get("sorte") == "article" and g["etat"] in ("fait", "deja")] if L else []
+        if not L or L["plus"].get("annule") or set(m[1].split()) & COURSES and not A or not (a := self.s.lots.annuler(i)):
+            return None
+        y = self.s.lots.lire(a)
+        y["plus"]["direct"] = True
+        self.s.lots.ecrire(y)
+        self.d["devant"] = a
+        self.sigs.pop("porte", None)
+        seuls = len(A) == len([g for g in L["gestes"] if g["etat"] in ("fait", "deja")])
+        deux = len({g.get("range") for g in A}) > 1
+        liste = [c["id"] for c in self.s.base.choses("prete") if c["plus"].get("lot") == i]
+        n = len(A)
+        return (f"{n} article{'s' if n > 1 else ''} retiré{'s' if n > 1 else ''} de tes courses" + (", Drive et Biocoop" if deux else "") + "." if seuls and A else "C'est annulé.") + (" La liste reste prête ici." if liste else ""), a, liste
+
+    def _corrige_liste(self, q, x):
+        """0.66.0 : « enlève le bacon », « 2 cheddar », « ajoute des citrons » : la liste prête de ce sujet se corrige en le disant, sans Claude."""
+        c = self.e.liste(x)
+        W = self.ecran.rangees(c) if c else []
+        if not W:
+            return None
+        k = corriger.corriger([{k: v for k, v in {"n": i, "verbe": "ajouter", "sorte": "article", "titre": w["t"], "nombre": w.get("n"), "quantite": w.get("q"), "unite": w.get("u")}.items() if v is not None} for i, w in enumerate(W)], q)
+        if not k or k[0] == "non":
+            return None
+        R = []
+        for r in k[0]:
+            v = r.get("ajouter") or r
+            y = {a: b for a, b in {"t": v.get("titre"), "n": v.get("nombre"), "m": {"drive": "D", "biocoop": "B"}.get(v.get("ou"))}.items() if b}
+            if v.get("quantite"):
+                u = UNITES.get(cle(v.get("unite")))
+                y.update(q=v["quantite"] * (u[1] if u else 1), u=u[0] if u else v.get("unite") or "")
+            if "garde" in v:
+                y["off"] = 0 if v["garde"] else 1
+            R.append(["+" if "ajouter" in r else r["n"], y])
+        return (k[1], c["id"]) if self.ecran.g_liste({"m": c["id"], "W": R}) else None
 
     def lot_local(self, demande, gestes, dit, clair, sujet=None, blanc=False):
         """0.61.0 : une petite écriture que le code a comprise seul. Même chemin que celles de Claude. Une ligne que la maison refuse : None, et Claude reprend."""
@@ -663,6 +760,20 @@ class Pont:
         k = self.corriger(o["id"], q) if o and not essai else None
         if k:
             return {"r": k[1], "eur": 0, **({} if k[0] == "non" else {"lot": o["id"]})}, {}
+        if not essai and not reponse and self.tete_actif():
+            with self.v:
+                t = self.e.s.tete(x["id"]) or x
+                q0, q = q, re.sub(r"^\(À propos de « .{1,200}? »\) ", "", q)  # l'écran dit ce qu'il a ouvert : ce sont ses mots à lui qu'on lit
+                a = self._annule_dit(q, t)
+                z = None if a else self._corrige_liste(q, t)
+                q = q0
+                if a or z:
+                    (self.d.get("attend") or {}).pop(x["id"], None)
+                    self._sauver()
+                    self._porte()
+            if a or z:
+                self.publier()
+                return dict({"r": (a or z)[0], "eur": 0}, **({"lot": a[1], "prets": a[2]} if a else {"prets": [z[1]]})), {}
         for tot in () if reponse or self.attendu(x["id"]) else (True, False):  # 0.61.0 : la base d'abord, avec ce qu'il a sous les yeux
             y = getattr(self.c, "par_la_base", lambda *a: None)(qid, ("ESSAI " if essai else "") + q, n, tot, x)
             if y and not isinstance(y, str):

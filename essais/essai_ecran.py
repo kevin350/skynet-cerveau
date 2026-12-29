@@ -429,6 +429,86 @@ if AVANT is None:
 else:
     c.par_la_base = AVANT
 
+print("0.66.0 : une réponse claire vaut le Oui, sinon il se voit ; une seule liste ; ce qui est dit fait l'est ; moins de Claude")
+fete = B.par_ref("agenda", "ev")["id"]
+LM = lambda: {k["summary"]: k["description"] for k in ha.L["todo.maison"] if k["status"] == "needs_action"}
+page = lambda i=fete: G()["pages"][i]
+der = lambda i=fete: G()["echanges"][str(page(i)["conv"][-1])]
+geste(f="page", i=fete)
+base0 = set(LM())
+LIGNES = ["Grandes tortillas | 4 | drive | 9", "Poulet pané | 1,2 kg | drive | 11", "Bacon | 600 g | drive | 7", "Cheddar | 400 g | drive | 4", "Chèvre | 300 g | drive | 4", "Sauce ranch | 2 | drive | 5", "Tomates | 1,5 kg | drive | 4", "Salades | 3 | biocoop | 5", "Oignons rouges | 1 kg | biocoop | 3"]
+rendre.append({"reponse": "La voici.", "decide": False, "pret": [{"titre": "Courses des wraps", "genre": "liste", "lignes": LIGNES, "question": "Je la mets dans tes courses ?"}]})
+dire("fais-moi la liste", fete)
+li = next(m["r"] for m in page()["M"] if m.get("g") == "liste")
+geste(f="page", i=fete, m=li)
+W = lambda: next(m for m in page()["M"] if m["r"] == li)["W"]
+ok("chaque ligne : article, quantité, magasin, prix", [(w["t"], w.get("q") or w.get("n"), w["m"], w.get("p" + w["m"])) for w in W()][:4] == [("Grandes tortillas", 4, "D", 9), ("Poulet pané", 1200, "D", 11), ("Bacon", 600, "D", 7), ("Cheddar", 400, "D", 4)] and W()[7]["m"] == "B", W())
+n0 = len(recu)
+dire("(À propos de « Courses des wraps ») enlève le bacon et ajoute des citrons", fete)
+ok("corrigée en le disant, sans Claude", len(recu) == n0 and next(w for w in W() if w["t"] == "Bacon").get("off") == 1 and W()[-1]["t"] == "Citrons" and der()["prets"] == [li], (der(), W()))
+geste(f="liste", m=li, W=[[3, {"t": "comté"}]])
+ok("remplacer un article : le nouveau nom, la même quantité, plus l'ancien prix", W()[3]["t"] == "Comté" and W()[3]["q"] == 400 and W()[3].get("pD") != 4, W()[3])
+rendre.append({"reponse": "", "decide": True, "gestes": [dict({"verbe": "ajouter", "sorte": "article", "titre": t, "nombre": 7, "ou": "drive", "il_l_a_dit": True}) for t in ("Tortillas", "Poulet pané", "Cheddar", "Chèvre", "Sauce ranch", "Tomates", "Salade", "Oignons rouges")], "questions": [{"texte": "Et le dessert ?", "choix": ["Une galette", "On a déjà tout"], "rien": ["On a déjà tout"]}]})
+dire("oui mets-la", fete)
+ok("la liste retouchée part, pas une autre refaite de tête ; son Oui suffit", porte()["sorte"] == "direct" and not der().get("conf") and der().get("w") and ecrire() == "ok", (porte()["sorte"], der()))
+neufs = {k: v for k, v in LM().items() if k not in base0}
+ok("dans ses courses : des noms simples et la quantité", set(neufs) == {"Grandes tortillas", "Poulet pané", "Comté", "Chèvre", "Sauce ranch", "Tomates", "Salades", "Oignons rouges", "Citrons"} and "1,2 kg" in neufs["Poulet pané"] and "×2" in neufs["Sauce ranch"], neufs)
+ok("fait : une ligne par article, avec sa quantité", any(f["t"] == "Poulet pané, 1,2 kg, au Drive" for f in der()["fait"]) and not der().get("w"), der()["fait"])
+n0 = len(recu)
+dire("À propos de tes questions : On a déjà tout", fete)
+ok("une réponse touchée qui ne change rien : sans Claude", len(recu) == n0 and der()["reponse"] == "D'accord, je ne change rien.", der())
+geste(f="page", i=fete, m=li)
+ok("la liste est réglée", next(m for m in page()["M"] if m["r"] == li).get("ch"))
+n0 = len(recu)
+rendre.append({"reponse": "", "decide": True, "liste_ok": False, "gestes": [], "pret": [{"titre": "Encore des wraps", "genre": "liste", "lignes": ["Pâte à crêpes | 2 | drive | 3"], "question": "Je l'ajoute ?"}]})
+dire("rajoute du pain dans une liste", fete)
+ok("une seule liste de courses par sujet", sum(m.get("g") == "liste" for m in page()["M"]) == 1 and not next(m for m in page()["M"] if m["r"] == li).get("ch"), [m for m in page()["M"] if m.get("g") == "liste"])
+rendre.append({"reponse": "", "decide": True, "questions": [{"texte": "Je l'ajoute ?", "choix": ["Oui, mets-la", "Pas encore"], "rien": ["Pas encore"], "liste": "Oui, mets-la"}]})
+dire("et du coup", fete)
+n0 = len(recu)
+dire("À propos de tes questions : Oui, mets-la", fete)
+ok("« Oui, mets-la » touché : la liste part sans Claude", len(recu) == n0 and porte()["sorte"] == "direct" and ecrire() == "ok" and "Pâte à crêpes" in LM(), (porte(), LM()))
+dire("attends mets pas dans mon drive", fete)
+x = der()
+ok("« attends, mets pas » : ce qui vient d'être ajouté repart, sans Claude", len(recu) == n0 and porte()["sorte"] == "direct" and not x.get("reponse") and x.get("w") and ecrire() == "ok" and "Pâte à crêpes" not in LM() and "Poulet pané" in LM(), (porte(), LM(), x))
+ok("et c'est dit une fois fait", der()["reponse"] == "1 article retiré de tes courses. La liste reste prête ici." and not der().get("w"), der())
+E.t_entrer = 0
+P.tour()
+geste(f="page", i=fete, m=li)
+ok("la liste redevient prête", not next(m for m in page()["M"] if m["r"] == li).get("ch") and W()[0]["t"] == "Pâte à crêpes", page()["M"])
+n0 = len(recu)
+rendre.append({"reponse": "Rien de plus.", "decide": False})
+dire("annule le rendez-vous de Paul", fete)
+ok("« annule » autre chose : Claude, pas un retour en arrière", len(recu) == n0 + 1)
+ROUGE = [k for k in LM() if k in neufs]
+rendre.append(lambda D: {"reponse": "", "decide": True, "ordres": ["Retirer aussi les salades et les oignons rouges de la liste Biocoop"], "gestes": [{"verbe": "retirer", "ref": ref(D, t), "il_l_a_dit": True} for t in ("article | Salades", "article | Oignons rouges")]})
+dire("retire aussi les salades et les oignons", fete)
+ok("une demande, un seul chemin, et elle part", not der().get("ordres") and porte()["sorte"] == "direct" and ecrire() == "ok" and not {"Salades", "Oignons rouges"} & set(LM()), (der(), LM()))
+rendre.append({"reponse": "", "decide": True, "gestes": [{"verbe": "ajouter", "sorte": "rappel", "titre": f"Étape {k}", "quand": f"2027-03-0{k}T09:00", "il_l_a_dit": True} for k in range(1, 9)]})
+geste(f="page", i=toit["r"])
+dire("mets-moi un rappel par jour", toit["r"])
+x = der(toit["r"])
+ok("beaucoup d'un coup, hors des courses : la question se voit, jamais « Je l'écris »", x.get("conf") and len(x["conf"]["L"]) == 8 and not x.get("w") and not x.get("reponse"), x)
+rendre.append({"reponse": "Mardi.", "decide": False})
+dire("il pleut quand", toit["r"])
+ok("il parle d'autre chose : la question reste devant lui", der(toit["r"]).get("conf", {}).get("lot") == x["conf"]["lot"], der(toit["r"]))
+g = geste(f="oui", lot=x["conf"]["lot"])
+ok("son Oui l'écrit", g[1] == 1 and ecrire(g[2]) == "ok" and [k["summary"] for k in ha.L["todo.skynet_rappels"]].count("Étape 8") == 1)
+geste(f="page", i=fete)
+rendre.append(lambda D: {"reponse": "", "decide": True, "gestes": [{"verbe": "changer", "ref": ref(D, "les voisins"), "quand": page()["q"], "fin": page()["f"], "detail": "Ils apportent le dessert", "il_l_a_dit": True}]})
+dire("ils apportent le dessert", fete)
+ecrire()
+ok("rien n'a bougé : rien n'est dit « déplacé »", der()["fait"] and not any("déplacé" in f["t"] or f["t"].startswith("mode") for f in der()["fait"]), der())
+a = B.un("SELECT id FROM chose WHERE sorte='article' AND etat='retire' AND titre='Salades'")["id"]
+x = P.s.lots.preparer("x", [{"verbe": "retirer", "id": a}], direct=True)
+ok("déjà retiré : ce n'est pas un raté", P.s.lots.lire(x)["gestes"][0]["etat"] == "deja", P.s.lots.lire(x)["gestes"])
+P.s.lots.abandonner(x)
+
+vieille = B.poser({"sorte": "prete", "titre": "Vieille liste", "etat": "valide", "plus": {"genre": "liste", "lignes": ["Drive : 32 grandes tortillas", "Biocoop : 3 salades vertes"], "W": [{"t": "Drive : 32 grandes tortillas", "n": 1, "m": "D"}, {"t": "Biocoop : 3 salades vertes", "n": 1, "m": "B"}]}})[0]
+B.lier(vieille, toit["r"], "dans")
+E.redresser()
+ok("une liste lue de travers se relit", [(w["t"], w.get("q") or w.get("n"), w["m"]) for w in E.rangees(B.chose(vieille))] == [("Grandes tortillas", 32, "D"), ("Salades vertes", 3, "B")], B.chose(vieille)["plus"])
+
 print("Tailles, et couper")
 geste(f="page", i=toit["r"])
 for k in range(60):

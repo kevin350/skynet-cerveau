@@ -27,8 +27,17 @@ def _rapport(a, b):
 FINIS = ("verifie", "partiel", "annule", "abandonne", "perime")
 CHAMPS = ("verbe", "sorte", "id", "titre", "quand", "fin", "lieu", "qui", "quantite", "unite", "nombre", "prix", "ou", "detail", "pourquoi", "pour", "vers", "lien", "regle", "apres", "theme", "genre", "adultes", "enfants", "forme", "maison")
 ESSAIS = 2          # une reprise automatique, pas plus
-DIRECT_MAX = 6      # au-delà, même une demande claire se montre avant
+DIRECT_MAX = 6      # hors des courses : au-delà, même une demande claire se montre avant
+COURSES_MAX = 40    # 0.66.0 : dans les listes de courses, une demande claire part en entier, retraits compris ; tout s'y remet d'un appui
+COURSES = ("todo.maison", "todo.hors_courses", "todo.hors_budget")
 TRANCHE = (60, 12000)  # opérations et octets envoyés à la porte en une fois : un gros lot part en plusieurs fois, avec un seul Oui
+
+
+def sans_appui(ops):
+    """Ce qu'une demande claire peut écrire sans un appui de plus. La même règle est dans la porte (maison/porte.yaml)."""
+    A = [o for o in ops if o["l"] in COURSES]
+    B = [o for o in ops if o["l"] not in COURSES and o["v"] != "texte"]
+    return len(A) <= COURSES_MAX and len(B) <= DIRECT_MAX and all(o["v"] in ("ajouter", "changer", "cocher") for o in B)
 
 
 class Lots:
@@ -143,6 +152,8 @@ class Lots:
         c = self._porteur(g["id"], neufs) if str(g.get("id") or "").startswith("n:") else b.chose(g["id"]) if g.get("id") else None
         if v != "ajouter" and not c:
             raise Refus("Je ne retrouve pas de quoi il s'agit.")
+        if c and (v == "retirer" and c["etat"] in ("retire", "abandonne") or v == "cocher" and c["etat"] == "fait" and c["sorte"] != "etape"):
+            return {"deja": "C'est déjà fait."}  # 0.66.0 : demandé et déjà là, ce n'est pas un raté
         if c and c["etat"] in ("retire", "abandonne") or c and v in ("changer", "cocher") and c["etat"] == "fait" and c["sorte"] != "etape":
             raise Refus(f"« {c['titre']} » est déjà fini.")
         cible = self._porteur(g.get("vers") or (L["sujet"] if v == "ajouter" else None), neufs)
@@ -257,7 +268,7 @@ class Lots:
         L = self.lire(id)
         reste = [o for o in L["plus"]["ops"] if str(o["n"]) not in L["plus"].get("faites", {})]
         num, tout = L["plus"].get("numeros") or {}, L["plus"]["ops"]
-        clair = L["plus"]["direct"] and len(tout) <= DIRECT_MAX and all(o["v"] in ("ajouter", "changer", "cocher", "texte") for o in tout) and not any(a["niveau"] == "attention" for g in L["gestes"] for a in g.get("avis") or [])
+        clair = L["plus"]["direct"] and sans_appui(tout) and (L["plus"].get("vu") or not any(a["niveau"] == "attention" for g in L["gestes"] for a in g.get("avis") or []))  # vu : la liste qu'il avait sous les yeux, avec ses remarques
         T, taille = [], 0
         for o in reste:
             x = dict(listes.pour_la_porte(o), s=listes.signature(o))
@@ -602,4 +613,4 @@ class Lots:
         return {"id": id, "etat": L["etat"], "empreinte": L["empreinte"], "demande": L["demande"], "nom": self.titre(L), "reponse": L["reponse"], "dit": self.dire(id), "lignes": G, "total": L["plus"].get("total") or {}, "faits": len(F), "a_faire": len(L["plus"].get("ops") or []), "direct": bool(L["plus"].get("direct")), "annule": L["plus"].get("annule"), "sujet": L["sujet"], "annulable": L["etat"] in ("verifie", "partiel") and not L["plus"].get("annule") and bool(L["plus"].get("envers") or any(g["effets"] for g in L["gestes"] if g["etat"] == "fait"))}
 
 
-__all__ = ["Lots", "FINIS"]
+__all__ = ["Lots", "FINIS", "sans_appui"]

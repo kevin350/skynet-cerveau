@@ -6,6 +6,7 @@ import json
 import uuid
 
 from . import listes
+from .lots import sans_appui
 
 BRING = ("todo.maison", "todo.hors_courses", "todo.hors_budget")
 VERROU = ("todo.maison", "todo.hors_courses", "todo.hors_budget", "todo.skynet_rappels", "todo.skynet_agenda", "todo.skynet_suivis", "todo.skynet_carnet")
@@ -77,6 +78,8 @@ class Papier:
             return "pas accepté"
         if len(c["ops"]) > 80 or any(o["v"] not in listes.VERBES or o["l"] not in (TEXTES if o["v"] == "texte" else VERROU) for o in c["ops"]):
             return "interdit"
+        if c["sorte"] == "direct" and not sans_appui(c["ops"]):
+            return "pas permis"
         if not ligne:
             d = {"lot": lot, "empreinte": empreinte, "s": c.get("accepte") or [o["s"] for o in c["ops"]], "fini": False, "tour": 0}
             ligne = {"uid": str(uuid.uuid4()), "summary": lot, "status": "needs_action", "description": json.dumps(d)}

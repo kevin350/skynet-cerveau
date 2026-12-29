@@ -180,7 +180,10 @@ ok("heure d'été respectée", next(k for k in ha.L["todo.skynet_rappels"] if k[
 x, L = faire([A("Sel")], direct=True)
 ok("demande claire : sans écran, vérifiée quand même", L["etat"] == "verifie")
 x = T.preparer("x", [A("Riz"), {"verbe": "retirer", "id": b.choses("article")[0]["id"]}], direct=True)
-ok("demande claire qui retire : montrée avant", T.pour_la_porte(x)["sorte"] == "oui")
+ok("demande claire qui retire un article : elle part (0.66.0)", T.pour_la_porte(x)["sorte"] == "direct")
+T.abandonner(x)
+x = T.preparer("x", [{"verbe": "retirer", "id": b.choses("evenement")[0]["id"]}], direct=True)
+ok("demande claire qui retire une chose de l'agenda : montrée avant", T.pour_la_porte(x)["sorte"] == "oui")
 x = T.preparer("x", [A("Poivre")])
 e = T.lire(x)["empreinte"]
 ha.ajouter("todo.maison", "Poivre")

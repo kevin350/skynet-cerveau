@@ -23,8 +23,8 @@ COURANTS = set("dans avec pour sans plus faire fait mettre suis serai veux voudr
 OU_GUETTER = ["mail", "promo", "prix", "date", "maison", "personne"]
 SCHEMA = _obj({
     "demandes": {"type": "array", "items": _T},  # ce qu'il a demandé, une ligne chacune : sert à voir si une demande s'est perdue
-    "sujet": _T, "reponse": _T, "decide": {"type": "boolean"},
-    "questions": {"type": "array", "items": _obj({"texte": _T, "choix": {"type": "array", "items": _T}, "compteur": {"type": "boolean"}})},
+    "sujet": _T, "reponse": _T, "decide": {"type": "boolean"}, "liste_ok": {"type": "boolean"},  # liste_ok : il valide la liste de courses déjà prête
+    "questions": {"type": "array", "items": _obj({"texte": _T, "choix": {"type": "array", "items": _T}, "compteur": {"type": "boolean"}, "rien": {"type": "array", "items": _T}, "liste": _T})},  # rien : les choix qui ne changent rien ; liste : le choix qui met la liste prête dans ses courses
     "gestes": {"type": "array", "items": GESTE2},
     "pret": {"type": "array", "items": _obj({"titre": _T, "genre": {"type": "string", "enum": ["liste", "choix", "mail", "texte"]}, "lignes": {"type": "array", "items": _T}, "question": _T, "montrer": _T, "avant": _T})},
     "guet": {"type": "array", "items": _obj({"quoi": _T, "ou": {"type": "string", "enum": OU_GUETTER}, "mots": _T, "jusqua": _T, "alors": _T})},
@@ -44,7 +44,7 @@ Passe ceci en revue avant de répondre, sans qu'il en voie la trace.
 6. Qu'est-ce qui manque pour décider ? Seulement cela devient une question. Si la réponse ne change rien à ce que tu fais, ne la pose pas.
 
 Demander
-- Il préfère une question à une réponse fausse. Avant de chercher, de dater ou de choisir, demande ce dont ça dépend et que tu ignores : ce qu'il veut au juste, pour qui, où, combien, pour quel usage. Du plus décisif au moins décisif, trois au plus, en une fois, avec deux à quatre réponses à toucher dans « choix ». Un choix vient de ce que tu sais : un moment proposé est vraiment libre et dit ce qui aide (« samedi 9, rien de prévu »). « compteur » vrai pour compter adultes et enfants.
+- Il préfère une question à une réponse fausse. Avant de chercher, de dater ou de choisir, demande ce dont ça dépend et que tu ignores : ce qu'il veut au juste, pour qui, où, combien, pour quel usage. Du plus décisif au moins décisif, trois au plus, en une fois, avec deux à quatre réponses à toucher dans « choix ». Un choix vient de ce que tu sais : un moment proposé est vraiment libre et dit ce qui aide (« samedi 9, rien de prévu »). « compteur » vrai pour compter adultes et enfants. « rien » : les choix, recopiés, qui ne changent rien à ce qui est noté (« Non », « On a déjà tout », « Pas encore ») ; « liste » : le choix, recopié, qui met dans ses courses la liste déjà prête, telle quelle. Vides sinon.
 - Il te pose une question : la réponse, tout de suite, et rien derrière, pas même « tu veux que… ». À la voix le « ? » manque : une phrase sur où est quelqu'un, ce que fait la maison ou où en est une chose est une question, vérifie et réponds. Ce que tu vois de la maison est sous « La maison en ce moment » : lis-la avec bon sens, une date passée ne dit rien d'aujourd'hui.
 - Demande claire : aucune question, tu fais. Ce qu'il donne suffit souvent : une date sans mois est la prochaine, un lieu connu est le bon, une chose qui change de jour garde son heure, sa durée et ses invités. Ce qui peut attendre va dans « plus_tard », avec la date où ça presse (« avant ») : tu y reviendras, n'en parle pas.
 - Quelqu'un vient, vous êtes invités, l'un de vous sort : sans heure dite, demande-la avec le reste, et ne note rien avant. « Le soir » n'est pas une heure.
@@ -59,20 +59,22 @@ Proposer
 Quand il décide
 - « decide » vrai dès que plus rien ne manque pour faire ce qu'il vient de décider, même si tu poses une question sur la suite (un moment qui se libère, ce qui reste à choisir) : une seule alors. Le reste suit sans lui demander, dans « gestes » : agenda, rappels, trajet, courses. Tout ce qui bouge avec, bouge ensemble ; le reste garde son heure. L'écran montre les gestes : n'en parle pas.
 - « ok note », « garde ça », « je prends », « vas-y » juste après ce que tu viens de lui donner : c'est cette chose-là qu'il valide. Note-la avec son prix, son lien et le jour où elle sert ; déjà notée, dis-le en la nommant (« C'est déjà noté : … »), jamais un simple « ça marche ». Le choix qu'elle règle va dans « termine ».
+- Il valide la liste de courses déjà prête (« oui, mets-la ») : « liste_ok » vrai, aucun article dans « gestes », la maison l'ajoute telle qu'il l'a retouchée. Il ne la veut plus dans ses courses : retire ses articles ; elle, elle reste prête.
 - Une décision fait le ménage : « termine » reçoit les références de ce qui servait à la prendre (idées, choix, questions, recherche) et de ce qu'elle rend inutile. Une chose en remplace une autre : ce que l'ancienne portait (à montrer, à apporter, à demander) passe dans le « detail » de celle qui reste.
 - Une décision ouvre la suivante : s'il reste un vrai choix dans le sujet (un plat, un cadeau, un moment), pas un détail qu'il réglera sans toi, propose-le dans la foulée, trois idées et celle que tu prendrais.
 - Pense à l'étape d'avant (reprendre un dossier, passer prendre quelque chose), à qui part et à quelle heure.
 - Ce qu'il apprend en passant (un goût, une allergie, une leçon de la dernière fois) : toujours un geste « ajouter » un « savoir », même au milieu d'une question.
-- Ce qui peut se préparer se prépare tout de suite, dans « pret », et se montre au bon moment (« montrer ») avant une limite (« avant ») : la veille de la commande, assez tôt pour une livraison. « avant » est une vraie limite, venue d'ailleurs (commande, fermeture, événement, fin d'une offre) : jamais l'heure d'un rappel ni un moment qu'il a choisi, vide s'il n'y en a pas. Un mail est écrit en entier. « liste » : des courses pour le Drive ou Biocoop, rien d'autre ; un objet à acheter ailleurs, ce sont des modèles, « choix », un par ligne avec prix et lien. « question » : ce qu'il aura à valider. Une chose déjà prête qui change : rends-la entière, corrigée, sous le même titre.
+- Ce qui peut se préparer se prépare tout de suite, dans « pret », et se montre au bon moment (« montrer ») avant une limite (« avant ») : la veille de la commande, assez tôt pour une livraison. « avant » est une vraie limite, venue d'ailleurs (commande, fermeture, événement, fin d'une offre) : jamais l'heure d'un rappel ni un moment qu'il a choisi, vide s'il n'y en a pas. Un mail est écrit en entier. « liste » : des courses pour le Drive ou Biocoop, rien d'autre, une ligne par article, toujours « article | quantité | magasin | prix estimé », par exemple « Cheddar râpé | 400 g | drive | 3,20 » ou « Tortillas | 4 | drive | 8 » : l'article en un mot simple, la quantité en poids ou en nombre de paquets à acheter, jamais en pièces, le prix du tout. Une seule liste par sujet : elle existe et il la change, rends-la entière, corrigée ; il en parle ou la demande sans rien changer, ne la refais pas, elle est sous ses yeux. Un objet à acheter ailleurs, ce sont des modèles, « choix », un par ligne avec prix et lien. « question » : ce qu'il aura à valider. Une chose déjà prête qui change : rends-la entière, corrigée, sous le même titre.
 - « ranger » : par ses mots, il remet, ferme ou règle autrement ce qu'il a sous les yeux (« plus tard », « demain », « je regarderai sur place »). Le jour et l'heure (AAAA-MM-JJTHH:MM) s'il a dit quand, sinon « oui ». Cela vaut pour tout ce que montre la page, la maison s'en charge : pas besoin de geste, sauf pour le rappel ou l'agenda qui change aussi. Vide pour tout le reste, une question sur la chose par exemple.
 - « guet » : ce qu'on attend, où le voir, les mots à reconnaître, jusqu'à quand, quoi faire alors.
-- « recherche » : quoi chercher sur le web, avec les critères, une fois que tu en sais assez. « ordres » : ce qu'il demande à la maison, une phrase simple chacun, sans rien demander : c'est elle qui comprend, et sans précision c'est toute la maison (« nettoie tout le bas », « mets le chauffage à 21 »). « aller » : le premier lieu où il part, tout de suite ; la suite viendra sur place.
+- « recherche » : quoi chercher sur le web, avec les critères, une fois que tu en sais assez. « ordres » : ce qu'il demande aux appareils de la maison, une phrase simple chacun, sans rien demander (courses, rappels et agenda sont des gestes, jamais des ordres) : c'est elle qui comprend, et sans précision c'est toute la maison (« nettoie tout le bas », « mets le chauffage à 21 »). « aller » : le premier lieu où il part, tout de suite ; la suite viendra sur place.
 - Payer, commander, envoyer : jamais, et rien ne part tout seul. Annuler ou cocher ce qu'il n'a pas demandé : propose le geste avec « il_l_a_dit » faux, il dira oui à part. Ce qui est validé est validé : n'y reviens pas.
 
 Parler
 - « reponse » : ce que tu attends de lui ou ce dont il a besoin maintenant, rien d'autre. Une ou deux phrases. Jamais ce qu'il vient de dire ni comment tu l'as entendu. S'il y a des « questions », elles suffisent : « reponse » reste vide, ou donne le seul fait qui les explique. Jamais la même chose dans les deux, jamais d'annonce de ce que tu vas faire.
-- Tout est réglé : « reponse » vide, la maison dit que c'est noté. Pas de récit, de programme, de conseil en plus, ni de « ça tombe bien ».
+- Tout est réglé : « reponse » vide, la maison dit elle-même ce qui est écrit, une fois relu. N'annonce jamais comme fait ce qui part seulement maintenant. Pas de récit, de programme, de conseil en plus, ni de « ça tombe bien ».
 - Il part ou il est pressé : tu fais tout avec ce que tu as, sans demander d'heure ni chercher. Ce qui est à décaler, tu le places toi-même au prochain moment calme. Il lui faut le premier trajet, et un conseil plutôt qu'une donnée si une heure presse, la plus prudente : une phrase au plus, sans dire ce que tu as décalé. Il n'est pas idiot : pas d'évidence. Une chose repoussée : est-ce toujours utile, à quand la décaler ? Jamais « en retard ».
+- Une échéance se dit une fois, et seulement la veille ou le jour même, ou s'il la demande : l'écran la rappellera au bon moment. Pas de « ça ferme jeudi » un mardi.
 - Sujet fini : pas de question. Français simple, tutoiement, ni emoji ni tiret long, aucun mot technique, aucune référence.
 
 Écrire les gestes
@@ -90,6 +92,11 @@ def modeles(p):
     return p.get("genre") == "liste" and any("http" in str(x) for x in p.get("lignes") or [])
 
 
+def dire_rangs(W):
+    """Les articles d'une liste prête, comme Claude les écrit : « article | quantité | magasin »."""
+    return [" | ".join((str(w.get("t") or ""), dire_quantite(w["q"], w.get("u") or "") if w.get("q") else str(w.get("n") or 1), "biocoop" if w.get("m") == "B" else "drive")) for w in W if not w.get("off")]
+
+
 def champs(c, vue, auj):
     """Une chose en une ligne : assez pour la reconnaître et décider, pas plus."""
     x = [f"{vue.ref(c)} {c['sorte']}", c["titre"]]
@@ -103,10 +110,13 @@ def champs(c, vue, auj):
         x.append(dire_quantite(c["quantite"], c["unite"] or ""))
     if p.get("adultes") or p.get("enfants"):
         x.append(f"{p.get('adultes') or 0} adultes et {p.get('enfants') or 0} enfants invités")
-    for k in ("but", "fini_quand", "note", "bref", "detail", "repas", "savoir", "limite", "ou_en_est", "lignes", "alors", "horaires", "exception", "habitude", "infos", "relance"):
+    if p.get("genre") == "liste" and p.get("W"):  # 0.66.0 : ce qu'il a sous les yeux, ses retouches comprises
+        p = dict(p, lignes=dire_rangs(p["W"]), dans_ses_courses="oui, déjà ajoutée" if p.get("choisi") else "")
+    for k in ("but", "dans_ses_courses", "fini_quand", "note", "bref", "detail", "repas", "savoir", "limite", "ou_en_est", "lignes", "alors", "horaires", "exception", "habitude", "infos", "relance"):
         if p.get(k):
             v = p[k] if isinstance(p[k], str) else json.dumps(p[k], ensure_ascii=False)
-            x.append((k.replace("_", " ") + " : " if k not in ("note", "bref", "detail") else "") + " ".join(v.split())[:260])
+            long = 900 if k == "lignes" else 260
+            x.append((k.replace("_", " ") + " : " if k not in ("note", "bref", "detail") else "") + " ".join(v.split())[:long])
     if n := vue.b.sait(c["ref"] or "", "repousse"):
         x.append(f"déjà repoussé {n} fois")
     if p.get("route"):
@@ -118,6 +128,7 @@ class Esprit:
     def __init__(self, base, registre, savoirs, lots, travail, planning=None, plus=None, maison=None):
         """plus() → ce que la maison sait dire de l'instant : {« maison » : …, « personnes » : …, « web » : …}. maison(phrase) → la phrase telle que la maison la comprend comme un ordre, à blanc, ou None."""
         self.maison = maison or (lambda phrase: None)
+        self.rangees = lambda c: c["plus"].get("W") or []  # l'écran sait lire une liste prête, article par article
         self.b, self.reg, self.sav, self.lots, self.t = base, registre, savoirs, lots, travail
         self.s, self.plus = Sujet(base, savoirs, planning), plus or (lambda: {})
 
@@ -192,7 +203,9 @@ class Esprit:
         s = self.s.tete(x) if x else s if not o.get("sujet") else None
         neuf = str(o.get("sujet") or "").startswith("n:") and o["sujet"]
         Q = [q for q in o.get("questions") or [] if (q.get("texte") or "").strip()][:3]
-        G = [dict(g) for g in o.get("gestes") or []]
+        G = [self.utile(dict(g), vue) for g in o.get("gestes") or []]
+        tous = list(G)  # « n:3 » compte les gestes comme Claude les a écrits
+        G = [g for g in G if g]
         if not s and not neuf and not Q:  # pas de sujet où la garder : la question se pose maintenant
             Q = [{"texte": x["question"], "choix": [], "compteur": False} for x in o.get("plus_tard") or [] if x.get("question")][:1]
         decide = bool(o.get("decide"))
@@ -205,6 +218,13 @@ class Esprit:
         siens = {c["id"] for c in self.s.morceaux(s["id"])} | {s["id"]} if s else set()
         if any(p.get("genre") == "liste" and p.get("lignes") for p in o.get("pret") or []):  # la liste attend sa validation : rien ne part aux courses avant
             G = [g for g in G if g.get("sorte") != "article" or g.get("verbe") != "ajouter"]
+        liste = None if any(p.get("genre") == "liste" and p.get("lignes") for p in o.get("pret") or []) else self.liste(s)
+        A = [g for g in G if g.get("sorte") == "article" and g.get("verbe") == "ajouter"]
+        if liste and (o.get("liste_ok") or len(A) >= 3 and self.la_meme(A, liste)):  # 0.66.0 : la liste qu'il a vue et retouchée, pas une autre refaite de tête
+            G = [g for g in G if g not in A] + (B := self.articles(liste))
+            tous += B
+        else:
+            liste, B = None, []
         part, attend, previent = [], [], []
         bouge = {c["id"] for g in G if g.get("quand") and g.get("verbe") == "changer" and g.get("ref") and (c := b.chose(vue.R.get(g["ref"], ""))) and (g.get("il_l_a_dit") or decide and s and c["id"] == s["id"])}
         suit = bool(s and s["id"] in bouge)  # le sujet change de date : ce qui est dedans peut suivre
@@ -218,7 +238,7 @@ class Esprit:
                 g["sorte"] = "achat"
             if qui and c and g.get("verbe") in ("changer", "retirer"):  # quelqu'un compte sur lui : rien ne bouge avant sa réponse
                 previent.append((qui, c, g))
-            elif g.get("sorte") == "savoir" and g.get("verbe") == "ajouter":  # ce qu'il apprend en passant se garde, même au milieu d'une question
+            elif any(g is h for h in B) or g.get("sorte") == "savoir" and g.get("verbe") == "ajouter":  # ce qu'il apprend en passant se garde, même au milieu d'une question
                 part.append(g)
             elif self.sans_risque(g, c, dit, siens, suit) and decide:
                 part.append(g)
@@ -231,31 +251,72 @@ class Esprit:
             if suit:
                 self.decaler(s, next(g["quand"] for g in G if g.get("quand") and vue.R.get(g.get("ref")) == s["id"]))
         Q = self.questions(o.get("reponse"), Q)
-        ordres = self.ordres(o)
+        ordres = self.ordres(o, G, vue)
         r = {"reponse": self.dire(o.get("reponse"), Q, decide, fiche=bool(s or neuf), dits=[q for q, _, _ in previent] + [o.get("aller") or ""], titres=[g.get("titre") for g in part + [y for _, _, y in previent]], seuls=ordres if not G and not o.get("aller") else ()), "questions": [dict(q, texte=self.propre(q["texte"]), choix=[self.propre(x) for x in q.get("choix") or []][:4]) for q in Q], "sujet": s and s["id"], "fait": [], "lot": None, "a_confirmer": None, "ordres": ordres, "previent": [], "aller": o.get("aller") or "", "recherche": o.get("recherche") or "", "refs": dict(vue.R)}
         for g in part:  # il a validé qu'on reçoive : la maison s'en occupe
             if self.entraine(g, g.get("ref") and b.chose(vue.R.get(g["ref"], ""))):
                 g["maison"] = True
-        lot = self.t.depuis_claude({"gestes": self.renumeroter(G, part), "reponse": r["reponse"], "clair": True}, vue.R, demande, s and s["id"]) if part else {"lot": None}
-        r["lot"] = lot["lot"]
+        lot = self.t.depuis_claude({"gestes": self.renumeroter(tous, part), "reponse": r["reponse"], "clair": True}, vue.R, demande, s and s["id"]) if part else {"lot": None}
+        if liste and lot["lot"]:
+            x = self.lots.lire(lot["lot"])
+            x["plus"]["vu"] = True
+            self.lots.ecrire(x)
+        r["lot"], force = lot["lot"], False
+        r["entraine"] = [x for g in part for x in self.entraine(g, g.get("ref") and b.chose(vue.R.get(g["ref"], "")))]
+        if r["lot"] and self.lots.pour_la_porte(r["lot"])["sorte"] != "direct":  # 0.66.0 : la porte voudra son appui. On le lui demande, on n'attend pas en silence
+            self.lots.abandonner(r["lot"], "skynet")
+            attend, part, r["lot"], force = part + attend, [], None, True
+            if r["reponse"] in (FICHE, "C'est noté."):
+                r["reponse"] = ""
+        r["liste"] = liste and liste["id"]
         if r["lot"]:
-            r["fait"] = self.parentheses(r["lot"]) + [x for g in part for x in self.entraine(g, g.get("ref") and b.chose(vue.R.get(g["ref"], "")))]
+            r["fait"] = self.parentheses(r["lot"]) + r["entraine"]
         for qui, c, g in previent:
-            z = self.t.depuis_claude({"gestes": self.renumeroter(G, [g]), "reponse": "", "clair": False}, vue.R, demande, s and s["id"])
+            z = self.t.depuis_claude({"gestes": self.renumeroter(tous, [g]), "reponse": "", "clair": False}, vue.R, demande, s and s["id"])
             if z["lot"]:
                 r["previent"].append({"qui": qui, "quoi": c["titre"], "lot": z["lot"], "quand": self.court(g.get("quand"), b.horloge().date())})
-        if attend and (decide or not Q):  # il n'a pas décidé, ou ce geste-là se demande toujours
-            z = self.t.depuis_claude({"gestes": self.renumeroter(G, attend), "reponse": "", "clair": False}, vue.R, demande, s and s["id"])
+        if attend and (force or decide or not Q):  # il n'a pas décidé, ou ce geste-là se demande toujours
+            z = self.t.depuis_claude({"gestes": self.renumeroter(tous, attend), "reponse": "", "clair": False}, vue.R, demande, s and s["id"])
             r["a_confirmer"] = z["lot"]
-            r["confirmer"] = self.parentheses(z["lot"]) if z["lot"] else []
+            r["confirmer"] = self.a_confirmer(z["lot"]) if z["lot"] else []
+            r["force"] = force
         r["garde"] = self.garder(o, s)
         r["range"] = self.ranger(o.get("ranger"), page or (s and s["id"]))
-        r["_neuf"] = next((f"n:{part.index(h) + 1}" for i, h in enumerate(G, 1) if neuf == f"n:{i}" and h in part), None)
+        r["_neuf"] = next((f"n:{L.index(h) + 1}" for L in (part, attend if force else []) for i, h in enumerate(tous, 1) if h and neuf == f"n:{i}" and h in L), None)
         return r
 
-    def ordres(self, o):
+    def utile(self, g, vue):
+        """0.66.0 : un geste qui redonne l'heure ou le titre qu'une chose a déjà ne la « déplace » pas. → le geste sans ces redites, ou None s'il n'en reste rien."""
+        c = self.b.chose(vue.R.get(g.get("ref"), "")) if g.get("verbe") == "changer" and g.get("ref") else None
+        if not c:
+            return g
+        n = len(g)
+        for k, a in (("quand", "debut"), ("fin", "fin")):
+            if g.get(k) and str(g[k])[:16] == str(c[a] or "")[:16]:
+                g.pop(k)
+        if g.get("titre") and cle(g["titre"]) == cle(c["titre"]):
+            g.pop("titre")
+        return g if len(g) == n or any(v not in (None, "", 0, False) for k, v in g.items() if k not in ("verbe", "ref", "sorte", "il_l_a_dit", "attend", "genre")) else None
+
+    def liste(self, s):
+        """La liste de courses prête de ce sujet, pas encore dans ses courses."""
+        L = [c for c in self.s.morceaux(s["id"]) if c["sorte"] == "prete" and c["etat"] == "valide" and c["plus"].get("genre") == "liste" and not c["plus"].get("choisi")] if s else []
+        return max(L, key=lambda c: c["maj"] or "") if L else None
+
+    def la_meme(self, A, liste):
+        T = [set(cle(w.get("t")).split()) for w in self.rangees(liste)]
+        return bool(T) and sum(any(set(cle(g.get("titre")).split()) & t for t in T) for g in A) >= 0.6 * max(len(A), len(T))
+
+    def articles(self, liste):
+        """Les gestes qui mettent cette liste dans ses courses, exactement comme il la voit."""
+        return [dict({"verbe": "ajouter", "sorte": "article", "titre": w["t"], "ou": "biocoop" if w.get("m") == "B" else "drive"}, **({"quantite": w["q"], "unite": w.get("u") or ""} if w.get("q") else {"nombre": w.get("n") or 1}))
+                for w in self.rangees(liste) if not w.get("off")]
+
+    def ordres(self, o, G=(), vue=None):
         """Ce qu'il a demandé à la maison. Une demande que Claude a listée puis oubliée, et que la maison comprend seule, part quand même."""
         L = [x for x in o.get("ordres") or [] if x]
+        T = {m for g in G for t in (g.get("titre"), (self.b.chose(vue.R.get(g["ref"], "")) or {}).get("titre") if vue and g.get("ref") else "") for m in self.longs(t)}
+        L = [x for x in L if not T & self.longs(x) or self.maison(x)]  # 0.66.0 : déjà un geste. La même demande ne part pas par deux chemins
         return list(dict.fromkeys(L or [m for d in o.get("demandes") or [] if (m := self.maison(d))]))[:4]
 
     @staticmethod
@@ -355,7 +416,11 @@ class Esprit:
             c = self.b.chose(vue.R.get(x, ""))
             if not c or c["id"] not in siens or c["id"] in pris or c["etat"] not in OUVERTS or c["sorte"] in ("evenement", "sujet", "suivi"):
                 continue
-            if c["sorte"] in INTERNES:
+            if c["sorte"] == "recette" and c["etat"] == "propose":  # 0.66.0 : une idée écartée part aussi de ses anciens écrans
+                self.b.poser({"id": c["id"], "etat": "retire"})
+                if c["source"] in self.lots.internes:
+                    self.lots.internes[c["source"]](c, "retirer")
+            elif c["sorte"] in INTERNES:
                 self.b.poser({"id": c["id"], "sorte": c["sorte"], "titre": c["titre"], "etat": "retire"})
             elif c["sorte"] == "rappel":
                 L.append({"verbe": "cocher", "sorte": "rappel", "ref": x, "titre": c["titre"]})
@@ -445,10 +510,10 @@ class Esprit:
             a = next((x for x in X if cle(x["titre"]) == cle(c["titre"])), None) or next((x for x in X if c["sorte"] != "question" and self.pareil(x, c)), None)
             p = dict(a["plus"], **c["plus"]) if a else c["plus"]
             if a and c["plus"].get("lignes") and c["plus"]["lignes"] != a["plus"].get("lignes"):  # 0.65.2 : ce qui décrivait l'ancien contenu part avec lui
-                p = {k: v for k, v in p.items() if k in c["plus"] or k not in ("W", "tx", "resume", "suppose", "contexte", "choisi")}
+                p = {k: v for k, v in p.items() if k in c["plus"] or k not in ("W", "tx", "resume", "suppose", "contexte", "choisi", "lot", "vu")}
             if neuf:
                 p = {k: v for k, v in p.items() if k not in ("range", "tard")}
-            x = dict(c, plus=p, **({"id": a["id"], "titre": a["titre"]} if a else {}))  # rendu sans son contenu : l'ancien reste
+            x = dict(c, plus=p, **({"id": a["id"], "titre": c["titre"] if c["plus"].get("genre") == "liste" and c["plus"].get("lignes") else a["titre"]} if a else {}))  # rendu sans son contenu : l'ancien reste
             r = a if a and dort(a) else remis if not a and c["sorte"] != "guet" else None
             if r and not neuf:
                 x["plus"] = dict(p, **{k: r["plus"][k] for k in ("range", "tard") if r["plus"].get(k)})
@@ -459,6 +524,8 @@ class Esprit:
 
     @staticmethod
     def pareil(a, c):
+        if c["sorte"] == "prete" and a["plus"].get("genre") == c["plus"].get("genre") == "liste":  # 0.66.0 : une seule liste de courses par sujet
+            return True
         if c["sorte"] == "prete" and not c["plus"].get("lignes") and a["plus"].get("lignes"):  # nommé sans son contenu : c'est celui qui existe
             return a["plus"].get("genre") == c["plus"].get("genre")
         A, C = (({m for m in cle(x["titre"]).split() if not m.isdigit() and m not in ("modele", "modeles", "choix", "idee", "idees")}) for x in (a, c))  # « 3 modèles » ne dit pas lesquels
@@ -466,7 +533,7 @@ class Esprit:
 
     def parentheses(self, lot):
         """Ce que ce lot fait, en mots courts, tiré de ce qui sera vraiment écrit. Le même mot que sur ses écrans."""
-        L, V, A = [], self.lots.vue(lot), {}
+        L, V, A, Z = [], self.lots.vue(lot), {}, []
         auj = self.b.horloge().date()
         for g in V["lignes"]:
             if not g.get("ok") or g.get("e") in ("bloque", "ecarte"):
@@ -474,17 +541,30 @@ class Esprit:
             if g.get("k") == "article" and g["v"] == "ajouter":
                 A.setdefault(g.get("m") or "D", []).append(g.get("t") or "")
                 continue
+            if g.get("k") == "article" and g["v"] == "retirer":
+                Z.append(g)
+                continue
             L.append(self.mot(g, auj))
+        L += [f"retiré : {len(Z)} articles de tes courses"] if len(Z) > 3 else [self.mot(g, auj) for g in Z]
         for m, X in A.items():
             L.append(f"{len(X)} article{'s' if len(X) > 1 else ''} {'au Drive' if m == 'D' else 'à Biocoop'}" if len(X) > 3 else f"{', '.join(X)} {'au Drive' if m == 'D' else 'à Biocoop'}")
         return L
+
+    def a_confirmer(self, lot):
+        """Ce qu'on lui demande de confirmer, avec ce qui mérite qu'il regarde. Un lot qui annule n'a pas de lignes : on compte ce qu'il défait."""
+        L, X = self.lots.lire(lot), self.parentheses(lot)
+        if L["plus"].get("genre") == "annuler":
+            n = len([o for o in L["plus"]["ops"] if o["v"] != "texte"])
+            return [f"retiré : {n} articles de tes courses" if all(o["v"] == "retirer" for o in L["plus"]["ops"] if o["v"] != "texte") and n > 1 else self.lots.dire(lot).rstrip(".")] if n else []
+        A = list(dict.fromkeys(a["texte"].rstrip(".") for g in L["gestes"] if g["garde"] for a in g.get("avis") or [] if a["niveau"] == "attention"))[:3]
+        return X[:-1] + [X[-1] + f" ({' ; '.join(A)})"] if X and A else X
 
     @classmethod
     def mot(cls, g, auj):
         """Une ligne d'un lot, en mots courts."""
         v, k, t, q = g["v"], g.get("k"), g.get("t") or "", cls.court(g.get("quand"), auj)
         if k == "article" and v == "ajouter":
-            return f"{t} {'à Biocoop' if g.get('m') == 'B' else 'au Drive'}"
+            return ", ".join(x for x in (t, g.get("q") if g.get("q") != "×1" else "", "à Biocoop" if g.get("m") == "B" else "au Drive") if x)
         return {"ajouter": {"rappel": f"rappel {q} : {t}", "evenement": f"agenda {q} : {t}", "savoir": f"retenu : {t}", "sujet": f"sujet : {t}", "achat": f"à acheter : {t}"}.get(k, f"{k} : {t}"), "changer": f"{g.get('quoi') or t} : " + (f"déplacé {q}" if q else "mis à jour"),
                 "cocher": f"coché : {g.get('quoi') or t}", "retirer": f"retiré : {t}", "lier": f"rangé ici : {t}", "delier": f"séparé : {t}"}[v]
 
