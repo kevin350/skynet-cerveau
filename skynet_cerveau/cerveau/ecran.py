@@ -125,7 +125,7 @@ class Ecran:
                     p = {k: v for k, v in p.items() if k != "W"}
                 if p.get("genre") == "liste" and p.get("choisi"):
                     r = self.revenue(c)
-                    p = {k: v for k, v in r.items() if k in p} if r else p
+                    p = {k: v for k, v in r.items() if k in p or k == "range"} if r else p
                 if modeles(p):
                     p = dict({k: v for k, v in p.items() if k != "W"}, genre="choix")
                 if p.get("genre") == "choix" and len(L) == 1 and not p.get("choisi"):
@@ -144,7 +144,7 @@ class Ecran:
         A = [g for g in L["gestes"] if g["verbe"] == "ajouter" and g.get("sorte") == "article" and g["garde"]]
         parti = lambda g: g["etat"] == "defait" or (self.b.chose(self.lots._id_de(L, f"n:{g['n']}") or "") or {}).get("etat") == "retire"
         if L["etat"] in ("abandonne", "perime", "annule") or A and all(parti(g) for g in A):
-            return {k: v for k, v in c["plus"].items() if k not in ("choisi", "vu", "lot")}
+            return dict({k: v for k, v in c["plus"].items() if k not in ("choisi", "vu", "lot")}, range=self.n().isoformat(timespec="minutes"))  # il vient de dire « pas maintenant » : prête dans son sujet, sans tuile avant la veille
         return None
 
     def effacer(self):

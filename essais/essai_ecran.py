@@ -475,7 +475,7 @@ ok("et c'est dit une fois fait", der()["reponse"] == "1 article retiré de tes c
 E.t_entrer = 0
 P.tour()
 geste(f="page", i=fete, m=li)
-ok("la liste redevient prête", not next(m for m in page()["M"] if m["r"] == li).get("ch") and W()[0]["t"] == "Pâte à crêpes", page()["M"])
+ok("la liste redevient prête", not next(m for m in page()["M"] if m["r"] == li).get("ch") and W()[0]["t"] == "Pâte à crêpes" and not any(t["m"] == li for t in T()["tuiles"]), (T()["tuiles"], page()["M"]))
 n0 = len(recu)
 rendre.append({"reponse": "Rien de plus.", "decide": False})
 dire("annule le rendez-vous de Paul", fete)
