@@ -101,13 +101,13 @@ ok("non : laissé, sans Claude", e["r"] == "Je le laisse." and e["eur"] == 0 and
 
 print("À blanc, et coupée")
 a, b = len(P.s.base.lire("SELECT 1 FROM lot")), len(P.s.base.choses("question")) + len(P.s.base.choses("prete"))
-rendre.append({"sujet": "n:1", "decide": True, "gestes": [dict(R, titre="Essai blanc", quand="2027-02-06T12:00")], "pret": [{"titre": "Le menu", "genre": "liste", "lignes": ["pain 1"]}]})
+rendre.append({"sujet": "n:1", "decide": True, "gestes": [dict(R, titre="Essai blanc", quand="2027-02-06T12:00", fin="")], "pret": [{"titre": "Le menu", "genre": "liste", "lignes": ["pain 1"]}]})
 r = P.repondre("qx", "essai le 6 février à midi", maintenant(PARIS), {}, {"fil": []}, "m", "e", blanc=True)[0]
 ok("un contrôle ne laisse rien", not r["_lot"] and any("Essai blanc" in l["quoi"] for l in r["lignes"]) and len(P.s.base.lire("SELECT 1 FROM lot")) == a and len(P.s.base.choses("question")) + len(P.s.base.choses("prete")) == b, r)
 P.regler_tete(False)
 rendre.append({"reponse": "Avant.", "lignes": [], "a_copier": [], "gestes": [], "clair": False, "question": "", "choix": [], "ordre": "", "corrige": False})
 ok("coupée : la consigne d'avant répond", dire("x")["essentiel"] == "Avant." and P.toucher("Oui") is None)
-rendre.append({"decide": True, "gestes": [dict(R, titre="Encore", quand="2027-02-13T12:00")]})
+rendre.append({"decide": True, "gestes": [dict(R, titre="Encore", quand="2027-02-13T12:00", fin="")]})
 r = P.repondre("qx", "ESSAI TETE les voisins le 13 février à midi", maintenant(PARIS), {}, {"fil": []}, "m", "e", blanc=True)[0]
 ok("éteinte, un contrôle peut quand même l'essayer", not r["_lot"] and any("Encore" in l["quoi"] for l in r["lignes"]) and recu[-1][1].endswith("les voisins le 13 février à midi") and not {"TETE", "ESSAI"} & set(recu[-1][1].split()), r)
 print(f"\n{len(M.RATES)} raté(s)", M.RATES or "")

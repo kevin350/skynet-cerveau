@@ -64,3 +64,39 @@ def regle(mots, q):
             break
         q += dt.timedelta(days=1)
     return ("FREQ=DAILY" if len(J) == 7 else "FREQ=WEEKLY;BYDAY=" + ",".join(JR[j] for j in J)), dire_repete(J) + h, q
+
+
+def passages(rg, q, fin):
+    """Les fois où tombe cette règle, de q à fin comprise, 400 au plus."""
+    r = dict(x.split("=") for x in rg.split(";"))
+    k, f, J = int(r.get("INTERVAL", 1)), r["FREQ"], [JR.index(j) for j in r["BYDAY"].split(",")] if "BYDAY" in r else [q.weekday()]
+    L, d = [], q
+    while d <= fin and len(L) < 400:
+        e = (d.date() - q.date()).days
+        lundi = ((d.date() - dt.timedelta(days=d.weekday())) - (q.date() - dt.timedelta(days=q.weekday()))).days // 7
+        if {"DAILY": e % k == 0, "WEEKLY": d.weekday() in J and lundi % k == 0, "MONTHLY": d.day == q.day and ((d.year - q.year) * 12 + d.month - q.month) % k == 0, "YEARLY": (d.month, d.day) == (q.month, q.day) and (d.year - q.year) % k == 0}[f]:
+            L.append(d)
+        d += dt.timedelta(days=1)
+    return L
+
+
+def serie(Q, mots, fin, n):
+    """0.68.0 — « matin 8 h et soir 18 h jusqu'à samedi » : une règle par heure, et une fin. Q : la première fois à chaque heure ; mots : la répétition dite ; fin : le dernier moment, ou None.
+    → [(première fois, règle, combien de fois ou 0)], « tous les jours à 08:00 et 18:00 jusqu'au samedi 2 janvier » ; None si ce n'est pas clair, ([], "") si plus rien ne tombe avant la fin."""
+    mots = re.split(r"\b(?:jusqu|pendant|durant)", str(mots or ""), maxsplit=1)[0].strip(" ,")
+    L, D, base = [], {}, ""
+    for q in sorted(Q):
+        D.setdefault(q.strftime("%H:%M"), q)
+    for q in D.values():
+        while q <= n:
+            q += dt.timedelta(days=1)
+        r = regle(mots, q) if mots else ("FREQ=DAILY", f"tous les jours à {q:%H:%M}", q)
+        if not r:
+            return None
+        base = r[1].rpartition(" à ")[0]
+        k = len(passages(r[0], r[2], fin)) if fin else 0
+        if k or not fin:
+            L.append((r[2], r[0] + (f";COUNT={k}" if k else ""), k))
+    H = sorted(x[0].strftime("%H:%M") for x in L)
+    a = f" jusqu'au {JOURS[fin.weekday()]} {'1er' if fin.day == 1 else fin.day} {MOIS[fin.month - 1]}" if fin else ""
+    return sorted(L, key=lambda x: x[0]), base + (" à " + (", ".join(H[:-1]) + " et " + H[-1] if len(H) > 1 else H[0]) if H else "") + a if L else ""

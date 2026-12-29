@@ -12,6 +12,7 @@
 Les règles tiennent dans les données (« montrer », « avant ») : aucun cas particulier ici."""
 import datetime as dt
 
+from .base import OUVERTS
 from .sujet import JL
 
 CALME = dt.time(19, 30)      # les enfants sont couchés
@@ -77,6 +78,8 @@ class Moment:
                 continue
             t = self.s.tete(c["id"])
             t = t if t and t["id"] != c["id"] else None
+            if t and t["etat"] not in OUVERTS:  # 0.68.0 : le rappel est coché, ou le sujet fini : ce qui était prêt pour lui ne revient plus
+                continue
             avant = lire(c["fin"], self.b)
             if avant and c["sorte"] == "prete" and self.rappelee(c, t, avant):
                 avant = None

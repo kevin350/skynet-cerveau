@@ -1,3 +1,12 @@
+# 0.68.0
+
+- La suite du robot : « et après, l'entrée », ou une pièce demandée pendant qu'il tourne. Elle part quand il a vraiment fini, lavage compris, jamais à une heure devinée ; plusieurs à la suite, dans l'ordre. Un ordre à heure fixe qui le trouve occupé attend son tour. Arrêté ou bloqué : rien ne part, et c'est dit.
+- Un rappel à plusieurs heures et avec une fin (« matin 8 h et soir 18 h jusqu'à samedi ») devient une seule série. Plusieurs jours séparés : autant de rappels, posés ensemble.
+- Un rappel dit depuis un sujet est créé tout de suite et ne rejoint ce sujet que s'il en parle.
+- Rien d'écrit = jamais « C'est noté » : la raison d'abord, dite une seule fois.
+- Sans Claude, dans une page : « la liste », « demain », « on verra samedi matin », « tu as mis quoi au 9 ? », « tu as gardé … le 16 ? ».
+- Un rappel coché ne laisse plus de tuile derrière lui. Préciser la chose ouverte ne demande plus de Oui.
+
 # 0.67.0
 
 - « Décider » modifie aussi : jour, heure et texte d'un rappel ou d'une chose de l'agenda ; nom, quantité et magasin d'un article. La même ligne reste, « Annuler » la défait en entier.

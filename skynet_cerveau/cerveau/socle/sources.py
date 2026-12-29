@@ -212,11 +212,11 @@ class Rappels(Source):
         if not q:
             raise Refus("Il me faut un jour et une heure pour ce rappel.")
         t = g["titre"].strip()[:120]
-        meme = next((i for i in E.ouvertes(self.listes[0]) if cle(i["summary"]) == cle(t) and "[routine]" not in i["description"]), None)
-        if meme:
-            if listes.meme_moment(meme["due"], q):
-                return {"deja": "Ce rappel existe déjà.", "uid": meme["uid"]}
-            raise Refus(f"Un rappel « {meme['summary']} » existe déjà, à un autre moment.")
+        M = [i for i in E.ouvertes(self.listes[0]) if cle(i["summary"]) == cle(t) and "[routine]" not in i["description"]]
+        if meme := next((i for i in M if listes.meme_moment(i["due"], q)), None):
+            return {"deja": "Ce rappel existe déjà.", "uid": meme["uid"]}
+        if M and not g.get("serie"):  # 0.68.0 : la même chose à plusieurs moments, demandée d'un coup, est une série ; seule, elle ferait un double
+            raise Refus(f"Un rappel « {M[0]['summary']} » existe déjà, à un autre moment.")
         lieu, clair = self._lieu(g)
         note = str(g.get("detail") or "").replace("[", "(").replace("]", ")").strip()[:400]
         i = E.ajouter(self.listes[0], t, "\n".join(x for x in ("Lié par Skynet.", lieu, clair, note) if x), q)

@@ -43,3 +43,10 @@ def maison(**plus):
          "todo.skynet_recettes": [i("Foyer", {"p": 4, "rouge": 1, "e": ["Arachide"]}), i("Goûts Ana", {"a": [], "n": ["Poireaux"]})]}
     L.update(plus)
     return FausseHA(L)
+
+
+# 0.68.0 : la table de la maison, pour les robots
+ROBOTS = {"e": {}, "pieces": [["Entrée", "entree", "Entrée", "rdc"], ["Salon", "salon|sejour", "Salon", "rdc"], ["Salle à manger", "salle a manger|coin repas", "Salle à manger", "rdc"], ["Cuisine", "cuisine", "Cuisine", "rdc"], ["Sortie dehors", "sortie(?: dehors)?", "Sortie dehors", "rdc"], ["Salle de jeux", "salle de jeux?", "Salle de jeux", "rdc"], ["Toilettes", "toilettes?|wc", "Toilettes", "rdc"],
+                ["Ta chambre", "chambre (?:parentale|des parents)|(?:ma|notre) chambre", "A", "1er"], ["Bureau", "bureau", "Bureau", "1er"], ["Salle de bain", "salle de bains?|sdb", "Salle de bain", "1er"]],
+     "robots": [["rdc", "robot du bas", "(?:du |d en )?(?:bas|rez de chaussee|rdc)", "vacuum.bas", "", "sensor.bas", "input_select.bas"], ["1er", "robot de l'étage", "(?:de l |du |d en |a l )?(?:etage|haut)", "vacuum.haut", "", "sensor.haut", ""], ["m1", "robot du garage", "(?:du )?garage", "vacuum.g", "", "", ""]]}
+A_BASE = {"started": False, "washing": False, "returning": False}

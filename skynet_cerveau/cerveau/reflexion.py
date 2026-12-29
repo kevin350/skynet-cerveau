@@ -271,7 +271,7 @@ def a_reprendre(c, o, rep, texte, n):
         x = seul.repondre(c.savoir, t) if not _PASSE.search(t) else None
         if not (x and x.get("ess")):
             return "il demande pourquoi, et la maison n'a dit que l'état"
-    if rep.get("cout_eur") or rep.get("courses") or rep.get("mission") or getattr(c, "ordre", None) or m.get("genre") in ("refus", "absent", "depart", "ligne", "choix") or (rep.get("rappels") or {}).get("type") in ("cocher", "decaler", "memoire", "tuile"):
+    if rep.get("cout_eur") or rep.get("courses") or rep.get("mission") or m.get("differe") or getattr(c, "ordre", None) or m.get("genre") in ("refus", "absent", "depart", "ligne", "choix") or (rep.get("rappels") or {}).get("type") in ("cocher", "decaler", "memoire", "tuile"):
         return ""
     if rep.get("sait") is False and not str(rep.get("essentiel") or "").startswith(("La maison ne m'a pas", "La maison n'y est pas")):
         return "la maison ne sait pas"

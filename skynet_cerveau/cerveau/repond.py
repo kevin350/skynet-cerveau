@@ -150,6 +150,8 @@ TOURNURES = [
     ("mails", 1, r"(?:il disait quoi|ca disait quoi|il dit quoi|elle disait quoi|cherche|trouve|retrouve|montre|ouvre|affiche|lis)(?: moi)?(?: (?:le|un|les|des|mon|mes))?(?: derniers?)? (?:mails?|messages?)(?: (?:de|du|des|d|avec|sur|chez|venant de)(?: la| le| les| l)?)? " + X),
     ("repondu", 1, X + r" (?:(?:m|nous|t) )?a (?:repondu|ecrit|reecrit|rappele|envoye (?:un mail|quelque chose))(?: quoi)?|(?:j ai|on a) (?:une |la )?reponse (?:de|du|des)(?: la| le| les| l)? (?P<x2>.+)"),
     # -- les rappels et les jours
+    ("mis_au", 1, r"(?:(?:tu as|t as|on a|j ai) (?:mis|note|prevu|garde|pose|laisse) quoi|qu est ce que (?:tu as|t as|j ai) (?:mis|note|prevu|garde|pose)|(?:tu as|t as) quoi)(?: (?:au|pour|a|le|la))*(?: (?P<j>[0-3]?\d))?"),
+    ("bien_mis", 1, r"(?:est ce que )?(?:tu as|t as|c est|tu m as) (?:bien |toujours |encore )*(?:mis|note|garde|laisse|prevu|pose)(?: bien)? (?:le |la |les |l |mon |ma )?" + X + r"(?: (?:le|au|pour le) (?P<j>[0-3]?\d))?"),
     ("neuf", 1, r"quoi de neuf|(?:qu est ce qui est|c est quoi|il y a quoi|quoi)(?: de| d)?(?: plus)? (?:urgent|important|presse|prioritaire)|(?:mes |les )(?:urgences|priorites)|je (?:dois )?commence(?:r)? par quoi|par quoi (?:je )?(?:dois je )?commence(?:r)?"),
     ("rdvs", 1, r"(?:c est quoi |quels sont |j ai quoi comme |j ai des |il y a des )?(?:mes |les |nos )?(?:prochains? )?(?:rendez vous|rdv)(?: (?:a venir|prevus|medicaux|du mois))?"),
     ("quand", 1, r"(?:c est (?:quand|quoi) |quand est )?(?:mon |ma |le |la |les )?(?:prochain |prochains |prochaine )?(?:rendez vous|rdv) (?:de |d |du |chez |avec |pour |des )?(?:le |la |l )?" + X),
@@ -1269,6 +1271,32 @@ class Local:
         if c["sorte"] == "evenement" and c["fin"] and "T" in c["fin"] and c["fin"][:10] == c["debut"][:10]:
             fin = f", jusqu'à {c['fin'][11:16]}"
         return rep(maj(self.quand(c)) + fin, re.sub(r" · \d\d/\d\d$", "", self.nom(c)) + (f", {lieu}" if lieu and plat(lieu) not in plat(c["titre"]) else "") + (f", {r} min de route" if r else ""), [self.ligne(y) for y in L[1:4]], "Tes rappels et ton agenda")
+
+    def _numero(self, g, D):
+        """« au 9 » : le prochain 9."""
+        if D or not g.get("j"):
+            return D
+        return [d for i in range(62) if (d := self.auj + dt.timedelta(days=i)).day == int(g["j"])][:1]
+
+    def i_mis_au(self, g, D, f, p):
+        """0.68.0 : « tu as mis quoi au 9 ? » : le jour dit, tel qu'il est noté."""
+        D = self._numero(g, D)
+        if not D or len(D) > 1 or D[0] < self.auj:
+            return None
+        L = self._du(D, p)
+        return rep(f"{maj(self.periode(D, f or 'jours', p))} : {pl(len(L), 'chose') if L else 'rien de noté'}", "", [dict(self.ligne(c), quand=self.date(c)[1]) for c in L], "Tes rappels et ton agenda")
+
+    def i_bien_mis(self, g, D, f, p):
+        """« tu as gardé le goûter le 16 ? » : oui ou non, avec ce qui est noté. Un doute sur la chose : Claude reprend."""
+        x, D = g["x"], self._numero(g, D)
+        if len(D) != 1 or not utiles(x, True):
+            return None
+        L = [c for c in self.viser(x, ("evenement", "suivi", "rappel"), verbes=True, si=lambda c: bool(c["debut"]) and self.date(c)[0] >= self.auj)]
+        ici = [c for c in L if self.date(c)[0] == D[0]]
+        if not L or not ici and len(L) > 1:
+            return None
+        c = (ici or L)[0]
+        return rep(("Oui, " if ici else "Non, ") + self.quand(c), self.nom(c), [self.ligne(y) for y in ici[1:4]], "Tes rappels et ton agenda")
 
     def i_ici_quand(self, g, D, f, p):
         c = self.ctx

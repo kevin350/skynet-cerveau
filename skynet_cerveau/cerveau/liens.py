@@ -247,6 +247,8 @@ class Liens:
             e["r"] += f"\n{l['quand']} : {l['quoi']}"
         if ph and essai:
             e["r"] += f"\n(Essai : « {ph} »)"
+        elif ph and getattr(self.c, "rappel_de_suite", lambda *a: "")(("q" + qid[1:])[:20] + "o", ph, n, q):  # 0.68.0 : un rappel qui revient
+            e["r"] = self.c.etat["rappel_voix"]["message"]
         elif ph:
             self.c.question(("q" + qid[1:])[:20] + "o", ph, n, dit=q)
             m = self.c.etat.get("reponse") or {}
@@ -360,7 +362,7 @@ class Liens:
             self.d["jour"] = {jour: self.d["jour"].get(jour, 0) + 1}
             try:
                 x, usd = self._claude("fiche", FICHE, self._contexte(w, n, None) + "\n\nLE RAPPEL QU'IL VIENT DE NOTER :\n" + self._rappel(w, r), SCHEMA_FICHE, n)
-                ps = self._props(x.get("propositions"), w, n)
+                ps = [p for p in self._props(x.get("propositions"), w, n) if not (p["g"] == "ajouter" and self.o.net(p["t"]) == self.o.net(r.get("summary")))]  # 0.68.0 : le même rappel à d'autres heures, c'est une série, pas un sujet à valider
                 if x.get("utile") and ps:
                     self.d["fiches"].append({"id": "f" + u[:8], "u": [u], "n": str(x.get("nom") or r.get("summary"))[:40], "p": str(x.get("reponse") or "")[:400], "ps": ps, "le": n.isoformat(timespec="seconds")})
                 self.o.log(f"fiche : {'prête' if x.get('utile') and ps else 'rien à ajouter'}, {round(self.c.dep.eur(usd), 3)} €")

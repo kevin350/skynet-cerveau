@@ -1050,7 +1050,7 @@ class Ecran:
             self.publier()
             if hasattr(self.c, "fin_en_cours"):
                 self.c.fin_en_cours()
-            if e and e.get("tete"):
+            if e and e.get("tete") and not e.get("seul"):  # « seul » : la demande a déjà sa ligne dans l'échange
                 self.au_fil(qid, e, n)
 
     def au_fil(self, qid, e, n):

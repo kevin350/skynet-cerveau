@@ -6,6 +6,7 @@ Le cerveau n'écrit rien dans la maison : il publie des opérations simples, la 
 import hashlib
 import json
 import re
+from collections import Counter
 
 from . import controle, listes
 from .base import DIT, js
@@ -25,7 +26,7 @@ def _rapport(a, b):
 
 
 FINIS = ("verifie", "partiel", "annule", "abandonne", "perime")
-CHAMPS = ("verbe", "sorte", "id", "titre", "quand", "fin", "lieu", "qui", "quantite", "unite", "nombre", "prix", "ou", "detail", "pourquoi", "pour", "vers", "lien", "regle", "apres", "theme", "genre", "adultes", "enfants", "forme", "maison")
+CHAMPS = ("verbe", "sorte", "id", "titre", "quand", "fin", "lieu", "qui", "quantite", "unite", "nombre", "prix", "ou", "detail", "pourquoi", "pour", "vers", "lien", "regle", "apres", "serie", "theme", "genre", "adultes", "enfants", "forme", "maison")
 ESSAIS = 2          # une reprise automatique, pas plus
 DIRECT_MAX = 6      # hors des courses : au-delà, même une demande claire se montre avant
 COURSES_MAX = 40    # 0.66.0 : dans les listes de courses, une demande claire part en entier, retraits compris ; tout s'y remet d'un appui
@@ -103,6 +104,10 @@ class Lots:
         """Des gestes aux opérations : rejouable à tout moment sur l'état du moment. Tant qu'il n'a pas dit Oui, rien n'est figé."""
         E0 = self.maison.etat(self._listes(L))
         V, neufs, P = E0.copie(), {}, L["plus"]
+        N = Counter(cle(g.get("titre")) for g in L["gestes"] if g["verbe"] == "ajouter" and g.get("sorte") == "rappel")
+        for g in L["gestes"]:  # 0.68.0 : « lundi, mercredi et vendredi » : le même rappel plusieurs fois, voulu
+            if g["verbe"] == "ajouter" and g.get("sorte") == "rappel" and N[cle(g.get("titre"))] > 1:
+                g["serie"] = 1
         rang = lambda g: 0 if g["verbe"] == "ajouter" and self.reg.pour(g.get("sorte")).nom in ("sujets", "agenda") else 2 if g["verbe"] in ("lier", "delier") else 1
         for g in sorted(L["gestes"], key=rang):
             g.update(etat="a_faire" if g["garde"] else "ecarte", raison="", avis=[], effets=[])
@@ -156,7 +161,7 @@ class Lots:
             return {"deja": "C'est déjà fait."}  # 0.66.0 : demandé et déjà là, ce n'est pas un raté
         if c and c["etat"] in ("retire", "abandonne") or c and v in ("changer", "cocher") and c["etat"] == "fait" and c["sorte"] != "etape":
             raise Refus(f"« {c['titre']} » est déjà fini.")
-        cible = self._porteur(g.get("vers") or (L["sujet"] if v == "ajouter" else None), neufs)
+        cible = None if g.get("vers") == "-" else self._porteur(g.get("vers") or (L["sujet"] if v == "ajouter" else None), neufs)  # « - » : sans rapport avec le sujet ouvert
         if v == "ajouter" and str(g.get("vers") or "").startswith("n:") and not cible and k in ELEMENTS:
             raise Refus("Le sujet où le ranger n'est pas gardé.")
         porte = cible is not None and cible["sorte"] in ("sujet", "evenement") and self.reg.de(cible).nom in ("sujets", "agenda")
@@ -628,8 +633,27 @@ class Lots:
             return "Annulé, vérifié."
         if not ko:
             return "Fait, vérifié." if ok else "Rien à faire."
-        nom = lambda g: (g.get("titre") or (self.b.chose(g["id"]) or {}).get("titre") or "une ligne") if g.get("id") or g.get("titre") else "une ligne"
-        return f"{len(ok)} sur {len(G)} fait{'s' if len(ok) > 1 else ''}. Il manque : " + " ; ".join(f"{nom(g)} ({g['raison'].rstrip('.').lower() if not g['raison'].startswith('«') else g['raison'].rstrip('.')})" for g in ko[:6]) + (f" ; et {len(ko) - 6} autres" if len(ko) > 6 else "") + "."
+        if not ok and all(g["etat"] == "bloque" for g in ko):  # 0.68.0 : rien n'est écrit, et ça se dit d'abord
+            return "Rien n'a été noté : " + self.pourquoi(ko) + "."
+        return f"{len(ok)} sur {len(G)} fait{'s' if len(ok) > 1 else ''}. Il manque : " + self.pourquoi(ko) + "."
+
+    def _nom(self, g):
+        return (g.get("titre") or (self.b.chose(g["id"]) or {}).get("titre") or "une ligne") if g.get("id") or g.get("titre") else "une ligne"
+
+    def pourquoi(self, G):
+        """Ce qui n'a pas pu s'écrire : une raison ne se dit qu'une fois, même pour sept lignes."""
+        R = {}
+        for g in G:
+            r = (g["raison"] or "refusé").rstrip(".")
+            R.setdefault(r if re.match(r"«|Un rappel «", r) else f"{self._nom(g)} ({r[:1].lower() + r[1:]})", []).append(g)
+        L = [(x[:1].lower() + x[1:] if x.startswith("Un ") else x) + (f" ({len(v)} fois)" if len(v) > 1 else "") for x, v in R.items()]
+        return " ; ".join(L[:6]) + (f" ; et {len(L) - 6} autres" if len(L) > 6 else "")
+
+    def refuse(self, id):
+        """Vrai si aucune ligne gardée de ce lot ne peut s'écrire."""
+        L = self.lire(id) if id else None
+        G = [g for g in L["gestes"] if g["garde"]] if L else []
+        return bool(G) and all(g["etat"] == "bloque" for g in G)
 
     def nommer(self, id, avant):
         """0.62.0 : une proposition refaite garde le nom de la première : « Et du coup ? » n'est pas un titre."""

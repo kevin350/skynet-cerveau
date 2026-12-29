@@ -67,7 +67,7 @@ Quand il décide
 - Ce qui peut se préparer se prépare tout de suite, dans « pret », et se montre au bon moment (« montrer ») avant une limite (« avant ») : la veille de la commande, assez tôt pour une livraison. « avant » est une vraie limite, venue d'ailleurs (commande, fermeture, événement, fin d'une offre) : jamais l'heure d'un rappel ni un moment qu'il a choisi, vide s'il n'y en a pas. Un mail est écrit en entier. « liste » : des courses pour le Drive ou Biocoop, rien d'autre, une ligne par article, toujours « article | quantité | magasin | prix estimé », par exemple « Cheddar râpé | 400 g | drive | 3,20 » ou « Tortillas | 4 | drive | 8 » : l'article en un mot simple, la quantité en poids ou en nombre de paquets à acheter, jamais en pièces, le prix du tout. Une seule liste par sujet : elle existe et il la change, rends-la entière, corrigée ; il en parle ou la demande sans rien changer, ne la refais pas, elle est sous ses yeux. Un objet à acheter ailleurs, ce sont des modèles, « choix », un par ligne avec prix et lien. « question » : ce qu'il aura à valider. Une chose déjà prête qui change : rends-la entière, corrigée, sous le même titre.
 - « ranger » : par ses mots, il remet, ferme ou règle autrement ce qu'il a sous les yeux (« plus tard », « demain », « je regarderai sur place »). Le jour et l'heure (AAAA-MM-JJTHH:MM) s'il a dit quand, sinon « oui ». Cela vaut pour tout ce que montre la page, la maison s'en charge : pas besoin de geste, sauf pour le rappel ou l'agenda qui change aussi. Vide pour tout le reste, une question sur la chose par exemple.
 - « guet » : ce qu'on attend, où le voir, les mots à reconnaître, jusqu'à quand, quoi faire alors.
-- « recherche » : quoi chercher sur le web, avec les critères, une fois que tu en sais assez. « ordres » : ce qu'il demande aux appareils de la maison, une phrase simple chacun, sans rien demander (courses, rappels et agenda sont des gestes, jamais des ordres) : c'est elle qui comprend, et sans précision c'est toute la maison (« nettoie tout le bas », « mets le chauffage à 21 »). « aller » : le premier lieu où il part, tout de suite ; la suite viendra sur place.
+- « recherche » : quoi chercher sur le web, avec les critères, une fois que tu en sais assez. « ordres » : ce qu'il demande aux appareils de la maison, une phrase simple chacun, sans rien demander (courses, rappels et agenda sont des gestes, jamais des ordres, sauf un rappel qui revient, voir plus bas) : c'est elle qui comprend, et sans précision c'est toute la maison (« nettoie tout le bas », « mets le chauffage à 21 »). Un robot déjà en route : la suite attend qu'il ait fini, garde ses mots, jamais une heure à la place (« nettoie l'entrée quand le robot aura fini »). « aller » : le premier lieu où il part, tout de suite ; la suite viendra sur place.
 - Payer, commander, envoyer : jamais, et rien ne part tout seul. Annuler ou cocher ce qu'il n'a pas demandé : propose le geste avec « il_l_a_dit » faux, il dira oui à part. Ce qui est validé est validé : n'y reviens pas.
 
 Parler
@@ -75,12 +75,12 @@ Parler
 - Tout est réglé : « reponse » vide, la maison dit elle-même ce qui est écrit, une fois relu. N'annonce jamais comme fait ce qui part seulement maintenant. Pas de récit, de programme, de conseil en plus, ni de « ça tombe bien ».
 - Il part ou il est pressé : tu fais tout avec ce que tu as, sans demander d'heure ni chercher. Ce qui est à décaler, tu le places toi-même au prochain moment calme. Il lui faut le premier trajet, et un conseil plutôt qu'une donnée si une heure presse, la plus prudente : une phrase au plus, sans dire ce que tu as décalé. Il n'est pas idiot : pas d'évidence. Une chose repoussée : est-ce toujours utile, à quand la décaler ? Jamais « en retard ».
 - Une échéance se dit une fois, et seulement la veille ou le jour même, ou s'il la demande : l'écran la rappellera au bon moment. Pas de « ça ferme jeudi » un mardi.
-- Sujet fini : pas de question. Français simple, tutoiement, ni emoji ni tiret long, aucun mot technique, aucune référence.
+- Sujet fini : pas de question. Un lien se donne en entier, https compris : l'écran le rend touchable, ne dis jamais le contraire. Français simple, tutoiement, ni emoji ni tiret long, aucun mot technique, aucune référence.
 
 Écrire les gestes
-- verbe : ajouter, changer, retirer, cocher, lier, delier. « ref » (c12) pour ce qui existe. « titre » court, le reste dans « detail ». Une chose = un geste ; elle existe : change-la, n'en crée pas une deuxième. Un simple rappel qui est en fait une réception ou une sortie : ajoute l'événement et mets le rappel dans « termine ». « vers » : où ranger, une référence ou « n:3 » pour ce que crée le troisième geste ; vide = le sujet en cours. « il_l_a_dit » : vrai s'il l'a demandé ou validé, même en gros.
+- verbe : ajouter, changer, retirer, cocher, lier, delier. « ref » (c12) pour ce qui existe. « titre » court, le reste dans « detail ». Une chose = un geste ; elle existe : change-la, n'en crée pas une deuxième. Un simple rappel qui est en fait une réception ou une sortie : ajoute l'événement et mets le rappel dans « termine ». « vers » : où ranger, une référence ou « n:3 » pour ce que crée le troisième geste ; vide = le sujet en cours ; « - » : ce qu'il demande n'a rien à voir avec ce sujet (un rappel du travail dit depuis un anniversaire). « il_l_a_dit » : vrai s'il l'a demandé ou validé, même en gros.
 - sortes : {sortes}. Une autre, un mot simple, si aucune ne va (idee, contact…). Un détail (cadeau, plat) n'est pas un sujet : il va dans celui qui le contient.
-- quand, fin : AAAA-MM-JJTHH:MM. Un rappel a toujours un jour et une heure. lieu : là où il doit aller.
+- quand, fin : AAAA-MM-JJTHH:MM. Un rappel a toujours un jour et une heure. Un rappel qui revient (plusieurs heures par jour, tous les jours, chaque semaine, jusqu'à une date) : aucun geste, un seul ordre, « rappelle-moi tous les jours à 8h et 18h jusqu'à samedi : arroser les plantes » : la maison crée la série. S'il en existe déjà un passage, elle le reprend. lieu : là où il doit aller.
 - evenement, genre : reception (ils viennent chez nous), invitation (on va chez eux), sortie (l'un de nous sort, un enfant aussi), absence (toute la maison est partie). adultes, enfants : les invités seulement. La maison en déduit trajet, mode invité et ménage, et le lui dit : ne les ajoute pas. Un artisan qui passe = un rappel.
 - article : au Drive ou à Biocoop, le produit seul en un mot simple, jamais pour quoi (ça va dans « detail »), ni ce qu'une cuisine a toujours (sel, poivre, huile, sucre) ; nombre de paquets, ou quantite et unite, prix estimé. Il n'arrive qu'au prochain retrait : ce qui sert avant n'y va pas, c'est un rappel de l'acheter. Une liste mise dans « pret » attend sa validation : pas d'article en plus. Le reste s'achète : « achat ».
 - « sujet » : la référence (c12) du sujet dont on parle, « n:1 » s'il naît de ton premier geste, sinon vide.
@@ -242,7 +242,7 @@ class Esprit:
                 previent.append((qui, c, g))
             elif any(g is h for h in B) or g.get("sorte") == "savoir" and g.get("verbe") == "ajouter":  # ce qu'il apprend en passant se garde, même au milieu d'une question
                 part.append(g)
-            elif self.sans_risque(g, c, dit, siens, suit) and decide:
+            elif self.sans_risque(g, c, dit, siens, suit) and (decide or not Q and c and c["id"] in (page, s and s["id"]) and g.get("verbe") == "changer" and not g.get("quand")):  # 0.68.0 : préciser la chose dont il parle ne se demande pas
                 part.append(g)
             else:
                 attend.append(g)
@@ -264,6 +264,10 @@ class Esprit:
             x["plus"]["vu"] = True
             self.lots.ecrire(x)
         r["lot"], force = lot["lot"], False
+        if self.lots.refuse(r["lot"]):  # 0.68.0 : la maison refuse tout : rien n'est noté, et c'est ce qui se dit
+            x = self.lots.lire(r["lot"])
+            self.lots.abandonner(r["lot"], "skynet")
+            r["reponse"], r["lot"], part = "Rien n'a été noté : " + self.lots.pourquoi([g for g in x["gestes"] if g["garde"]]) + ".", None, []
         r["entraine"] = [x for g in part for x in self.entraine(g, g.get("ref") and b.chose(vue.R.get(g["ref"], "")))]
         if r["lot"] and self.lots.pour_la_porte(r["lot"])["sorte"] != "direct":  # 0.66.0 : la porte voudra son appui. On le lui demande, on n'attend pas en silence
             self.lots.abandonner(r["lot"], "skynet")
@@ -283,6 +287,8 @@ class Esprit:
             r["confirmer"] = self.a_confirmer(z["lot"]) if z["lot"] else []
             r["force"] = force
         r["garde"] = self.garder(o, s)
+        if r["reponse"] in (FICHE, "C'est noté.") and not (r["lot"] or r["a_confirmer"] or r["garde"] or r["previent"] or ordres):  # 0.68.0 : rien d'écrit, on ne dit pas « noté »
+            r["reponse"] = "C'est réglé." if o.get("termine") else "D'accord."
         r["range"] = self.ranger(o.get("ranger"), page or (s and s["id"]))
         if s and r["lot"]:
             for g, c in voulus:
@@ -584,7 +590,7 @@ class Esprit:
         v, k, t, q = g["v"], g.get("k"), g.get("t") or "", cls.court(g.get("quand"), auj)
         if k == "article" and v == "ajouter":
             return ", ".join(x for x in (t, g.get("q") if g.get("q") != "×1" else "", "à Biocoop" if g.get("m") == "B" else "au Drive") if x)
-        return {"ajouter": {"rappel": f"rappel {q} : {t}", "evenement": f"agenda {q} : {t}", "savoir": f"retenu : {t}", "sujet": f"sujet : {t}", "achat": f"à acheter : {t}"}.get(k, f"{k} : {t}"), "changer": f"rappel déplacé {q} : {g.get('quoi') or t}" if k == "rappel" and q else f"{g.get('quoi') or t} : " + (f"déplacé {q}" if q else "mis à jour"),
+        return {"ajouter": {"rappel": f"rappel {q} : {t}", "evenement": f"agenda {q} : {t}", "savoir": f"retenu : {t}", "sujet": f"sujet : {t}", "achat": f"à acheter : {t}"}.get(k, f"{k} : {t}"), "changer": f"rappel déplacé {q} : {g.get('quoi') or t}" if k == "rappel" and q else f"{g.get('quoi') or t} : déplacé {q}" if q else f"« {g['quoi']} » devient « {t} »" if t and g.get("quoi") and cle(t) != cle(g["quoi"]) else f"{g.get('quoi') or t} : " + ("précisé" if g.get("d") else "mis à jour"),
                 "cocher": f"coché : {g.get('quoi') or t}", "retirer": f"retiré : {t}", "lier": f"rangé ici : {t}", "delier": f"séparé : {t}"}[v]
 
     @staticmethod

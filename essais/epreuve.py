@@ -204,7 +204,7 @@ def une(graine, panne):
         if panne == "rate_toujours" and P["ops"] and L["etat"] == "verifie":
             X.append("J1 rien n'a marché et il dit fait")
         for g in V:
-            if g["etat"] in ("rate", "bloque") and (not g["raison"] or "manque" not in dit):
+            if g["etat"] in ("rate", "bloque") and (not g["raison"] or not ("manque" in dit or "Rien n'a été noté" in dit)):
                 X.append("J6 raté pas dit")
         if panne in ("aucune", "double", "autre_avant") and any(g["etat"] == "rate" for g in V):
             X.append("J8 un raté alors que rien n'est en panne")

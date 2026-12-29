@@ -14,6 +14,7 @@ import traceback
 
 import ecran
 import outils
+import plus_tard
 import reflexion
 from savoir import plat
 from socle import Socle, corriger, esprit, reprise
@@ -93,7 +94,9 @@ class Pont:
             return None
 
     def _ordre(self, phrase):
-        """La phrase, si la maison la comprend comme un ordre ; rien n'est lancé."""
+        """La phrase, si la maison la comprend comme un ordre ; rien n'est lancé. Un rappel n'en est pas un : c'est un geste, il ne part pas deux fois."""
+        if re.match(r"^(?:rappel|nouveau rappel|(?:mets|cr[ée]e|ajoute|programme)(?:[- ]moi)? un rappel)", str(phrase or "").strip(), re.I):
+            return None
         try:
             v = self.c.a_blanc(phrase, self.o.maintenant(self.c.tz))
         except Exception as ex:
@@ -672,6 +675,74 @@ class Pont:
              "texte_court": dit + ("" if clair else " Ouvre Skynet pour dire oui."), "sources": []}
         return dict(r, essentiel="Essai : " + dit) if blanc else dict(r, lot=i)
 
+    LISTE = re.compile(r"^(?:(?:ok|et|bon) )*(?:(?:montre|affiche|redonne|donne|remontre|remets|ouvre|envoie|je veux(?: voir)?|je peux voir|tu as|t as|ou est|elle est ou|c est quoi) ?(?:moi )?)?(?:toute )?(?:la|cette|ma|ta) liste(?: (?:de courses|des courses|d ingredients|des ingredients|complete|entiere|prete))?(?: (?:elle est ou|stp|entiere|complete))*$")
+    TARD = re.compile(r"^(?:(?:ok|oui|non|bon|plutot|pas maintenant|on (?:verra|voit|regarde|regardera|fera|fait|en reparle)|je (?:verrai|regarderai|ferai)|reparle(?: moi| m)?(?: en)?|remets|repousse|decale|reporte|garde|laisse|rappelle(?: le| la)? moi|remontre(?: le| la)? moi|ca|cela|le|la|a|pour|ca attendra) )*ORDRE$")
+
+    def _sous_la_main(self, q, x, n, essai):
+        """0.68.0 : « la liste », « demain », « on verra samedi matin », dits dans une page : la réponse est déjà là. Au moindre mot de plus, la tête reprend."""
+        q = re.sub(r"^\(À propos de « .{1,200}? »\) ", "", q)
+        t = plat(q)
+        if not t or len(t.split()) > 9:
+            return None
+        with self.v:
+            s = self.e.s.tete(x["id"]) or x
+            if self.LISTE.match(t):
+                c = self.e.liste(s)
+                return {"r": "La voilà.", "eur": 0, "prets": [c["id"]]} if c else None
+            tard = re.sub(r"\bplus tard$", "ORDRE", t)
+            z = None if tard != t else plus_tard.lire(q.rstrip(" .!"), n)
+            if z and not z.get("quand") and not z.get("flou"):
+                return None
+            reste = plat(z["phrase"]) if z else tard
+            if not self.TARD.match((reste + " ORDRE").strip() if z else reste):
+                return None
+            jour = not z or bool(z.get("flou") and not z["flou"][1])
+            d = None if not z else z.get("quand")
+            if z and not d:
+                j = plus_tard._jour(z["flou"][0], n) or n.date()
+                h = {"matin": 8, "midi": 12, "soir": 19}.get(z["flou"][1].split(" ")[-1], 14 if "midi" in z["flou"][1] else 8)
+                d = dt.datetime.combine(j, dt.time(h), n.tzinfo)
+            if d and d <= n:
+                return None
+            M = [c for c in [x] + self.e.s.morceaux(s["id"]) if c["sorte"] in ("prete", "question") and c["etat"] == "valide" and not c["plus"].get("choisi")]
+            seul = x["sorte"] == "rappel" and x["id"] == s["id"]
+            if not M and not seul or x["sorte"] == "routine":
+                return None
+            if seul and d and jour and len(x["debut"] or "") > 10:  # le jour dit, son heure à lui
+                d = dt.datetime.combine(d.date(), dt.time.fromisoformat(x["debut"][11:16]), n.tzinfo)
+            if essai:
+                return {"r": "Essai : remis" + (" " + plus_tard.dire(d, n) if d else ""), "eur": 0}
+            if not seul:
+                self.e.ranger(d.isoformat()[:16] if d else "oui", s["id"])
+                self._sauver()
+                self.ecran.sales = True
+        if seul:
+            r = self.lot_local(q, [{"verbe": "changer", "id": x["id"], "quand": d.isoformat()[:16]}], f"Je te le rappelle {plus_tard.dire(d, n)}.", True, x) if d else None
+            if not r:
+                return None
+            with self.v:
+                self.e.ranger(d.isoformat()[:16], s["id"])
+            return {"r": r["texte"], "eur": 0, "lot": r["lot"]}
+        self.publier()
+        return {"r": f"D'accord, je te le remontre {plus_tard.dire(d, n)}." if d else "D'accord, je le garde ici sans t'en reparler.", "eur": 0}
+
+    def _rappel(self, qid, q, x, n, essai):
+        """0.68.0 : « rappel pour 17 h : le mail du boulot », dit depuis un sujet."""
+        f = getattr(self.c, "rappel_de_page", None)
+        q = re.sub(r"^\(À propos de « .{1,200}? »\) ", "", q)
+        if not f:
+            return None
+        with self.v:
+            s = self.e.s.tete(x["id"]) or x
+            dedans = ", ".join(dict.fromkeys(c["titre"] for c in self.e.s.morceaux(s["id"])))
+        try:
+            return f(qid, q, n, s, dedans, essai)
+        except self.o.PlafondAtteint:
+            raise
+        except Exception as ex:
+            self.o.log("rappel depuis un sujet : pas lu, la tête reprend :", type(ex).__name__, ex)
+            return None
+
     def ouverte(self, sujet="", ids=()):
         """La proposition qu'il a sous les yeux et qu'il peut corriger en parlant."""
         n = self.o.maintenant(self.c.tz)
@@ -774,6 +845,8 @@ class Pont:
             if a or z:
                 self.publier()
                 return dict({"r": (a or z)[0], "eur": 0}, **({"lot": a[1], "prets": a[2]} if a else {"prets": [z[1]]})), {}
+        if not reponse and self.tete_actif() and (r := self._rappel(qid, q, x, n, essai) or not self.attendu(x["id"]) and self._sous_la_main(q, x, n, essai)):
+            return r, {}
         for tot in () if reponse or self.attendu(x["id"]) else (True, False):  # 0.61.0 : la base d'abord, avec ce qu'il a sous les yeux
             y = getattr(self.c, "par_la_base", lambda *a: None)(qid, ("ESSAI " if essai else "") + q, n, tot, x)
             if y and not isinstance(y, str):

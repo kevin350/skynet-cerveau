@@ -239,7 +239,7 @@ class Travail:
         x = {k: g[k] for k in ("verbe", "sorte", "titre", "quand", "fin", "lieu", "qui", "nombre", "quantite", "unite", "ou", "detail", "genre", "adultes", "enfants") if g.get(k)}
         for k in ("vers", "regle", "apres"):
             v = g.get(k)
-            y = v if str(v or "").startswith("n:") else vue.ref(z) if v and (z := self.b.chose(v)) else None
+            y = v if str(v or "").startswith("n:") or k == "vers" and v == "-" else vue.ref(z) if v and (z := self.b.chose(v)) else None
             if y:
                 x[k] = y
         return dict(x, **({"ref": vue.ref(c)} if c else {}), **({} if g["garde"] else {"il_l_a_retire": True}))
@@ -274,7 +274,7 @@ class Travail:
                     g.pop("ou")
             for k in ("vers", "regle", "apres", "lieu"):
                 if g.get(k):
-                    g[k] = R.get(g[k]) or (g[k] if k == "lieu" or str(g[k]).startswith("n:") else None)
+                    g[k] = R.get(g[k]) or (g[k] if k == "lieu" or str(g[k]).startswith("n:") or k == "vers" and g[k] == "-" else None)
             G.append(g)
             perdus += g.get("verbe") != "ajouter" and not g.get("id")
         r = {"lot": None, "reponse": o.get("reponse") or "", "question": o.get("question") or "", "choix": o.get("choix") or [], "perdus": perdus}
