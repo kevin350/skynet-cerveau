@@ -1,3 +1,10 @@
+# 0.73.0
+
+- Une routine se change en le disant, à l'écrit comme à la voix : rythme, jour, heure, départ, nom, un jour en plus ou en moins, pause jusqu'à une date, reprise, arrêt. Sans Claude quand la phrase est claire ; sinon Claude la traduit et la maison calcule.
+- La réponse montre l'avant, l'après et les prochaines fois. L'écran crée la nouvelle série, la relit, retire l'ancienne et recale le rappel ouvert ; « Annuler » ou « annule » remet tout. Rien n'est dit fait avant d'avoir été relu.
+- Dans le doute (deux routines, deux heures, cette fois ou toutes, rythme pas clair, arrêt pour de bon), une question avec ses choix ; rien ne change en attendant.
+- Demander une routine qui porte déjà ce nom à un autre rythme ne crée plus une deuxième série à côté : il propose de la changer, ou d'en ajouter une.
+
 # 0.72.0
 
 - Tout se traite comme un sujet : écrire devant un mail ou un rappel ouvre sa conversation, en entier, avec le mail ou le rappel attaché en haut. Il n'y a plus d'échange « de mail » ou « de rappel ».

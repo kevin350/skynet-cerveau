@@ -49,6 +49,7 @@ import outils
 import reflexion
 import reponses
 import revient
+import changer
 import routines
 import ordres
 import veille
@@ -60,7 +61,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.72.0"
+VERSION = "0.73.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -1384,7 +1385,7 @@ _R_ECRIT = re.compile(
     r"^(?:skynet[\s,.:]*)?(?:(?:tu peux |peux-tu |pourrais-tu |merci de )?(?:me )?(?:"
     r"rappell?e[rsz]?[- ]?moi|rappeler|fai(?:s|re)[- ]?(?:moi )?penser"
     r"|(?:programmer?|mets|mettre|ajoute[rz]?|cr[ée]{1,2}r?|pose[rz]?|note[rz]?|fais)[- ]?(?:moi )?un (?:nouveau )?rappel\b(?!s))"
-    r"|nouveau rappel\b|rappel\b(?!s)|(?:(?:cr[ée]{1,2}[re]?|programmer?|mets|ajoute[rz]?|fais)[- ]?(?:moi )?une |nouvelle )(?:nouvelle )?routine\b"
+    r"|nouveau rappel\b|rappel\b(?!s)|(?:(?:cr[ée]{1,2}[re]?|programmer?|mets|ajoute[rz]?|fais)[- ]?(?:moi )?une |nouvelle )(?:nouvelle |deuxi[eè]me )?routine\b"
     r"|(?:tous les|toutes les|chaque|le \d{1,2} de chaque)\b.{3,60}?\brappell?e[rsz]?[- ]moi)", re.I)
 _R_COMPLET = re.compile(r"\b(?:ce|cet|ces|dernier|re[çc]us? par|par) (?:mails?|courriels?)\b|\b(?:mails?|courriels?) (?:re[çc]us?|d'hier|qu|ci-)|\b(?:r[ée]pon\w+|re?lire|lire|voir|traiter|ouvrir)\b.{0,16}\b(?:mails?|courriels?)\b|\b(?:codes?|pi[èe]ces? jointes?|affaires?|dossiers?)\b|\brappels? (?:existant|du drive)|\?\s*$", re.I)
 
@@ -7740,8 +7741,14 @@ class Cerveau:
                 return None  # dicté : la tête la comprend, ou la demande
             if not manque and x["regle"] and not x["autres"] and not rv["essai"]:
                 deja = self.ce_qui_revient(n, 400).get(savoir.plat(x["titre"]))
-                if deja and revient.frequence(deja) and revient.memes(deja, x["regle"], x["quand"]):
-                    self._existe = ("v" + rid[1:] if not ecrit else rid, revient.existe(deja, n))
+                deux = re.search(r"\bdeuxi[eè]me routine\b", texte, re.I)
+                memes = bool(deja and revient.frequence(deja) and revient.memes(deja, x["regle"], x["quand"]))
+                r2 = None if not deja or deux and not memes else revient.existe(deja, n) if memes else changer.deja_la(deja, x["regle"], x["dit"], x["repetition"], x["quand"], texte, n)
+                if r2:
+                    K = (r2.get("maison") or {}).get("choix") or []
+                    if K:
+                        self._routine_att = {"t": time.time(), "q": "v" + rid[1:] if not ecrit else rid, "essai": False, "choix": K, "suite": ""}
+                    self._existe = ("v" + rid[1:] if not ecrit else rid, r2)
                     return False if ecrit else None
             if not manque:
                 q = x["quand"]
@@ -9710,6 +9717,22 @@ class Cerveau:
         try:
             dicte = notif or qid.startswith("v")
             net, mq = texte, None
+            if not (refaire or indice):  # 0.73.0 : avant tout le reste : « tous les lundis à 9 h » dit pour une routine n'est ni un ordre répété, ni un rappel
+                try:
+                    cr = self.changer_routine(qid, texte, n, dicte=dicte)
+                except Exception as ex:
+                    log("routine : changement pas lu :", type(ex).__name__, ex)
+                    traceback.print_exc()
+                    cr = None
+                if isinstance(cr, str):
+                    texte = net = ("ESSAI " if texte.startswith("ESSAI") else "") + cr
+                elif cr:
+                    self._ferme = qid
+                    rep.update(cr)
+                    rep["ecrit_par"] = "réponse toute faite · gratuit"
+                    self.compter("base")
+                    log(f"question {qid} : une routine ({(cr.get('rappels') or {}).get('g') or 'question'})")
+                    raise _Simple()
             touche = None  # 0.63.0 : la tête a posé une question : une réponse touchée se règle ici ; écrite en peu de mots, elle repart droit à la tête
             if not (refaire or indice or oui or venu) and self.pont.tete_actif() and not texte.startswith("ESSAI"):
                 touche = self.pont.toucher(texte)
@@ -10388,10 +10411,81 @@ class Cerveau:
                 return r
         return None
 
+    # -- 0.73.0 : changer une routine en le disant (changer.py) ; le cerveau calcule, l'écran de Skynet écrit au calendrier et relit
+    def changer_routine(self, qid, texte, n, ouvert="", dicte=False):
+        """→ la réponse, la même demande dite autrement (texte), ou None : ce n'est pas un changement de routine."""
+        if not self.opts.get("changer_routines", True):
+            return None
+        o = getattr(self, "origine", None) or self
+        essai = texte.startswith("ESSAI") or getattr(BLANC, "on", False) or bool(re.match(r"q[xt]", qid))
+        att, r = getattr(o, "_routine_att", None) or {}, None
+        L, D = [texte], self.mes_demandes()
+        if att and (time.time() - att["t"] > 900 or bool(att["essai"]) != essai or not essai and (not D or D[-1]["id"] != att["q"])):
+            att = {}  # il a parlé d'autre chose depuis : « oui » ne répond plus à cette question
+        if att:
+            L = changer.reponse(texte, att) + L
+        r = changer.annuler(texte, self.mes_demandes(), n) if not essai else None
+        C = lignes = None
+        for t in L if not r else ():
+            d = changer.comprendre(t, ouvert)
+            if not d:
+                if t != texte and not att.get("suite"):
+                    return t  # « la prochaine seulement » : un report ordinaire
+                continue
+            if C is None:
+                self.en_cours(dit="Je regarde tes routines", src="")
+                C, lr = self.ce_qui_revient(n, 400), self.opts.get("liste_rappels") or "todo.skynet_rappels"
+                lignes = demandes_rappels.lignes_ouvertes((self.ha.lire("todo", "get_items", {"entity_id": lr, "status": ["needs_action"]}).get(lr) or {}).get("items", []), self.tz)
+            if not C:
+                return demandes_rappels._rep("Je n'arrive pas à lire tes routines en ce moment", "Rien n'a changé, redis-le-moi dans un moment") if d["exact"] or d["routine"] else None
+            r = changer.repondre(d, C, lignes, self.mes_demandes(), n)
+            if r and (r.get("rappels") or t == L[-1] or not att.get("suite")):
+                break
+        if not r:
+            return None
+        suite = r.pop("_suite", "")
+        if not getattr(BLANC, "on", False):
+            K = (r.get("maison") or {}).get("choix") or []
+            o._routine_att = {"t": time.time(), "q": qid, "essai": essai, "choix": K, "suite": suite} if K or suite else None
+        if essai and r.get("rappels"):
+            r.pop("rappels")
+            r.update(essentiel="Essai : " + r["essentiel"], texte="Essai : " + r["texte"], texte_court="Essai : " + r["texte_court"])
+        elif dicte and r.get("rappels"):
+            r["texte_court"] += " Ça se met en place dès que Skynet est à l'écran."
+        return r
+
+    def routine_de_page(self, qid, q, n, x, essai=False):
+        """La même chose, dite depuis un sujet, un rappel ou une routine ouverte. → ce que le pont rend à l'écran, ou None."""
+        r = self.changer_routine(qid, ("ESSAI " if essai else "") + q, n, x["titre"] if x["sorte"] == "routine" else "")
+        if isinstance(r, str):
+            return {"r": "Je m'en occupe.", "eur": 0}, {"ordre": {"phrase": r, "clair": True}}
+        if not r:
+            return None
+        rep = dict(r, id=qid, question=q, le=maintenant(self.tz).isoformat(timespec="seconds"), voix=False, cout_eur=0, ecrit_par="réponse toute faite · gratuit")
+        if not essai:
+            self.noter_fil(self.entree_fil(rep, n))
+        noms = [c["nom"] for c in (r.get("maison") or {}).get("choix") or []]
+        e = {"r": r["texte"], "eur": 0, "seul": 1}
+        if noms:
+            e.update(choix=noms, questions=[{"texte": r["essentiel"], "choix": noms}], sous=r["sous"])
+        return e, {}
+
+    def routine_ecrite(self, qid, fait):
+        """L'écran a écrit et relu (ou n'a pas pu) : la page où il l'a demandé dit la même chose que l'échange."""
+        x = next((x for x in lire_json("fil.json", []) if x.get("id") == qid), None)
+        R = (x or {}).get("rappels") or {}
+        if R.get("type") != "routine" or not getattr(self, "pont", None):
+            return
+        try:
+            self.pont.ecran.reponse_relue(qid, x["essentiel"] + ". " + x.get("sous", "") + "\nFait, relu au calendrier. « annule » remet comme avant." if fait.startswith("Routine") else fait)
+        except Exception as ex:
+            log("routine : page pas mise à jour :", type(ex).__name__, ex)
+
     def par_la_base(self, qid, texte, n, tot, ctx=None):
         """→ une réponse, la même demande dite autrement (texte), ou None. Une écriture passe toujours par le chemin unique : proposition, porte, relecture, Annuler."""
         q, r = getattr(self, "_existe", None) or ("", None)
         if q == qid:  # la routine demandée est déjà là : dit, et rien n'est créé
+            self.repond.quoi = "routine déjà là"
             return r
         try:
             r = self.frequence_dite(qid, texte, n, ctx) if tot else None
@@ -10719,6 +10813,7 @@ class Cerveau:
                 quand = n
             if d.get("fait"):
                 self.marquer_fil(qid, **{k: str(d.get(k) or "")[:120] for k in ("fait", "uid") if d.get(k)})
+                self.routine_ecrite(qid, str(d["fait"])[:120])
                 continue
             texte = re.sub(r"[ \t]+", " ", str(d.get("texte") or "")).strip()[:1000]
             if not qid.startswith("q") or not texte or not self.opts.get("questions_actif", True):

@@ -61,7 +61,7 @@ def lire(evs, tz, coches=()):
         t = str(e.get("summary") or "").strip()
         if d and t and e.get("rrule"):
             x = out.setdefault(plat(t), {"titre": t, "S": {}})
-            x["S"].setdefault(e.get("uid") or e["rrule"], {"regle": e["rrule"], "fois": []})["fois"].append(d)
+            x["S"].setdefault(e.get("uid") or e["rrule"], {"uid": e.get("uid") or "", "regle": e["rrule"], "desc": str(e.get("description") or ""), "fois": []})["fois"].append(d)
     for x in out.values():
         x["R"] = sorted(x.pop("S").values(), key=lambda s: min(s["fois"]))
         for s in x["R"]:
@@ -131,11 +131,18 @@ def question(texte):
     return {"cite": " ".join(w for w in t[:m.start()].split() if w not in _CREUX), "dit": dit}
 
 
+def proche(a, b):
+    """« arrosage » et « arroser », « nettoyage » et « nettoyer » : le même geste."""
+    k = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return dr._colle(a, b) or k >= 5 and k * 10 >= 6 * max(len(a), len(b))
+
+
 def viser(d, C, fil, n, ouvert=""):
     """La routine dont il parle : celle qu'il nomme, celle de la page ouverte, sinon la dernière dont il vient d'être question. None dans le doute."""
     if d["cite"]:
-        L = dr.chercher(d["cite"], [{"titre": x["titre"], "quand": n, "x": x} for x in C.values()])
-        return L[0]["x"] if L and (len(L) == 1 or len(dr._mots(L[0]["titre"])) == len(dr._mots(d["cite"]))) else None
+        q = dr._mots(d["cite"])
+        L = sorted((x for x in C.values() if q and all(any(proche(m, y) for y in dr._mots(x["titre"])) for m in q)), key=lambda x: len(dr._mots(x["titre"])))
+        return L[0] if L and (len(L) == 1 or len(dr._mots(L[0]["titre"])) == len(q) < len(dr._mots(L[1]["titre"]))) else None
     if ouvert:
         return C.get(plat(ouvert))
     for x in reversed(list(fil)[-3:]):

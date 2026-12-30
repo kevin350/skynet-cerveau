@@ -914,6 +914,15 @@ class Ecran:
         return True
 
     # -- ce que demande un échange : prévenir, confirmer, défaire une ligne
+    def reponse_relue(self, qid, texte):
+        """Une réponse qui attendait d'être écrite et relue dit maintenant ce qui est vrai."""
+        with self.p.v:
+            for r in self.b.lire("SELECT rowid AS n, corps FROM echange WHERE corps LIKE ? ORDER BY rowid DESC LIMIT 3", f'%"{qid}"%'):
+                if json.loads(r["corps"] or "{}").get("id") == qid:
+                    self.e.s.corps(r["n"], lambda k: k.update(reponse=texte))
+                    self.sales = True
+        self.publier()
+
     def _echange_de(self, lot, e=None):
         L = self.b.lire("SELECT rowid AS n, corps FROM echange WHERE corps LIKE ? ORDER BY rowid DESC LIMIT 3", f'%"{lot}"%')
         return next((r["n"] for r in L if not e or r["n"] == e), L[0]["n"] if L else None)
@@ -1117,7 +1126,7 @@ class Ecran:
                 dit = {"maison": e["r"]} if e["r"] != a else {}
             with self.p.v:
                 if not e.get("tete"):  # répondu sans la tête : la conversation le garde quand même
-                    e["tete"] = self.e.s.dire(str(m.get("v") or q), e["r"], i, i, {"id": qid, "reponse": e["r"], **({"lots": [e["lot"]], "apres": e["r"]} if e.get("lot") else {}), **({"prets": e["prets"]} if e.get("prets") else {})}) if not essai else None
+                    e["tete"] = self.e.s.dire(str(m.get("v") or q), e["r"], i, i, {"id": qid, "reponse": e["r"], **({"lots": [e["lot"]], "apres": e["r"]} if e.get("lot") else {}), **({"prets": e["prets"]} if e.get("prets") else {}), **({"questions": e["questions"], "reponse": e.get("sous") or ""} if e.get("questions") else {})}) if not essai else None
                 elif dit:
                     self.e.s.corps(e["tete"], lambda k: k.update(reponse=dit["maison"], ordres=[]))
         except Exception as ex:

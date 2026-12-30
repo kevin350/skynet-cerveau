@@ -267,6 +267,8 @@ def renvoie_au_fil(c, texte, n, avant):
 
 def a_reprendre(c, o, rep, texte, n):
     """La réponse toute prête de la maison ne suffit pas : Claude reprend la demande. Jamais s'il y a eu un effet, un refus voulu ou une dépense."""
+    if rep.get("id") and getattr(c, "_ferme", "") == rep["id"]:  # 0.73.0 : une routine changée, ou la question qui va avec : c'est fait, ou c'est à lui de répondre
+        return ""
     m = rep.get("maison") or {}
     t = savoir.plat(texte)
     if _CAUSE.search(t) and "invite" not in t and not rep.get("cout_eur") and not getattr(c, "ordre", None) and m.get("genre") in ("question", "preciser", "ligne", None):  # l'état n'est pas la cause

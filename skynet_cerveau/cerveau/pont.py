@@ -849,6 +849,9 @@ class Pont:
         x = self.cible(c, i)
         if not x:
             return None
+        z = getattr(self.c, "routine_de_page", lambda *a: None)(qid, re.sub(r"^\(À propos de « .{1,200}? »\) ", "", q), n, x, essai)  # 0.73.0 : changer une routine
+        if z:
+            return z
         ou = page or x["id"]  # 0.70.0 : le sujet où il parle ; x : ce qu'il a sous les yeux dedans
         y = self.toucher(q, ou) if not essai else None  # 0.63.0 : une réponse touchée
         if isinstance(y, dict):
