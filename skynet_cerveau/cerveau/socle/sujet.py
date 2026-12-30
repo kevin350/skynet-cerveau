@@ -57,7 +57,7 @@ class Sujet:
             D = [x for x in self.b.lies(c["id"]) if x["etat"] != "retire" and (x["lien"] == "dans" and c["sorte"] != "evenement" or x["lien"] in ("dans", "vient_de") and x["sorte"] == "sujet")]  # une date née d'un sujet en fait partie
             if not D:
                 break
-            c = D[0]
+            c = next((x for x in D if x["source"] != "entrer"), D[0])  # 0.70.0 : un sujet qu'il suit passe avant celui né en parlant
         return c
 
     def courant(self, page=None):

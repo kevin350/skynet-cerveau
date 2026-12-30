@@ -1,3 +1,10 @@
+# 0.72.0
+
+- Tout se traite comme un sujet : écrire devant un mail ou un rappel ouvre sa conversation, en entier, avec le mail ou le rappel attaché en haut. Il n'y a plus d'échange « de mail » ou « de rappel ».
+- La conversation rejoint le vrai sujet si la chose y est rangée ensuite ; elle se ferme seule un jour après, s'il ne reste rien d'ouvert, et se rouvre dès qu'on y écrit.
+- Devant un rappel, sans Claude : « c'est fait », « décale-le à mercredi 13 h », ou la date seule.
+- À poser avec `skynet-ecran` 1.5.0, `skynet-fil` et `skynet-echange` 1.12.0.
+
 # 0.71.1
 
 - Une confirmation se lit, elle ne se devine plus : « ta routine est bien tous les 14 jours ? » compare avec le calendrier et répond « Oui » ou « Non, c'est enregistré… », avec les prochaines fois. Sans Claude.

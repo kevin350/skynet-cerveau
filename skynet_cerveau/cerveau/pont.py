@@ -12,6 +12,7 @@ import threading
 import time
 import traceback
 
+import demandes_rappels
 import ecran
 import outils
 import plus_tard
@@ -443,7 +444,7 @@ class Pont:
         return {k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) and k == "Météo" else v for k, v in x.items() if v}
 
     def _penser(self, tete, demande, sujet, plus, corrige, blanc, qid="", lui=None, page=None):
-        e = self.e
+        e, ou = self.e, page or sujet  # 0.70.0 : il parle dans le sujet « ou », « sujet » est ce qu'il a sous les yeux
         with self.v:
             self.suivre()
             self.moment = self._instant(plus, corrige)
@@ -463,16 +464,16 @@ class Pont:
             r = e.recevoir(o, vue, demande, s, sujet)
             if corrige and r["lot"] and corrige != r["lot"]:
                 self.s.lots.abandonner(corrige, "skynet")
-            self._en_suspens(r, sujet)
+            self._en_suspens(r, ou)
             if r.get("liste") and (r["lot"] or r["a_confirmer"]):
                 l = self.s.base.chose(r["liste"])
                 self.ecran.ajoutee(l, r["lot"] or r["a_confirmer"], len(e.articles(l)))
-            z = self._rendre(r, demande, sujet or "echange")
-            z["_tete"] = r["_e"] = self.ecran.noter(r, z, lui or demande, qid, sujet or "echange", page)
+            z = self._rendre(r, demande, ou or "echange")
+            z["_tete"] = r["_e"] = self.ecran.noter(r, z, lui or demande, qid, ou or "echange", page)
             if r["lot"]:
                 self.suites[r["lot"]] = (r, demande)
                 self.d["devant"] = r["lot"]
-                self.d.setdefault("contexte", {})[r["lot"]] = r["sujet"] or sujet or ""
+                self.d.setdefault("contexte", {})[r["lot"]] = r["sujet"] or ou or ""
                 self.d["contexte"] = dict(list(self.d["contexte"].items())[-40:])
             elif r.get("force") and r["a_confirmer"] and not r["sujet"]:  # le sujet naîtra de son Oui : ce qui va dedans l'attend
                 self.suites[r["a_confirmer"]] = (dict(r, lot=r["a_confirmer"]), demande)
@@ -711,7 +712,7 @@ class Pont:
             if d and d <= n:
                 return None
             M = [c for c in [x] + self.e.s.morceaux(s["id"]) if c["sorte"] in ("prete", "question") and c["etat"] == "valide" and not c["plus"].get("choisi")]
-            seul = x["sorte"] == "rappel" and x["id"] == s["id"]
+            seul = x["sorte"] == "rappel"  # 0.70.0 : c'est lui qu'il a sous les yeux, dans son sujet ou pas
             if not M and not seul or x["sorte"] == "routine":
                 return None
             if seul and d and jour and len(x["debut"] or "") > 10:  # le jour dit, son heure à lui
@@ -731,6 +732,26 @@ class Pont:
             return {"r": r["texte"], "eur": 0, "lot": r["lot"]}
         self.publier()
         return {"r": f"D'accord, je te le remontre {plus_tard.dire(d, n)}." if d else "D'accord, je le garde ici sans t'en reparler.", "eur": 0}
+
+    def _ce_rappel(self, q, x, n, essai):
+        """0.70.0 : « c'est fait », « décale-le à mercredi 13 h », dits devant un rappel : le même geste partout, sans Claude."""
+        if x["sorte"] not in ("rappel", "routine") or x["etat"] != "valide":
+            return None
+        q = re.sub(r"^\(À propos de « .{1,200}? »\) ", "", q)
+        d = demandes_rappels.comprendre(f"À propos du rappel « {x['titre'].lstrip('! ')[:110]} » : {q}", n) or {}
+        if d.get("type") == "cocher":
+            g, dit = {"verbe": "cocher", "id": x["id"]}, "C'est coché."
+        elif d.get("type") == "decaler":
+            a = dt.datetime.fromisoformat(x["debut"][:16]).replace(tzinfo=n.tzinfo) if len(x["debut"] or "") > 10 else None
+            k = demandes_rappels.lire_report(d["w"], n, a)
+            if not k or k <= n:
+                return None
+            g, dit = {"verbe": "changer", "id": x["id"], "quand": k.isoformat()[:16]}, f"Je te le rappelle {plus_tard.dire(k, n)}."
+        else:
+            return None
+        s = self.e.s.tete(x["id"]) or x
+        r = self.lot_local(q, [g], dit, True, s, essai)
+        return r and dict({"r": r["texte"], "eur": 0}, **({"lot": r["lot"]} if r.get("lot") else {}))
 
     def _rappel(self, qid, q, x, n, essai):
         """0.68.0 : « rappel pour 17 h : le mail du boulot », dit depuis un sujet."""
@@ -821,14 +842,15 @@ class Pont:
                 "module": r.get("module") or "", "manque": r.get("manque") or "", "ordre": {"phrase": r.get("ordre") or "", "clair": bool(r.get("clair"))}, "action_claire": False, "retenir": [], "choix": (r.get("choix") or []) if r.get("question") else [], "nouveau_titre": "", "_lot": r["lot"], "_tete": r.get("_tete")}
 
     # ------------------------------------------------------------ dans un sujet, un rappel, une chose de l'agenda
-    def parler(self, qid, c, i, q, avant, n, essai=False, lui=None):
+    def parler(self, qid, c, i, q, avant, n, essai=False, lui=None, page=None):
         """→ (ce que l'écran du sujet montre, la suite pour la maison), ou None si ce qu'il a sous les yeux n'est pas dans la base."""
         with self.v:
             self.suivre()
         x = self.cible(c, i)
         if not x:
             return None
-        y = self.toucher(q, x["id"]) if not essai else None  # 0.63.0 : une réponse touchée
+        ou = page or x["id"]  # 0.70.0 : le sujet où il parle ; x : ce qu'il a sous les yeux dedans
+        y = self.toucher(q, ou) if not essai else None  # 0.63.0 : une réponse touchée
         if isinstance(y, dict):
             return dict({"r": y["texte"], "eur": 0}, **({"choix": y["choix"][:4]} if y["choix"] else {}), **({"lot": y["lot"]} if y["lot"] else {})), {}
         reponse = bool(y)
@@ -845,15 +867,15 @@ class Pont:
                 z = None if a else self._corrige_liste(q, t)
                 q = q0
                 if a or z:
-                    (self.d.get("attend") or {}).pop(x["id"], None)
+                    (self.d.get("attend") or {}).pop(ou, None)
                     self._sauver()
                     self._porte()
             if a or z:
                 self.publier()
                 return dict({"r": (a or z)[0], "eur": 0}, **({"lot": a[1], "prets": a[2]} if a else {"prets": [z[1]]})), {}
-        if not reponse and self.tete_actif() and (r := self._rappel(qid, q, x, n, essai) or not self.attendu(x["id"]) and self._sous_la_main(q, x, n, essai)):
+        if not reponse and self.tete_actif() and (r := self._rappel(qid, q, x, n, essai) or not self.attendu(ou) and (self._ce_rappel(q, x, n, essai) or self._sous_la_main(q, x, n, essai))):
             return r, {}
-        for tot in () if reponse or self.attendu(x["id"]) else (True, False):  # 0.61.0 : la base d'abord, avec ce qu'il a sous les yeux
+        for tot in () if reponse or self.attendu(ou) else (True, False):  # 0.61.0 : la base d'abord, avec ce qu'il a sous les yeux
             y = getattr(self.c, "par_la_base", lambda *a: None)(qid, ("ESSAI " if essai else "") + q, n, tot, x)
             if y and not isinstance(y, str):
                 return dict({"r": y["texte"][:1800], "eur": 0}, **({"lot": y["lot"]} if y.get("lot") else {})), {}
@@ -862,7 +884,7 @@ class Pont:
         plus = {"vos_echanges_sur_ce_sujet": [{"lui": e["q"], "toi": str(e.get("r") or "")[:600], **({"fait": e["fait"]} if e.get("fait") else {})} for e in avant] or None, "vos_derniers_echanges": reflexion.fil(self.c, P, n), "a_savoir_sur_la_maison": T.get("pour_claude"),
                 "ce_que_la_maison_comprend": reflexion.SURES, "recettes_et_missions": self.c.produits(n)}
         op = self.c.opts
-        r, usd, t = self.demander(qid, q, n, x["id"], {a: b for a, b in plus.items() if b}, o["id"] if o else None, op.get("modele_liens") or op.get("modele_questions") or "claude-sonnet-5-6", op.get("effort_liens") or "medium", "sujet", essai, lui, x["id"])
+        r, usd, t = self.demander(qid, q, n, x["id"], {a: b for a, b in plus.items() if b}, o["id"] if o else None, op.get("modele_liens") or op.get("modele_questions") or "claude-sonnet-5-6", op.get("effort_liens") or "medium", "sujet", essai, lui, ou)
         with self.v:
             f = self._forme(r, {}, t)
         dit = "\n".join([y for y in (f["essentiel"], f["texte"]) if y] + [(f"{l['date'][8:10]}/{l['date'][5:7]} " if len(l["date"]) == 10 else "") + (l["heure"] + " : " if l["heure"] else "") + l["quoi"] for l in f["lignes"]] + [f"{z['libelle']} : {z['valeur']}" for z in f["a_copier"][:3]])

@@ -11,6 +11,7 @@ import urllib.parse
 
 from savoir import plat
 from socle import entrer
+from socle.base import DIT
 from socle.esprit import FICHE, modeles
 from socle.guetter import Guetteur
 from socle.moment import Moment
@@ -110,6 +111,8 @@ class Ecran:
                 self.entrer()
                 self.guetter()
                 self.redresser()
+                self.rejoindre()
+                self.refermer()
             except Exception as ex:
                 self.o.log("écran : ce qui est prêt n'est pas entré :", type(ex).__name__, ex)
                 traceback.print_exc()
@@ -497,6 +500,8 @@ class Ecran:
             x["conv"] += [e["n"] for e in D]
         if i in self.encours:
             x["att"] = self.encours[i]
+        if i == self.d.get("page") and (a := self.attache(c, self.trouver(self.d.get("dem")))):
+            x["at"] = self.element(a)
         return x, E
 
     # ------------------------------------------------------------ les tuiles et « Mes sujets »
@@ -585,7 +590,7 @@ class Ecran:
     # ------------------------------------------------------------ publier : deux capteurs, seulement quand quelque chose a bougé
     def publier(self):
         n = self.n()
-        m = (self.b.db.total_changes, n.strftime("%H%M"), len(self.d.get("dites_e") or []), json.dumps([self.d.get("page"), self.d.get("el"), self.d.get("av"), self.encours], default=str), (self.d.get("dites_e") or [[""]])[-1][0])
+        m = (self.b.db.total_changes, n.strftime("%H%M"), len(self.d.get("dites_e") or []), json.dumps([self.d.get("page"), self.d.get("dem"), self.d.get("el"), self.d.get("av"), self.encours], default=str), (self.d.get("dites_e") or [[""]])[-1][0])
         if m == self.sig.get("m") and not self.sales:
             return
         self.sales = False
@@ -628,7 +633,7 @@ class Ecran:
             a = {"friendly_name": "Skynet · tuiles", "icon": "mdi:head-lightbulb-outline", "actif": True, "tuiles": T, "sujets": S, "notif": self.d.get("notif") or {}, "pris": [c["plus"]["mail"]["ref"] for c in self.b.choses("prete") if c["etat"] == "valide" and not c["plus"].get("vu") and (c["plus"].get("mail") or {}).get("ref")][:40], "dites": (self.d.get("dites_e") or [])[-10:]}
             while len(json.dumps(a, ensure_ascii=False).encode()) > TAILLE and a["sujets"]:
                 a["sujets"].pop()
-            b = {"friendly_name": "Skynet · pages", "icon": "mdi:file-document-outline", "actif": True, "ouverte": ouv, "element": el or "", "pages": P, "echanges": E}
+            b = {"friendly_name": "Skynet · pages", "icon": "mdi:file-document-outline", "actif": True, "ouverte": ouv, "dem": self.d.get("dem") or "", "element": el or "", "pages": P, "echanges": E}
             self.sig["m"] = (self.b.db.total_changes,) + m[1:]
         for k, v, x in ((TUILES, str(sum(1 for t in T if t.get("ur"))), a), (PAGES, (ouv or "accueil")[:60], b)):
             g = json.dumps(x, ensure_ascii=False, sort_keys=True)
@@ -668,13 +673,76 @@ class Ecran:
         self.p.publier()
         self.publier()
 
+    # ------------------------------------------------------------ 0.70.0 : tout est un sujet, un mail ou un rappel y est seulement attaché
+    def trouver(self, i):
+        """La chose que l'écran désigne, par son numéro dans la base ou par celui de sa liste."""
+        i = str(i or "")
+        return (self.b.chose(i) or next((c for k in ("agenda", "sujets", "rappels", "mails", "entrer") if (c := self.b.par_ref(k, i))), None)) if i else None
+
+    def en_sujet(self, c):
+        """Le sujet où se tient la conversation sur cette chose. Elle n'en a pas : il naît quand il en parle, elle s'y attache avec ce qu'elle portait déjà. → le sujet"""
+        t = self.e.s.tete(c["id"]) if c["sorte"] not in TETES else c
+        with self.b.ensemble():
+            if t["sorte"] not in TETES:
+                i, _ = self.b.poser({"sorte": "sujet", "titre": t["titre"].lstrip("! ")[:80], "source": "entrer", "ref": f"s/{t['source']}/{t['ref'] or t['id']}", "etat": "valide", "plus": {"ne_de": t["id"]}})
+                for x in [t] + self.b.lies(t["id"], "dans", "de"):
+                    self.b.lier(x["id"], i, "dans", source="entrer", confiance=DIT)
+                self.b.db.execute("UPDATE echange SET sujet=CASE sujet WHEN ? THEN ? ELSE sujet END, page=CASE page WHEN ? THEN ? ELSE page END WHERE sujet=? OR page=?", [t["id"], i, t["id"], i, t["id"], t["id"]])
+                t = self.b.chose(i)
+            elif t["etat"] == "fait" and t["plus"].get("ne_de"):  # refermé tout seul : il en reparle, il se rouvre
+                self.b.poser({"id": t["id"], "etat": "valide"})
+                t = self.b.chose(t["id"])
+        return t
+
+    def attache(self, s, vu=None):
+        """Ce qu'il a sous les yeux dans cette conversation : ce qu'il vient d'ouvrir, sinon ce qui a fait naître le sujet."""
+        if vu and vu["id"] != s["id"] and vu["sorte"] not in TETES:
+            return vu
+        if s["sorte"] not in TETES:
+            return s
+        return self.b.chose(s["plus"]["ne_de"]) if s["plus"].get("ne_de") else None
+
+    def rejoindre(self):
+        """Le mail ou le rappel a été rangé depuis dans un vrai sujet : la conversation tenue sur lui l'y suit."""
+        with self.p.v:
+            for c in self.b.choses("sujet", source="entrer", etats=("valide", "fait")):
+                t = self.e.s.tete(c["plus"]["ne_de"]) if c["plus"].get("ne_de") else None
+                if not t or t["id"] == c["id"] or t["sorte"] not in TETES:
+                    continue
+                with self.b.ensemble():
+                    for x in self.b.lies(c["id"], "dans", "de"):
+                        self.b.lier(x["id"], t["id"], "dans", source="entrer", confiance=DIT)
+                        self.b.delier(x["id"], c["id"], "dans")
+                    self.b.db.execute("UPDATE echange SET sujet=CASE sujet WHEN ? THEN ? ELSE sujet END, page=CASE page WHEN ? THEN ? ELSE page END WHERE sujet=? OR page=?", [c["id"], t["id"], c["id"], t["id"], c["id"], c["id"]])
+                    self.b.poser({"id": c["id"], "etat": "remplace"})
+                if self.d.get("page") == c["id"]:
+                    self.d["page"] = t["id"]
+                self.sales = True
+
+    def refermer(self):
+        """Né d'un mail ou d'un rappel, plus rien d'ouvert dedans, plus un mot depuis un jour : il se ferme sans un mot. Sa conversation reste, il se rouvre s'il en reparle."""
+        h = self.b.horloge().strftime("%d%H")
+        if self.sig.get("ferme") == h:
+            return
+        self.sig["ferme"] = h
+        lim = (self.b.horloge() - dt.timedelta(days=1)).isoformat(timespec="seconds")
+        with self.p.v:
+            for c in self.b.choses("sujet", source="entrer"):
+                if not c["plus"].get("ne_de") or any(m["ou"] != "fait" and not (m["sorte"] == "prete" and (m["plus"].get("vu") or m["plus"].get("choisi"))) and m["sorte"] != "note" for m in self.e.s.morceaux(c["id"])):
+                    continue
+                E = self.e.s.echanges(c["id"], 1)
+                if not E or E[0]["le"] < lim:
+                    self.b.poser({"id": c["id"], "etat": "fait"})
+                    self.sales = True
+
     def g_page(self, m):
-        i = str(m.get("i") or "")
-        if i and not self.b.chose(i):
-            c = next((c for k in ("agenda", "sujets", "rappels", "mails", "entrer") if (c := self.b.par_ref(k, i))), None)
-            i = c["id"] if c else ""
+        c = self.trouver(m.get("i"))
+        if c and c["sorte"] not in TETES:  # un mail, un rappel : la page est celle du sujet qui le tient
+            t = self.e.s.tete(c["id"])
+            c = t if t["sorte"] in TETES else c
+        i = c["id"] if c else ""
         self.d.pop("loin", None)
-        self.d.update(page=i, el=str(m.get("m") or "") or None, av=m["av"] if isinstance(m.get("av"), int) else None)
+        self.d.update(dem=str(m.get("i") or "") if c else "", page=i, el=str(m.get("m") or "") or None, av=m["av"] if isinstance(m.get("av"), int) else None)
         return True
 
     def _prete(self, m):
@@ -1008,7 +1076,19 @@ class Ecran:
     def dire(self, qid, m, n):
         """La même chose que l'échange général, avec le sujet sous les yeux : la maison et la base d'abord, puis la tête."""
         i, q = str(m.get("i") or ""), re.sub(r"\s+", " ", str(m.get("q") or "")).strip()[:900]
-        c, essai = self.b.chose(i), bool(re.match(r"q[xt]", qid))
+        essai, x0 = bool(re.match(r"q[xt]", qid)), None
+        with self.p.v:
+            c = self.trouver(i)
+            if i and not c:  # il vient d'arriver : la base ne l'a pas encore lu
+                self.p.suivre()
+                c = self.trouver(i)
+            if c and q:
+                vu = self.trouver(m.get("e")) or c
+                s = self.en_sujet(c) if not essai else self.e.s.tete(c["id"]) if c["sorte"] not in TETES else c
+                x0 = self.attache(s, vu)
+                if self.d.get("page") in (c["id"], vu["id"]):
+                    self.d["page"] = s["id"]
+                c, i = s, s["id"]
         if not c or not q:
             self.dite(qid, False)
             return
@@ -1023,7 +1103,7 @@ class Ecran:
         if hasattr(self.c, "fin_en_cours"):  # 0.65.0 : l'écran dit ce qu'il est en train de regarder
             self.c.en_cours(qid=qid, dit="", src="")
         try:
-            z = self.p.parler(qid, "id", i, q, [], n, essai, lui=str(m.get("v") or "") or None)
+            z = self.p.parler(qid, "id", x0["id"] if x0 and x0["etat"] != "retire" else i, q, [], n, essai, lui=str(m.get("v") or "") or None, page=i)
             if not z:
                 raise LookupError("sujet introuvable")
             e, suite = z
