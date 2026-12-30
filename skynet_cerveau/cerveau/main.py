@@ -48,6 +48,7 @@ import liens
 import outils
 import reflexion
 import reponses
+import revient
 import routines
 import ordres
 import veille
@@ -59,7 +60,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.70.0"
+VERSION = "0.71.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -239,6 +240,11 @@ class HA:
         chemin = (f"/history/period/{quote(debut)}?filter_entity_id={quote(','.join(entites))}"
                   f"&end_time={quote(fin)}&minimal_response&no_attributes")
         return self._req("GET", chemin, None, 60) or []
+
+    def calendrier(self, entite, debut, fin):
+        """0.71.0 : les passages d'un calendrier avec leur règle de répétition (« get_events » ne la donne pas). Lecture seule."""
+        from urllib.parse import quote
+        return self._req("GET", f"/calendars/{quote(entite)}?start={quote(debut)}&end={quote(fin)}", None, 60) or []
 
     def lire(self, domaine, service, corps):
         """Appel de service en lecture seule, avec réponse."""
@@ -1409,6 +1415,8 @@ def comprendre_rappel(r, n, tz):
     if not x["titre"]:
         return dict(x, manque="ce qu'il faut te rappeler")
     S = routines.serie(Q, x["repetition"], fin, n) if x["repetition"] or fin else None
+    if S is None and x["repetition"]:  # 0.71.0 : jamais une partie seulement de ce qu'il a dit (« tous les 14… le samedi » devenait « chaque samedi »)
+        return dict(x, manque="la fréquence, en clair")
     if S and not S[0]:
         return dict(x, manque="une date à venir")
     if S and fin and sum(k for _, _, k in S[0]) == 1:  # « jusqu'à ce soir » : une seule fois, un rappel ordinaire
@@ -7728,6 +7736,13 @@ class Cerveau:
                 if ecrit and self.plusieurs_rappels(rid, dit or texte, x, n, rv, modele):
                     return True
                 return None if not ecrit else False
+            if manque.startswith("la fréquence") and not ecrit and not rv["essai"]:
+                return None  # dicté : la tête la comprend, ou la demande
+            if not manque and x["regle"] and not x["autres"] and not rv["essai"]:
+                deja = self.ce_qui_revient(n, 400).get(savoir.plat(x["titre"]))
+                if deja and revient.frequence(deja) and revient.memes(deja, x["regle"], x["quand"]):
+                    self._existe = ("v" + rid[1:] if not ecrit else rid, revient.existe(deja, n))
+                    return False if ecrit else None
             if not manque:
                 q = x["quand"]
                 rv.update({"ok": True, "titre": x["titre"], "quand": q.strftime("%Y-%m-%dT%H:%M"), "heure_devinee": x["devinee"], "repetition": x["repetition"], "lieu": x["lieu"], "regle": x["regle"], "dit": x["dit"]},
@@ -7746,22 +7761,17 @@ class Cerveau:
             rv["message"] = f"{rv['titre']} · {self.quand_lisible(q)}" + (" (heure par défaut)" if rv["heure_devinee"] else "")
             if rv["regle"]:
                 rv["message"] = f"{rv['titre']}, {rv['dit']}. Première fois : {self.quand_lisible(q)}." + ("" if ecrit else " La répétition se met en place à l'ouverture de Skynet.")
-            elif rv["repetition"]:
-                # 0.13.0 : la répétition n'est pas encore créée à la voix ; on le dit au lieu de l'avaler
-                rv["message"] += (f". Créé une seule fois : « {rv['repetition']} » ne se règle pas encore à la voix. "
-                                  "Ouvre le rappel, puis Répéter.")
         elif not rv["message"]:
             rv["message"] = f"Rien créé : il manque {manque}. Tu as dit : « {texte} »."
         rv["le"] = maintenant(self.tz).isoformat(timespec="seconds")
-        if not rv["essai"] and (not rv["ok"] or rv["repetition"] and not rv["regle"]):
-            self.noter_rate("rappel dicté", texte, f"Répétition « {rv['repetition']} » pas créée à la voix" if rv["ok"] else f"Rien créé, il manque : {manque or 'erreur de lecture'}", rid)
+        if not rv["essai"] and not rv["ok"]:
+            self.noter_rate("rappel dicté", texte, f"Rien créé, il manque : {manque or 'erreur de lecture'}", rid)
         self.etat["rappel_voix"] = rv
         log(f"rappel {'écrit' if ecrit else 'voix'} {rid} : {'ok' if rv['ok'] else 'rien'}{' (essai)' if rv['essai'] else ''}")
         if not rid.startswith("t"):  # 0.30.0 : visible dans le fil ; « créé » n'y est écrit que quand la maison l'a fait
             self.noter_fil({"id": rid, "question": dit or texte, "pose": n.isoformat(timespec="seconds"), "le": rv["le"], "voix": not ecrit,
                             "genre": "rappel", "sait": rv["ok"], "essentiel": rv["titre"] if rv["ok"] else rv["message"], "quand": rv["quand"],
-                            "lieu": rv["lieu"], "suite": (f"« {rv['repetition']} » ne se règle pas encore ici : ouvre le rappel, puis Répéter."
-                                                          if rv["ok"] and rv["repetition"] and not rv["regle"] else "Heure par défaut." if rv["heure_devinee"] else ""),
+                            "lieu": rv["lieu"], "suite": "Heure par défaut." if rv["heure_devinee"] else "",
                             "cout_eur": rv["cout_eur"], "ecrit_par": modele, "essai": rv["essai"], **({"regle": rv["regle"], "dit": rv["dit"], **({"autres": rv["autres"]} if rv.get("autres") else {})} if rv["ok"] and rv["regle"] else {})})
             if ecrit:
                 self.etat["echanges"] = ((self.etat.get("echanges") or []) + [
@@ -10354,8 +10364,40 @@ class Cerveau:
             return None
 
     # -- 0.61.0 : la base répond (repond.py)
+    def ce_qui_revient(self, n, jours=100):
+        """0.71.0 : les routines et leur vraie fréquence, lues au calendrier à l'instant. Vide si le calendrier ne répond pas."""
+        try:
+            cal = self.opts.get("calendrier_routines") or "calendar.skynet_routines"
+            return revient.lire(self.ha.calendrier(cal, n.isoformat(timespec="seconds"), (n + dt.timedelta(days=jours)).isoformat(timespec="seconds")), self.tz)
+        except Exception as ex:
+            log("routines : calendrier illisible :", type(ex).__name__, ex)
+            return {}
+
+    def frequence_dite(self, texte, n, ctx=None):
+        """« c'est bien tous les 14 jours ? », « ça revient tous les combien ? » : lu au calendrier, jamais répété d'après sa demande. None : Claude reprend, avec la vraie fréquence sous les yeux."""
+        d = revient.question(texte)
+        if not d:
+            return None
+        ouvert = ctx["titre"] if ctx and ctx.get("sorte") == "routine" else ""
+        for j in (100, 400):  # une fois par an : plus loin
+            x = revient.viser(d, self.ce_qui_revient(n, j), self.mes_demandes(), n, ouvert)
+            if x:
+                return revient.repondre(d, x, n)
+        return None
+
     def par_la_base(self, qid, texte, n, tot, ctx=None):
         """→ une réponse, la même demande dite autrement (texte), ou None. Une écriture passe toujours par le chemin unique : proposition, porte, relecture, Annuler."""
+        q, r = getattr(self, "_existe", None) or ("", None)
+        if q == qid:  # la routine demandée est déjà là : dit, et rien n'est créé
+            return r
+        try:
+            r = self.frequence_dite(texte, n, ctx) if tot else None
+            if r:
+                self.repond.quoi = "fréquence"
+                return r
+        except Exception as ex:
+            log("fréquence : pas lue :", type(ex).__name__, ex)
+            traceback.print_exc()
         if not self.opts.get("base_repond", True):
             return None
         try:

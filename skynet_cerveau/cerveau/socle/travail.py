@@ -85,7 +85,15 @@ class Vue:
     """Ce que Claude voit : des choses courtes, désignées par c1, c2… Ce qu'il trouve en cherchant reçoit aussi une référence, donc peut être changé."""
 
     def __init__(self, travail):
-        self.t, self.b, self.R, self._r, self._m = travail, travail.b, {}, {}, None
+        self.t, self.b, self.R, self._r, self._m, self._rv = travail, travail.b, {}, {}, None, None
+
+    def revient(self, c):
+        """0.71.0 : la vraie fréquence d'une routine, lue au calendrier : elle n'est écrite nulle part ailleurs."""
+        if c["sorte"] != "routine":
+            return ""
+        if self._rv is None:
+            self._rv = self.t.revient() or {}
+        return self._rv.get(plat(c["titre"])) or "fréquence pas lue"
 
     def ref(self, c):
         if c["id"] not in self._r:
@@ -97,6 +105,7 @@ class Vue:
         x = {"ref": self.ref(c), "sorte": c["sorte"], "titre": c["titre"], "etat": None if c["etat"] == "valide" else {"propose": "pas réglé", "parti": "parti"}.get(c["etat"], c["etat"]), "quand": (c["debut"] or "")[:16], "fin": (c["fin"] or "")[:16],
              "lieu": c["lieu"], "qui": c["qui"], "quantite": dire_quantite(c["quantite"], c["unite"] or "") if c["quantite"] is not None else None}
         x.update({k: v[:m] if isinstance(v, str) else v for k, v in c["plus"].items() if not k.startswith("_") and k not in ("tags", "cle", "la", "lo", "lien", "uid", "id", "nombre", "corps", "relance", "apres")})
+        x["revient"] = self.revient(c)
         if c["sorte"] == "mail":
             x["depuis_ce_mail"] = self.suite(c)
         return {k: v for k, v in x.items() if v not in (None, "", [])}
@@ -151,6 +160,7 @@ class Vue:
 
 class Travail:
     def __init__(self, base, registre, savoirs, lots, cerveau=None, prenom="lui"):
+        self.revient = lambda: {}  # les routines et leur vraie fréquence, données par la maison
         """cerveau(consigne, donnees, demande, schema, vue) → l'objet rendu par Claude. None : hors ligne, seuls les lots simples se préparent."""
         self.b, self.reg, self.sav, self.lots, self.cerveau, self.prenom = base, registre, savoirs, lots, cerveau, prenom
         for k, t in SAVOIRS_FAIRE.items():

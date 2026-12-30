@@ -17,7 +17,7 @@ json.dump({"cle_api": "x", "prenom": "Lui", "personne": "person.lui"}, open(os.p
 T0, N = time.time(), [dt.datetime(2026, 12, 29, 17, 1, tzinfo=PARIS)]
 main.maintenant = lambda tz=None: N[0] + dt.timedelta(seconds=time.time() - T0)
 main.log = lambda *a: JOURNAL.append(" ".join(map(str, a)))
-JOURNAL, HAIKU, TETE, claude = [], [], [], []
+JOURNAL, HAIKU, TETE, claude, CAL, PANNE = [], [], [], [], [], []
 ha = M.maison(**{"todo.skynet_demandes": [], "todo.skynet_mails": [], "todo.skynet_carnet": [], "todo.skynet_colis": []})
 E = {"person.lui": {"state": "home"}, "sun.sun": {"state": "below_horizon", "attributes": {}}}
 
@@ -49,6 +49,11 @@ class HA:
 
     def lire(self, d, s, c):
         return {"donnees": T} if d == "script" and s == "skynet_savoir" else {} if d == "script" else ha.lire(d, s, c)
+
+    def calendrier(self, e, a, b):
+        if PANNE:
+            raise OSError("calendrier muet")
+        return CAL
 
     def publier(self, e, s, a):
         if not getattr(main.BLANC, "on", False):
@@ -224,4 +229,53 @@ if __name__ == "__main__":
     HAIKU.append({"titre": "arroser les fleurs", "quand": "2026-12-30T08:00", "autres": ["2026-12-30T18:00"], "jusqu": "2027-01-02T23:59"})
     r = dis("non c'est une routine, matin et soir jusqu'à samedi")
     ok("une série comprise par la tête : la maison la crée, sous ses mots à lui", r.get("genre") == "rappel" and r["regle"] == "FREQ=DAILY;COUNT=4" and r["question"].startswith("non c'est une routine"), (r, JOURNAL[-6:]))
+
+    print("Confirmer (sa demande du 30/12)")
+    import routines
+
+    def passages(t, regle, q, uid):
+        return [{"summary": t, "start": {"dateTime": d.isoformat()}, "rrule": regle, "uid": uid} for d in routines.passages(regle, q, q + dt.timedelta(days=380))]
+    J = main.maintenant()
+    SAM = (J + dt.timedelta(days=(5 - J.weekday()) % 7 + 7)).replace(hour=13, minute=0, second=0, microsecond=0)
+    MOI = {"titre": "arroser la plante", "quand": SAM.isoformat()[:16], "repetition": "tout les 14j le samedi"}
+    HAIKU.append(dict(MOI))
+    ok("créée", c.rappel_voix("q901", "Créé une routine tout les 14j le samedi à 13h : arroser la plante", main.maintenant(), ecrit=True))
+    x = next(x for x in main.lire_json("fil.json", []) if x["id"] == "q901")
+    ok("la règle : un samedi sur deux", x["regle"] == "FREQ=WEEKLY;INTERVAL=2" and x["dit"] == "un samedi sur deux à 13:00", x)
+    ok("Claude lit la fréquence de ce qui a été créé", any("un samedi sur deux à 13:00, première fois le" in y["toi"] for y in reflexion.fil(c, main, main.maintenant())), reflexion.fil(c, main, main.maintenant()))
+    CAL[:] = passages("Arroser la plante", "FREQ=WEEKLY;BYDAY=SA", SAM, "k1")  # comme le 30/12 : enregistrée de travers
+    r = dis("Ta routine est bien tout les 14j ?")
+    ok("enregistrée autrement : « Non », et ce qui est écrit, sans Claude", r["essentiel"] == "Non, c'est enregistré chaque samedi à 13:00" and not claude, (r, JOURNAL[-4:]))
+    CAL[:] = passages("Arroser la plante", "FREQ=WEEKLY;INTERVAL=2", SAM, "k1")
+    r = dis("Ta routine est bien tout les 14j ?")
+    ok("bien enregistrée : « Oui »", r["essentiel"] == "Oui, un samedi sur deux à 13:00" and not claude, r)
+    PANNE.append(1)
+    vu = []
+    TETE.append(lambda D: vu.append(D) or {"decide": False, "reponse": "Je ne vois pas sa fréquence."})
+    r = dis("Ta routine est bien tout les 14j ?")
+    ok("calendrier muet : Claude reprend, rien d'inventé par la maison", vu and r["essentiel"].startswith("Je ne vois pas"), (r, JOURNAL[-4:]))
+    PANNE.clear()
+    avant = len([x for x in main.lire_json("fil.json", []) if x.get("genre") == "rappel"])
+    HAIKU.append(dict(MOI))
+    r = c.rappel_voix("q905", "Créé une routine tout les 14j le samedi à 13h : arroser la plante", main.maintenant(), ecrit=True)
+    c.question("q905", "Créé une routine tout les 14j le samedi à 13h : arroser la plante", main.maintenant())
+    x = next(x for x in main.lire_json("fil.json", []) if x["id"] == "q905")
+    ok("déjà là : dit, rien créé", r is False and "existe déjà : un samedi sur deux à 13:00" in x["essentiel"] and avant == len([x for x in main.lire_json("fil.json", []) if x.get("genre") == "rappel"]), x)
+    HAIKU.append(dict(MOI, titre="tailler la haie", repetition="tous les samedis pairs"))
+    ok("fréquence pas claire : rien n'est créé", c.rappel_voix("q906", "crée une routine tous les samedis pairs : tailler la haie", main.maintenant(), ecrit=True) is False)
+    TETE.append({"decide": False, "questions": [{"texte": "Un samedi sur deux, à partir de quand ?", "choix": ["Samedi 9", "Samedi 16"], "compteur": False, "rien": [], "liste": ""}]})
+    c.question("q906", "crée une routine tous les samedis pairs : tailler la haie", main.maintenant())
+    x = next(x for x in main.lire_json("fil.json", []) if x["id"] == "q906")
+    ok("elle est demandée", "à partir de quand" in json.dumps(x, ensure_ascii=False), x)
+    HAIKU.append(dict(MOI, titre="tailler la haie", repetition="tous les samedis pairs"))
+    ok("dictée : la tête reprend", c.rappel_voix("r907", "rappelle-moi tous les samedis pairs de tailler la haie", main.maintenant()) is None)
+    TETE.append({"ordres": ["rappelle-moi tous les samedis pairs : tailler la haie"]})
+    HAIKU += [dict(MOI, titre="tailler la haie", repetition="tous les samedis pairs")] * 2
+    r = dis("non c'est la haie que je veux, les samedis pairs")
+    ok("même la tête la dit mal : rien de « noté », et ça s'arrête", "noté" not in str(r.get("essentiel")).lower().replace("rien n'a été noté", "") and r.get("fait") is None and len(claude) <= 2, (r, claude, JOURNAL[-6:]))
+    HAIKU.clear()
+    TETE.clear()
+    P.s.base.poser({"sorte": "routine", "titre": "Arroser la plante", "etat": "valide", "debut": SAM.isoformat(), "source": "essai", "ref": "zz"})
+    V = P.e.dossier("arroser la plante, tu l'as notée comment")[0]
+    ok("la tête a la vraie fréquence sous les yeux", "revient un samedi sur deux à 13:00 (écrit au calendrier" in V, V[-900:])
     print(len(RATES), "raté(s)", RATES or "")

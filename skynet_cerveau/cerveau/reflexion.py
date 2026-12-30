@@ -11,6 +11,7 @@ import time
 
 import demandes_rappels
 import memoire
+import revient
 import savoir
 import seul
 
@@ -139,7 +140,7 @@ def fil(c, o, n, heures=FIL_HEURES, k=FIL):
     for x in o.lire_json("fil.json", []):
         if re.match(r"q[xtb]", str(x.get("id"))) or str(x.get("question") or "").startswith("ESSAI"):
             continue
-        rep = "\n".join([str(x.get("essentiel") or "")] + ([str(x["sous"])] if x.get("sous") else []) + [f"{l.get('quand') or '·'} {l.get('quoi')}".strip() for l in (x.get("lignes") or [])[:8]] + ([str(x["suite"])] if x.get("suite") else []))
+        rep = "\n".join([str(x.get("essentiel") or "") + (f", {x['dit']}, première fois le {str(x.get('quand') or '').replace('T', ' à ')}" if x.get("genre") == "rappel" and x.get("dit") else "")] + ([str(x["sous"])] if x.get("sous") else []) + [f"{l.get('quand') or '·'} {l.get('quoi')}".strip() for l in (x.get("lignes") or [])[:8]] + ([str(x["suite"])] if x.get("suite") else []))
         L.append((x.get("pose") or x.get("le"), re.sub(r"^À propos de la proposition l[0-9a-f]{6,} : ", "(sur la proposition) ", str(x.get("question") or "")), rep, x.get("fait") or (f"mission lancée : {x['mission'].get('titre')}" if isinstance(x.get("mission"), dict) else "")))
     try:
         nom = lambda x: ((c.pont.cible(x.get("c"), x.get("i")) if getattr(c, "pont", None) and c.pont.s else None) or {}).get("titre") or "un sujet"
@@ -198,11 +199,12 @@ def essentiel(c, o, faits, n, texte, mq, large):
     d["agenda_du_foyer"] = f.get("agenda_du_foyer")
     d["mode_invite_raison"] = f.get("mode_invite_raison")
     loin = (n + dt.timedelta(days=14)).isoformat()[:10]
-    R = []
+    R, C = [], c.ce_qui_revient(n) if any("[routine]" in str(r.get("note") or "") for r in f.get("rappels_ouverts") or []) and hasattr(c, "ce_qui_revient") else {}
     for r in f.get("rappels_ouverts") or []:  # la note entière se lit avec « chercher » ; ici, de quoi le reconnaître
         note = re.sub(r"\[(?:mail|lieu)\] \{[^\n]*\}|\[routine\] ?[\dT:-]*", lambda m: "routine" if "routine" in m[0] else "", str(r.get("note") or "")).strip()
         note = court(" ".join(note.split()), 60 if str(r.get("pour") or "") > loin else 150)
-        R.append({k: v for k, v in dict(r, note=note).items() if v not in (None, "")})
+        x = C.get(savoir.plat(r.get("titre"))) if "routine" in note else None
+        R.append({k: v for k, v in dict(r, note=note, revient=revient.en_clair(x, n) if x else None).items() if v not in (None, "")})
     d["rappels_ouverts"] = R
     d["mails_a_traiter"] = f.get("mails_a_traiter")
     lim = n - dt.timedelta(days=45 if large else 8)

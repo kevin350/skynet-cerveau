@@ -16,6 +16,7 @@ import ecran
 import outils
 import plus_tard
 import reflexion
+import revient
 from savoir import plat
 from socle import Socle, corriger, esprit, reprise
 from socle.esprit import Esprit
@@ -69,6 +70,7 @@ class Pont:
         self.moment = {}
         s = self.s
         self.e = Esprit(s.base, s.registre, s.savoirs, s.lots, s.travail, self._planning, lambda: self.moment, self._ordre)
+        s.travail.revient = self._revient
         self.suites = {}  # lot → ce qui se range une fois qu'il est écrit
         self.ecran = ecran.Ecran(self)  # 0.64.0 : les tuiles, les pages et les gestes
 
@@ -85,6 +87,10 @@ class Pont:
             self.ecran.sales, self.ecran.t_entrer = True, 0.0
         self._sauver()
         self.o.log("tête : " + ("en service" if oui else "coupée, la consigne d'avant reprend"))
+
+    def _revient(self):
+        n = self.o.maintenant(self.c.tz)
+        return {k: revient.en_clair(x, n) for k, x in self.c.ce_qui_revient(n, 400).items()}
 
     def _planning(self):
         try:

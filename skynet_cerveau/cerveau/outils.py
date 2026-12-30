@@ -9,6 +9,7 @@ import math
 import re
 
 import mode_emploi
+import revient
 from savoir import plat
 
 MAX = 7000  # caractères rendus par recherche
@@ -271,7 +272,9 @@ class Outils:
         lr = self.c.opts.get("liste_rappels") or "todo.skynet_rappels"
         O = sorted(self._liste(lr), key=lambda i: str(i.get("due") or "9"))
         F = sorted(self._liste(lr, ("completed",)), key=lambda i: str(i.get("completed") or ""), reverse=True)[:120]
-        f = lambda i, x: (f"{i.get('summary')} {i.get('description') or ''}", f"[{i.get('uid')}] {x} | pour {str(i.get('due') or 'sans date')[:16]} | {i.get('summary')}" + (f" | note : {' '.join(str(i['description']).split())[:400]}" if i.get("description") else ""))
+        C = self.c.ce_qui_revient(self.n) if hasattr(self.c, "ce_qui_revient") else {}
+        rv = lambda i: f" | {revient.en_clair(C[plat(i.get('summary'))], self.n)}" if str(i.get("description") or "").startswith("[routine]") and plat(i.get("summary")) in C else ""
+        f = lambda i, x: (f"{i.get('summary')} {i.get('description') or ''}", f"[{i.get('uid')}] {x} | pour {str(i.get('due') or 'sans date')[:16]} | {i.get('summary')}{rv(i)}" + (f" | note : {' '.join(str(i['description']).split())[:400]}" if i.get("description") else ""))
         return [f(i, "à faire") for i in O] + [f(i, f"FAIT {self._quand(i.get('completed'))}") for i in F]
 
     def s_mails(self):

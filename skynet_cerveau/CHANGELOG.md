@@ -1,3 +1,10 @@
+# 0.71.0
+
+- Une confirmation se lit, elle ne se devine plus : « ta routine est bien tous les 14 jours ? » compare avec le calendrier et répond « Oui » ou « Non, c'est enregistré… », avec les prochaines fois. Sans Claude.
+- Claude voit enfin la vraie fréquence des routines (rappels, sujets, recherche, échanges d'avant), et ne dit jamais oui à une chose qu'il n'a pas lue.
+- « tout les 14j », « 2 sem », « 1 samedi sur 2 », « une fois par an » sont compris. Une fréquence comprise à moitié ne crée plus rien : Skynet la demande.
+- Une routine déjà là, au même rythme et à la même heure : il le dit, au lieu de « Routine créée ».
+
 # 0.70.0
 
 - Le jour de commande suit ses rappels : le premier donne l'heure où il fait le tour de ses besoins, la journée entière sert à commander. L'heure d'un rappel n'est plus prise pour une fermeture.

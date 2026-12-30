@@ -24,7 +24,7 @@ RUBRIQUES = {
 - La veille du jour de commande, Skynet propose ce qui manque d'après les habitudes d'achat, sauf si la commande de la semaine est déjà passée.
 - La commande se remplit et se paie par lui, jamais par Skynet. Dès le mail de confirmation, le retrait a son rappel et une seule carte le suit jusqu'à la facture : prête, départ, Biocoop d'abord (liste à cocher par rayon), puis le Drive avec le numéro.
 - Un ingrédient venu d'une recette ou d'une préparation porte le nom du plat.""",
-    "rappels": """- « Rappelle-moi … » crée tout de suite un rappel, avec « Annuler ». « Rappelle-moi tous les lundis à 8 h de … » crée une routine : une seule ligne à la fois, la suivante est créée quand on coche.
+    "rappels": """- « Rappelle-moi … » crée tout de suite un rappel, avec « Annuler ». « Rappelle-moi tous les lundis à 8 h de … » crée une routine : une seule ligne à la fois, la suivante est créée quand on coche. « Un samedi sur deux », « tous les 14 jours », « une fois par an » marchent ; une fréquence pas claire est demandée. « C'est bien tous les 14 jours ? », « ça revient tous les combien ? » : lu au calendrier.
 - Un rappel arrive sur l'accueil une heure avant (dès le matin s'il a un lieu). « OK, vu » le range pour la journée, il revient le lendemain s'il n'est pas fait. « Plus tard » ouvre le choix du moment.
 - Dit depuis un rappel : « fait » le coche, une date seule le décale, une question porte sur lui. « Décale-le à mercredi 13 h », « coche celui-ci » marchent aussi.
 - Avec un lieu, la maison calcule le départ avec le trafic et prévient avant de partir.

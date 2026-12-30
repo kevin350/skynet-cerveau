@@ -4,46 +4,66 @@ Rien n'est écrit ici : la première fois est un rappel ordinaire, créé par la
 import datetime as dt
 import re
 
-from regler import _J, dire_repete, jours
+from regler import _J, dire_jours, dire_repete, jours
 from savoir import JOURS, plat
 
-NB = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "dix": 10, "quinze": 15}
+NB = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "douze": 12, "quatorze": 14, "quinze": 15, "vingt": 20, "trente": 30}
 _N = r"(\d{1,2}|" + "|".join(NB) + r")"
 JR = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 
 
+def net(mots):
+    """0.71.0 : les façons courtes ou mal écrites de dire une fréquence, remises au clair : « tout les 14j » → « tous les 14 jours »."""
+    t = plat(mots)
+    for a, b in ((r"\btout les\b", "tous les"), (r"\btoute les\b", "toutes les"), (r"\b(?:tous )?les jours ouvres\b", "en semaine"), (r"\bchaques\b", "chaque"), (r"\b(?:une|1) fois (tous|toutes)\b", r"\1"), (r"\b(?:une|1) fois par\b", "par"),
+                 (rf"\b(\d{{1,2}}|{'|'.join(NB)}) ?(?:j|jrs?)\b", r"\1 jours"), (rf"\b(\d{{1,2}}|{'|'.join(NB)}) ?sems?\b", r"\1 semaines"), (r"\b(?:toutes les|chaque|par) quinzaines?\b", "tous les 15 jours"),
+                 (r"\bpar (jour|semaine|mois|an)\b", r"chaque \1"), (rf"\b1 ({_J}|semaine|jour|mois) sur\b", r"un \1 sur")):
+        t = re.sub(a, b, t)
+    return t
+
+
+# 0.71.0 : ce qui a été compris dans « tous les lundis et jeudis à 9 h » ; un autre mot (« tous les 14 » quelque chose) = la fréquence n'est pas claire, on ne garde pas le reste
+_COMPRIS = re.compile(rf"\b(?:(?:{_J})s?|tous|toutes|chaque|les?|la|l|du|de|d|au|a|en|et|puis|vers|pour|jours?|semaines?|week ?ends?|matins?|soirs?|midis?|nuits?|apres|ouvres|ecole|(?:7|sept) jours sur (?:7|sept)|\d{{1,2}} ?(?:h|heures?)(?: ?\d{{2}})?|\d{{1,2}} \d{{2}}|stp|s il te plait|merci)\b")
+
+
 def regle(mots, q):
     """(règle du calendrier, comment la dire, première fois) ; None si la répétition n'est pas claire. q : la première fois lue dans la phrase."""
-    t = plat(mots)
-    if not t or re.search(r"\b(?:sauf|jusqu|pendant|dernier|derniere|premier (?:" + _J + r")|avant|apres)\b", t):
+    t = net(mots)
+    if not t or re.search(r"\b(?:sauf|jusqu|pendant|dernier|derniere|premier (?:" + _J + r")|avant|apres|jours d ecole)\b", t):
         return None
     h = f" à {q:%H:%M}"
     k = lambda x: int(x) if x.isdigit() else NB[x]
-    m = re.search(rf"\b(?:tous les|toutes les|chaque) {_N} (jours?|semaines?|mois|ans?|annees?)\b", t) or re.search(r"\b(?:une|1) (semaine|jour|mois) sur (deux|2)\b", t)
-    un = re.search(rf"\bun ({_J}) sur (?:deux|2)\b", t)
+    m = re.search(rf"\b(?:tous les|toutes les|chaque) {_N} (jours?|semaines?|mois|ans?|annees?)\b", t) or re.search(r"\b(?:une?|1) (semaine|jour|mois) sur (deux|2)\b", t)
+    un = re.search(rf"\bun ({_J}) sur {_N}\b", t) or re.search(rf"\btous les (?P<n>\d{{1,2}}|{'|'.join(NB)}) (?P<j>{_J})s?\b", t)
     if un:
-        q += dt.timedelta(days=(JOURS.index(un[1]) - q.weekday()) % 7)
-        return "FREQ=WEEKLY;INTERVAL=2", f"un {un[1]} sur deux" + h, q
+        j, n = (un["j"], k(un["n"])) if "j" in un.re.groupindex else (un[1], k(un[2]))
+        if not 1 <= n <= 52 or len(jours(t) or []) > 1:
+            return None
+        q += dt.timedelta(days=(JOURS.index(j) - q.weekday()) % 7)
+        return f"FREQ=WEEKLY;INTERVAL={n}", (f"chaque {j}" if n == 1 else f"un {j} sur deux" if n == 2 else f"un {j} toutes les {n} semaines") + h, q
     if m:
         n, u = (2, m[1]) if m[2] in ("deux", "2") and " sur " in m[0] else (k(m[1]), m[2])
         if not 1 <= n <= 52:
             return None
-        if u.startswith("jour") and n in (8, 15):  # « tous les quinze jours » : une semaine sur deux
+        j = jours(re.sub(re.escape(m[0]), " ", t))
+        if u.startswith("jour") and (n in (8, 15) or n % 7 == 0):  # « tous les quinze jours », « tous les 14 jours » : une semaine sur deux
             n, u = n // 7, "semaine"
+        if j and (len(j) > 1 or not u.startswith("semaine")):  # « tous les 10 jours le samedi » : les deux ne vont pas ensemble
+            return None
         if u.startswith("jour"):
             return f"FREQ=DAILY;INTERVAL={n}", (f"tous les {n} jours" if n > 1 else "tous les jours") + h, q
         if u.startswith("semaine"):
-            j = jours(re.sub(re.escape(m[0]), " ", t))
-            if j and len(j) > 1:
-                return None
             if j:
                 q += dt.timedelta(days=(j[0] - q.weekday()) % 7)
-            return f"FREQ=WEEKLY;INTERVAL={n}", (f"un {JOURS[q.weekday()]} toutes les {n} semaines" if n > 1 else f"chaque {JOURS[q.weekday()]}") + h, q
+            s = JOURS[q.weekday()]
+            return f"FREQ=WEEKLY;INTERVAL={n}", (f"chaque {s}" if n == 1 else f"un {s} sur deux" if n == 2 else f"un {s} toutes les {n} semaines") + h, q
         if q.day > 28:
             return None
         return (f"FREQ=MONTHLY;INTERVAL={n}", (f"le {q.day} tous les {n} mois" if n > 1 else f"le {q.day} de chaque mois") + h, q) if u == "mois" else (("FREQ=YEARLY" if n == 1 else f"FREQ=YEARLY;INTERVAL={n}"), f"le {q.day} {MOIS[q.month - 1]} tous les {'' if n == 1 else str(n) + ' '}ans" + h, q)
-    if re.search(r"\b(?:chaque mois|tous les mois|par mois|du mois)\b", t):
+    if re.search(r"\b(?:chaque mois|tous les mois|du mois)\b", t):
+        if jours(t):
+            return None
         d = re.search(r"\ble (\d{1,2}|premier|1er)\b", t)
         d = 1 if d and d[1] in ("premier", "1er") else int(d[1]) if d else q.day
         if not 1 <= d <= 28:
@@ -52,12 +72,14 @@ def regle(mots, q):
             q = q.replace(day=d) if d > q.day else (q.replace(day=1) + dt.timedelta(days=32)).replace(day=d)
         return "FREQ=MONTHLY", ("le 1er" if d == 1 else f"le {d}") + " de chaque mois" + h, q
     if re.search(r"\b(?:tous les ans|chaque annee|toutes les annees|chaque an)\b", t):
+        if jours(t):
+            return None
         return "FREQ=YEARLY", f"le {'1er' if q.day == 1 else q.day} {MOIS[q.month - 1]} tous les ans" + h, q
     if re.search(r"\b(?:chaque semaine|toutes les semaines)\b", t):
         J = jours(re.sub(r"\b(?:chaque|toutes les) semaines?\b", " ", t)) or [q.weekday()]
     else:
         J = jours(t)
-    if not J:
+    if not J or _COMPRIS.sub(" ", t).strip():
         return None
     for _ in range(7):
         if q.weekday() in J:
