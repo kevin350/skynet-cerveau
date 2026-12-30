@@ -37,7 +37,7 @@ def serie(t, regle, q, uid, jours=400):
 
 H = lambda j, h, m=1, a=2027: dt.datetime(a, m, j, h, tzinfo=PARIS)
 E = serie("Arroser la plante", "FREQ=WEEKLY;BYDAY=SA", Q, "a") + serie("Tourner le matelas", "FREQ=WEEKLY;INTERVAL=4", H(23, 8), "b") + serie("Vitamines", "FREQ=DAILY", H(30, 8, 12, 2026) + dt.timedelta(days=1), "c") + serie("Vitamines", "FREQ=DAILY", H(30, 18, 12, 2026), "d") \
-    + serie("Filtre de la cave", "FREQ=YEARLY", H(1, 12), "e") + serie("Ongles", DEUX, H(3, 18), "f")
+    + serie("Filtre de la cave", "FREQ=YEARLY", H(1, 12), "e", 370) + serie("Ongles", DEUX, H(3, 18), "f")
 C = revient.lire(E, PARIS)
 for t, f in (("arroser la plante", "chaque samedi à 13:00"), ("tourner le matelas", "un samedi toutes les 4 semaines à 08:00"), ("vitamines", "tous les jours à 18:00 et tous les jours à 08:00"), ("filtre de la cave", "le 1er janvier, tous les ans à 12:00"), ("ongles", "un dimanche sur deux à 18:00")):
     ok(t, revient.frequence(C[t]) == f, revient.frequence(C[t]))
@@ -62,7 +62,7 @@ C2 = dict(C, **revient.lire(serie("Arroser la plante", DEUX, Q, "a"), PARIS))
 r = dit("Ta routine est bien tout les 14j ?", C=C2)
 ok("corrigée : oui, avec les dates", r == "Oui, un samedi sur deux à 13:00. Prochaines fois : samedi 9, samedi 23 janvier, samedi 6 février.", r)
 for t, d, ou in (("c'est bien un samedi sur deux la routine", "Oui", C2), ("arroser la plante c'est bien toutes les 2 semaines", "Oui", C2), ("la routine de la plante revient bien tous les samedis ?", "Oui", C), ("les ongles c'est bien toutes les semaines ?", "Non", C), ("le matelas c'est bien tous les 28 jours ?", "Oui", C),
-                 ("la routine c'est bien tous les samedis à 14h ?", "Non", C), ("la routine c'est bien tous les samedis à 13h ?", "Oui", C), ("le filtre de la cave c'est bien une fois par an ?", "Oui", C), ("la routine ongles est tous les 15 jours ?", "Oui", C)):
+                 ("la routine c'est bien tous les samedis à 14h ?", "Non", C), ("la routine c'est bien tous les samedis à 13h ?", "Oui", C), ("le filtre de la cave c'est bien une fois par an ?", "Oui", C), ("la routine ongles est tous les 15 jours ?", "Oui", C), ("tu es sûr que les ongles sont notés comme je l'ai demandé, chaque dimanche sans exception ?", "Non", C), ("vérifie que la plante c'est un samedi sur deux", "Oui", C2), ("tu me confirmes que les vitamines c'est tous les jours", "Oui", C)):
     r = dit(t, C=ou)
     ok(t, r and r.startswith(d), r)
 ok("tous les combien", dit("les ongles ça revient tous les combien") == "Ongles : un dimanche sur deux à 18:00. Prochaines fois : dimanche 3, dimanche 17, dimanche 31 janvier.", dit("les ongles ça revient tous les combien"))
@@ -75,6 +75,9 @@ ok("nom inconnu : pas deviné", dit("la routine piscine est bien tous les 14 jou
 ok("fréquence pas comprise : pas de oui", dit("la routine est bien tous les samedis pairs ?") is None, dit("la routine est bien tous les samedis pairs ?"))
 t = revient.en_clair(C["arroser la plante"], N)
 ok("Claude lit la vraie fréquence", t.startswith("revient chaque samedi à 13:00 (écrit au calendrier ; prochaines fois : samedi 09/01/2027 13:00"), t)
+
+F = revient.lire(E, PARIS, [{"summary": "Filtre de la cave", "status": "completed", "description": "[routine] 2027-01-01T12:00"}])
+ok("cochée en avance : la fois d'après", dit("le filtre de la cave ça revient tous les combien", C=F) == "Filtre de la cave : le 1er janvier, tous les ans à 12:00. Prochaine fois : samedi 1er janvier 2028.", dit("le filtre de la cave ça revient tous les combien", C=F))
 
 print("Déjà là")
 ok("la même : vue", revient.memes(C["filtre de la cave"], "FREQ=YEARLY", H(1, 12)) and "existe déjà : le 1er janvier, tous les ans à 12:00" in revient.existe(C["filtre de la cave"], N)["texte"], revient.existe(C["filtre de la cave"], N))

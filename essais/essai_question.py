@@ -249,6 +249,9 @@ if __name__ == "__main__":
     CAL[:] = passages("Arroser la plante", "FREQ=WEEKLY;INTERVAL=2", SAM, "k1")
     r = dis("Ta routine est bien tout les 14j ?")
     ok("bien enregistrée : « Oui »", r["essentiel"] == "Oui, un samedi sur deux à 13:00" and not claude, r)
+    TETE.append({"decide": False, "reponse": "Je ne trouve pas cette routine."})
+    r = dis("tu es sûr que la piscine est notée comme je l'ai demandé, chaque dimanche ?")
+    ok("introuvable : Claude reprend, l'agenda ne répond pas à côté", r["essentiel"].startswith("Je ne trouve pas") and claude, r)
     PANNE.append(1)
     vu = []
     TETE.append(lambda D: vu.append(D) or {"decide": False, "reponse": "Je ne vois pas sa fréquence."})

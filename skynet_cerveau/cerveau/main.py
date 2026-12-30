@@ -60,7 +60,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.71.0"
+VERSION = "0.71.1"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -9770,7 +9770,7 @@ class Cerveau:
                     log(f"question {qid} : la base ({self.repond.quoi})")
                     raise _Simple()
                 try:  # 0.54.0 : l'agenda du foyer, avant les rappels et les recettes de la semaine
-                    ag = (self.recettes_reception(texte, n) or self.sur_agenda(qid, texte, n)) if self.opts.get("questions_simples", True) else None
+                    ag = (self.recettes_reception(texte, n) or self.sur_agenda(qid, texte, n)) if self.opts.get("questions_simples", True) and getattr(self, "_frequence", "") != qid else None
                 except Exception as ex:
                     log("agenda : pas lu :", ex)
                     traceback.print_exc()
@@ -10368,21 +10368,24 @@ class Cerveau:
         """0.71.0 : les routines et leur vraie fréquence, lues au calendrier à l'instant. Vide si le calendrier ne répond pas."""
         try:
             cal = self.opts.get("calendrier_routines") or "calendar.skynet_routines"
-            return revient.lire(self.ha.calendrier(cal, n.isoformat(timespec="seconds"), (n + dt.timedelta(days=jours)).isoformat(timespec="seconds")), self.tz)
+            return revient.lire(self.ha.calendrier(cal, n.isoformat(timespec="seconds"), (n + dt.timedelta(days=jours)).isoformat(timespec="seconds")), self.tz,
+                                ((self.ha.lire("todo", "get_items", {"entity_id": self.opts.get("liste_rappels") or "todo.skynet_rappels", "status": ["completed"]}) or {}).get(self.opts.get("liste_rappels") or "todo.skynet_rappels") or {}).get("items", []))
         except Exception as ex:
             log("routines : calendrier illisible :", type(ex).__name__, ex)
             return {}
 
-    def frequence_dite(self, texte, n, ctx=None):
+    def frequence_dite(self, qid, texte, n, ctx=None):
         """« c'est bien tous les 14 jours ? », « ça revient tous les combien ? » : lu au calendrier, jamais répété d'après sa demande. None : Claude reprend, avec la vraie fréquence sous les yeux."""
         d = revient.question(texte)
         if not d:
             return None
+        self._frequence = qid  # l'agenda et les raccourcis se taisent : le calendrier répond, ou Claude
         ouvert = ctx["titre"] if ctx and ctx.get("sorte") == "routine" else ""
         for j in (100, 400):  # une fois par an : plus loin
             x = revient.viser(d, self.ce_qui_revient(n, j), self.mes_demandes(), n, ouvert)
-            if x:
-                return revient.repondre(d, x, n)
+            r = revient.repondre(d, x, n) if x else None
+            if r:
+                return r
         return None
 
     def par_la_base(self, qid, texte, n, tot, ctx=None):
@@ -10391,7 +10394,7 @@ class Cerveau:
         if q == qid:  # la routine demandée est déjà là : dit, et rien n'est créé
             return r
         try:
-            r = self.frequence_dite(texte, n, ctx) if tot else None
+            r = self.frequence_dite(qid, texte, n, ctx) if tot else None
             if r:
                 self.repond.quoi = "fréquence"
                 return r

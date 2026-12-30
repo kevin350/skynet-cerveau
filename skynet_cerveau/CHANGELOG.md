@@ -1,4 +1,4 @@
-# 0.71.0
+# 0.71.1
 
 - Une confirmation se lit, elle ne se devine plus : « ta routine est bien tous les 14 jours ? » compare avec le calendrier et répond « Oui » ou « Non, c'est enregistré… », avec les prochaines fois. Sans Claude.
 - Claude voit enfin la vraie fréquence des routines (rappels, sujets, recherche, échanges d'avant), et ne dit jamais oui à une chose qu'il n'a pas lue.

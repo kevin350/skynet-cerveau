@@ -51,8 +51,9 @@ def dire(rg, q):
     return ""
 
 
-def lire(evs, tz):
-    """Les passages du calendrier → {titre à plat : {"titre", "R": [{"regle", "fois": […]}]}}, une entrée par série : une chose peut revenir à deux heures."""
+def lire(evs, tz, coches=()):
+    """Les passages du calendrier → {titre à plat : {"titre", "R": [{"regle", "fois": […]}], "faits"}}, une série par règle : une chose peut revenir à deux heures.
+    coches : les lignes cochées de ses rappels ; un passage déjà fait, même en avance, n'est plus une prochaine fois."""
     out = {}
     for e in evs or []:
         s = e.get("start")
@@ -65,6 +66,11 @@ def lire(evs, tz):
         x["R"] = sorted(x.pop("S").values(), key=lambda s: min(s["fois"]))
         for s in x["R"]:
             s["fois"].sort()
+        x["faits"] = set()
+    for i in coches or []:
+        m = re.match(r"\[routine\] (\d{4}-\d\d-\d\dT\d\d:\d\d)", str(i.get("description") or ""))
+        if m and plat(i.get("summary")) in out:
+            out[plat(i["summary"])]["faits"].add(m[1])
     return out
 
 
@@ -75,7 +81,7 @@ def frequence(x):
 
 
 def prochaines(x, n, k=3):
-    return sorted(q for s in x["R"] for q in s["fois"] if q >= n)[:k]
+    return sorted(q for s in x["R"] for q in s["fois"] if q >= n and f"{q:%Y-%m-%dT%H:%M}" not in x["faits"])[:k]
 
 
 def en_clair(x, n):
@@ -101,10 +107,10 @@ _J = "|".join(JOURS)
 _DIT = re.compile(rf"\b(?:tou(?:s|t|te|tes) les|chaques?|(?:une?|1) (?:{_J}|jour|semaine|mois) sur|(?:une|1) fois (?:par|tous|toutes)|le \d{{1,2}} (?:de chaque|du) mois)\b.*$")
 _COMBIEN = re.compile(r"\b(?:tou(?:s|t|te|tes) les combien|(?:a )?quelle (?:frequence|repetition)|c est quoi (?:la |sa )?(?:frequence|repetition)|combien de fois (?:par|tous|toutes))\b.*$")
 _ORDRE = re.compile(r"^(?:(?:non|si|ok|alors|et|bon|mais) )*(?:mets?|mettre|cree[rsz]?|ajoute[rsz]?|programme[rsz]?|change[rsz]?|passe[rsz]?|fais|faire|decale[rsz]?|rappelle|note[rsz]?|pose[rsz]?|modifie[rsz]?|corrige[rsz]?|il faut|faut|je (?:veux|voudrais|prefere)|plutot)\b")
-_CONFIRME = re.compile(r"\b(?:bien|bon|c est ca|correct|vraiment|toujours|encore)\b")
+_CONFIRME = re.compile(r"\b(?:bien|bon|c est ca|correct|vraiment|toujours|encore|sure?|certaine?|confirme[rsz]?|verifie[rsz]?|comme (?:je l ai |j ai )?(?:demande|dit|prevu))\b")
 # les mots de la question, pas ceux du titre
-_CREUX = set("ta ton tes sa la le les l de du d des ce cette cet c ca est sont etait bien bon routine routines rappel rappels il elle on tu as a mis mise note notee cree creee programme programmee enregistre enregistree revient revienne reviennent tombe "
-             "prevu prevue toujours encore vraiment correct que qu et alors ok donc du coup stp merci skynet dis moi en fait y pour qui se repete repetee ma mon mes sur quelle a frequence repetition c quoi".split())
+_CREUX = set("es ta ton tes sa la le les l de du d des ce cette cet c ca est sont etait bien bon routine routines rappel rappels il elle on tu as a mis mise note notee cree creee programme programmee enregistre enregistree revient revienne reviennent tombe "
+             "prevu prevue toujours encore vraiment correct que qu et alors ok donc du coup stp merci skynet dis moi en fait y pour qui se repete repetee sur sure certain certaine confirme confirmes verifie verifies peux si je j ai comme demande dit notes notees ma mon mes sur quelle a frequence repetition c quoi".split())
 
 
 def question(texte):
@@ -119,7 +125,7 @@ def question(texte):
         m = _DIT.search(t)
         if not m or not (_CONFIRME.search(t[:m.start()]) or brut.endswith("?") and re.search(r"\b(?:routine|rappel|revient|c est|repete)\b", t[:m.start()])):
             return None
-        dit = re.sub(r"(?: (?:ou pas|ou non|non|hein|c est ca|c est bien ca|stp|merci|du coup))+$", "", m[0])
+        dit = re.sub(r"(?: (?:ou pas|ou non|non|hein|c est ca|c est bien ca|stp|merci|du coup|sans exception|exactement|comme (?:je l ai |j ai )?(?:demande|dit|prevu)))+$", "", m[0])
         if re.search(r"\b(?:ou|et) (?:tou|un|chaque|seulement)", dit):
             return None  # « tous les samedis ou un sur deux ? » : un choix, pas une confirmation
     return {"cite": " ".join(w for w in t[:m.start()].split() if w not in _CREUX), "dit": dit}
@@ -149,7 +155,8 @@ def repondre(d, x, n):
     f, P = frequence(x), prochaines(x, n)
     if not P:
         return None
-    suite = "Prochaines fois : " + ", ".join(f"{JOURS[q.weekday()]} {'1er' if q.day == 1 else q.day}" + (f" {routines.MOIS[q.month - 1]}" if i == len(P) - 1 or q.month != P[i + 1].month else "") for i, q in enumerate(P))
+    an = lambda q: f" {q.year}" if q.year > n.year + 1 or (q - n).days > 300 else ""
+    suite = ("Prochaines fois : " if len(P) > 1 else "Prochaine fois : ") + ", ".join(f"{JOURS[q.weekday()]} {'1er' if q.day == 1 else q.day}" + (f" {routines.MOIS[q.month - 1]}{an(q)}" if i == len(P) - 1 or q.month != P[i + 1].month else "") for i, q in enumerate(P))
     f = f or "à ces dates-là"
     if not d["dit"]:
         return dr._rep(f"{dr._nom(x)} : {f}", suite)
@@ -157,8 +164,8 @@ def repondre(d, x, n):
     r = routines.regle(d["dit"], q0)
     if not r:
         return None
-    vrai = {q.date() for s in x["R"] for q in s["fois"] if q >= q0}
-    fin = max(vrai)
+    fin = min(max(q for s in x["R"] for q in s["fois"]), q0 + dt.timedelta(days=380)).date()
+    vrai = {q.date() for s in x["R"] for q in s["fois"] if q >= q0 and q.date() <= fin}
     oui = {q.date() for q in routines.passages(r[0], q0, dt.datetime.combine(fin, dt.time(23, 59), q0.tzinfo))} == vrai
     h = re.search(r"\b(\d{1,2}) ?h(?:eures?)?(?: ?(\d{2}))?\b", d["dit"])
     if h and f"{int(h[1]):02d}:{h[2] or '00'}" not in {f"{q:%H:%M}" for q in P}:
