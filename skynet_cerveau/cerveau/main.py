@@ -59,7 +59,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.68.0"
+VERSION = "0.69.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -8380,7 +8380,7 @@ class Cerveau:
         repos = None
         try:  # 0.55.0 : « repos aujourd'hui », d'après l'agenda du foyer
             ag = self.lire_agenda(n, frais=False)
-            repos = bool(ag) and ag.val(n.date().isoformat(), "A") == "o"
+            repos = bool(ag) and ("vacances" if ag.conge(n.date().isoformat(), "A") else ag.val(n.date().isoformat(), "A") == "o")
         except Exception as ex:  # la ligne s'en passe
             log("brief : agenda illisible :", ex)
         if le_matin:
@@ -11156,7 +11156,7 @@ class Cerveau:
     def publier_lot(self, n, L, a):
         """Ce que la maison doit écrire. Rend le lot inverse, gardé 15 minutes pour « Annuler »."""
         ops, inv = [], []
-        av = {"type": dict({"k": "type"}, **a.type), **{"x" + j: o for j, o in a.exc.items()}, **{"e" + e["id"]: e for e in a.ev}}
+        av = {"type": dict({"k": "type"}, **a.type), **{"x" + j: o for j, o in a.exc.items()}, **{"e" + e["id"]: e for e in a.ev}, **{"s" + s["id"]: s for s in a.sej}}
         for l in L:
             o = l["o"]
             ops.append({"c": l["c"], "s": agenda.titre(a, o) if o else "", "d": json.dumps(o, ensure_ascii=False, separators=(",", ":")) if o else ""})

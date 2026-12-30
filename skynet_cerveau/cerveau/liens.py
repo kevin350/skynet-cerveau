@@ -135,7 +135,7 @@ class Liens:
             q = []
             if w["ag"]:
                 v = lambda p: w["ag"].val(k, p)
-                q.append({"b": "au bureau", "t": "en télétravail à la maison", "o": "en repos"}.get(v("K"), "?"))
+                q.append({"b": "au bureau", "t": "en télétravail à la maison", "o": "en vacances" if w["ag"].conge(k, "K") else "en repos"}.get(v("K"), "?"))
                 q += [w["ag"].ligne(e) for e in w["ag"].evs(k)] + (["absents"] if w["ag"].absent(k) else []) + (["jour férié"] if w["ag"].ferie(k) else [])
             J.append(f"{JL[d.weekday()]} {k} : {', '.join(str(x) for x in q if x)}" + (f". Déjà posé : {' ; '.join(L[:9])}" if L else ""))
         mag = [f"- [{w['de'][m['id']]}] {m.get('n')}, {m.get('v') or 'adresse inconnue'}. " + (f"{m['r']} min de route. " if m.get("r") else "Route inconnue. ")

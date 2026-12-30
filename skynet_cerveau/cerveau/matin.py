@@ -278,7 +278,7 @@ def _proche(S, repos=None):
     if e == "home":
         a = M[-1][0] if M else None
         venu = a and a > z - 4 * H and a > z - J  # rentré aujourd'hui, ou hier soir après 20 h
-        return {"t": f"{nom} est à la maison", "s": f"Rentré{ee} {S.le(a)}" if venu else "Repos aujourd'hui" if repos else ""}
+        return {"t": f"{nom} est à la maison", "s": f"Rentré{ee} {S.le(a)}" if venu else "En vacances" if repos == "vacances" else "Repos aujourd'hui" if repos else ""}
     part = M[-1][1] if M else None
     parti = f"Parti{ee} {S.le(part)}" if part else ""
     if e != "not_home":

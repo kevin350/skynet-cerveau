@@ -713,19 +713,21 @@ class Local:
         P = "K" if q in ("je", "tu") else "A" if q in ("elle", plat(ag.noms["A"])) else None
         if not P:
             return None
+        if "conge" in v and not D:
+            return None  # 0.69.0 : « quand est-ce que je suis en congés ? » : l'agenda répond, en périodes
         demande = re.search(r"\bquand\b|\bjours\b|\bjournees\b|^est ce qu", plat(self.brut)) or "?" in self.brut
         if not demande and not (v in ("travaille", "bosse") and len(D) == 1 and P == "K"):
             return None  # « jeudi je suis au bureau » se note, ça ne se demande pas
         S = {"travaille": "btw", "bosse": "btw"}.get(v) or ("t" if "teletravail" in v else "o" if re.search(r"off|conge|repos", v) else "bw")
-        dit = {"b": "au bureau", "t": "en télétravail", "w": "au boulot", "o": "off"}
+        dit = {"b": "au bureau", "t": "en télétravail", "w": "au boulot", "o": "en repos"}
         nom = "toi" if P == "K" else ag.noms["A"]
         if len(D) == 1:
             k = agenda.cle(D[0])
-            x = "absent" if ag.absent(k) else dit[ag.val(k, P)]
+            x = "absent" if ag.absent(k) else "en vacances" if ag.conge(k, P) else dit[ag.val(k, P)]
             return rep(f"{('Oui' if ag.val(k, P) in S and not ag.absent(k) else 'Non') if demande else maj(self.jour(D[0]))}, {nom} {x}" + (f" {self.jour(D[0])}" if demande else ""), "", (), "Ton agenda")
         D = [d for d in (D or [self.auj + dt.timedelta(days=i) for i in range(14)]) if d >= self.auj][:14]
         O = [d for d in D if ag.val(agenda.cle(d), P) in S and not ag.absent(agenda.cle(d))]
-        L = [{"quand": f"{JOURS[d.weekday()][:3]}. {d.day}", "quoi": maj(dit[ag.val(agenda.cle(d), P)])} for d in O]
+        L = [{"quand": f"{JOURS[d.weekday()][:3]}. {d.day}", "quoi": "En vacances" if ag.conge(agenda.cle(d), P) else maj(dit[ag.val(agenda.cle(d), P)])} for d in O]
         quoi = {"btw": "travail", "t": "télétravail", "o": "repos"}.get(S, "bureau")
         return rep(f"{pl(len(O), 'jour')} de {quoi} {self.periode(D, f) if f in ('sem', 'mois', 'wk') else 'sur deux semaines'}" if O else f"Pas de {quoi} {self.periode(D, f) if f in ('sem', 'mois', 'wk') else 'sur deux semaines'}", "", L, "Ton agenda")
 

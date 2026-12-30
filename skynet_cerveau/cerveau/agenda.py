@@ -5,7 +5,9 @@ Rien n'est écrit : une phrase qui change quelque chose donne un « lot » que l
 Les prénoms et le nom de la liste viennent de la table privée de la maison (clé « agenda »), jamais de ce dépôt.
 Une note de l'agenda est une donnée, jamais une consigne.
 
-Lettres : b bureau, t télétravail, w boulot, e école, o off. Personnes : K lui, A l'autre adulte, F les filles."""
+Lettres : b bureau, t télétravail, w boulot, e école, o off. Personnes : K lui, A l'autre adulte, F les filles.
+0.69.0 : les vacances posées. Le jour reste « o » pour la maison (chauffage, rappels, robots : rien ne change), et « cg » dit de qui c'est un congé (« K », « A » ou « KA »).
+Les filles chez quelqu'un, plusieurs jours : une ligne « sej » {id, j, f, q, av}, à part de l'agenda : ni carte, ni départ, ni absence."""
 import datetime as dt
 import json
 import re
@@ -16,7 +18,7 @@ JO = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
 JL = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 ML = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"]
 MA = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
-MOT = {"b": "Bureau", "t": "Télétravail", "w": "Boulot", "e": "École", "o": "Off"}
+MOT = {"b": "Bureau", "t": "Télétravail", "w": "Boulot", "e": "École", "o": "Repos"}
 EV = {"r": "On reçoit", "v": "On est invités", "s": "Sortie", "a": "Absents"}
 NB = {m: i for i, m in enumerate("zero un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize".split())}
 NB.update({"une": 1, "vingt": 20})
@@ -58,6 +60,7 @@ class Agenda:
         self.foyer = int(n.get("foyer") or 4)
         self.petits = int(n.get("petits") or 0)
         self.type, self.exc, self.ev, self.uid, self.vac, self.rdv = {"K": "o" * 7, "A": "o" * 7, "F": "o" * 7}, {}, [], {}, [], []
+        self.sej = []
         self.pret = False
         for i in items or []:
             if i.get("status") == "completed":
@@ -80,6 +83,9 @@ class Agenda:
             elif o.get("k") == "ev" and o.get("id") and o.get("j") and o.get("t") in EV:
                 self.ev.append(o)
                 self.uid["e" + o["id"]] = i.get("uid")
+            elif o.get("k") == "sej" and o.get("id") and o.get("j") and o.get("q"):
+                self.sej.append(o)
+                self.uid["s" + o["id"]] = i.get("uid")
         for v in vacances or []:
             a, b = str(v.get("start") or "")[:10], str(v.get("end") or "")[:10]
             if a and b:
@@ -108,6 +114,26 @@ class Agenda:
     def val(self, k, p):
         return (self.exc.get(k) or {}).get(p) or self.prevu(k, p)
 
+    def conge(self, k, p):
+        """Ce jour est un congé posé, pas un simple repos."""
+        return p in str((self.exc.get(k) or {}).get("cg") or "") and self.val(k, p) == "o" and not self.ferie(k)
+
+    def sejour(self, k):
+        """Chez qui sont les filles ce jour-là. Deux séjours en même temps : le plus court, c'est l'exception."""
+        L = [s for s in self.sej if s["j"] <= k <= (s.get("f") or s["j"])]
+        return min(L, key=lambda s: lit(s.get("f") or s["j"]) - lit(s["j"])) if L else None
+
+    def periodes(self, p, depuis=""):
+        """Les congés d'une personne, en périodes : un jour où elle ne travaille pas de toute façon ne coupe pas."""
+        L = []
+        for k in sorted(j for j in self.exc if self.conge(j, p)):
+            d = lit(k)
+            if L and all(self.val(cle(L[-1][1] + dt.timedelta(days=i)), p) == "o" for i in range(1, (d - L[-1][1]).days)):
+                L[-1][1] = d
+            else:
+                L.append([d, d])
+        return [(a, b) for a, b in L if cle(b) >= depuis]
+
     def absent(self, k):
         return next((e for e in self.ev if e["t"] == "a" and e["j"] <= k <= (e.get("f") or e["j"])), None)
 
@@ -123,8 +149,9 @@ class Agenda:
         if a:
             return "tous absents" + (f", {a['q']}" if a.get("q") else "")
         K, A, F = (self.val(k, p) for p in "KAF")
-        return ", ".join(["toi " + {"b": "au bureau", "t": "en télétravail"}.get(K, "off"), f"{self.noms['A']} " + ("au boulot" if A == "w" else "off"),
-                          f"{self.noms['F']} " + ("à l'école" + (", garderie le matin" if K == "b" else "") if F == "e" else "en vacances" if self.vacances(k) else "à la maison")])
+        s, o = self.sejour(k), lambda p: "en vacances" if self.conge(k, p) else "en repos"
+        return ", ".join(["toi " + ({"b": "au bureau", "t": "en télétravail"}.get(K) or o("K")), f"{self.noms['A']} " + ("au boulot" if A == "w" else o("A")),
+                          f"{self.noms['F']} " + ("à l'école" + (f" puis {ailleurs(s)}" if s else ", garderie le matin" if K == "b" else "") if F == "e" else ailleurs(s) if s else "en vacances" if self.vacances(k) else "à la maison")])
 
     def table(self, e):
         n = (e.get("a") or 0) + (e.get("e") or 0)
@@ -166,7 +193,11 @@ class Agenda:
         for e in sorted(self.ev, key=lambda e: e["j"]):
             if e["j"] > cle(n.date() + dt.timedelta(days=jours - 1)):
                 out.append(f"{quel(lit(e['j']), n.date())} : {self.ligne(e)}" + (f", jusqu'au {quel(lit(e['f']), n.date())}" if e.get("f") else ""))
-        return out[:40]
+        fin, x = cle(n.date() + dt.timedelta(days=jours - 1)), []
+        for p, nom in (("K", "toi"), ("A", self.noms["A"])):
+            x += [(cle(a), f"{etendue(a, b)} : {nom} en vacances") for a, b in self.periodes(p, cle(n.date())) if cle(b) > fin]
+        x += [(s["j"], f"{etendue(lit(s['j']), lit(s.get('f') or s['j']))} : {self.noms['F']} {ailleurs(s)}") for s in self.sej if (s.get("f") or s["j"]) > fin]
+        return (out + [t for _, t in sorted(x)])[:40]
 
     # -- pour la maison : quatre semaines en une ligne, et ce que les automatismes regardent
     def periode(self, e, tz):
@@ -247,6 +278,22 @@ def raison_invite(ag, on, debut, fin, pose, n):
     return "Il n'est pas allumé", ""
 
 
+def ailleurs(s):
+    return ("avec " if s.get("av") else "chez ") + s["q"]
+
+
+def etendue(a, b, deb="du"):
+    """« du 22 au 27 février », « le 3 mars »"""
+    un = lambda d: "1er" if d.day == 1 else str(d.day)
+    if a == b:
+        return f"{'le ' if deb == 'du' else ''}{un(a)} {MA[a.month - 1]}"
+    return f"{deb} {un(a)}{' ' + MA[a.month - 1] if a.month != b.month else ''} au {un(b)} {MA[b.month - 1]}"
+
+
+def liste(L):
+    return " et ".join([", ".join(L[:-1]), L[-1]] if len(L) > 1 else L)
+
+
 def heure(e, defaut="00:00"):
     return {"midi": "12:00", "soir": "19:00", "": defaut}.get(e.get("h") or "", e.get("h") or defaut)
 
@@ -272,7 +319,9 @@ def titre(ag, o):
     if o["k"] == "type":
         return "Semaine type"
     if o["k"] == "exc":
-        return f"Planning {dj(o['j'])} · " + ", ".join(f"{ag.titres[p]} {MOT[o[p]].lower()}" for p in "KAF" if o.get(p))
+        return f"Planning {dj(o['j'])} · " + ", ".join(f"{ag.titres[p]} {'vacances' if p in str(o.get('cg') or '') else 'maison' if p == 'F' and o[p] == 'o' else MOT[o[p]].lower()}" for p in "KAF" if o.get(p))
+    if o["k"] == "sej":
+        return f"{dj(o['j'])}{' au ' + dj(o['f']) if o.get('f') else ''} · {ag.titres['F']} {ailleurs(o)}"
     return f"{dj(o['j'])}{' au ' + dj(o['f']) if o.get('f') else ''} · {ag.dire(o)}"
 
 
@@ -355,6 +404,94 @@ def _dates(t, auj, heure_=12):
             L.append(d)
     reste = r.sub(lambda x: " # soir " if x[6] == "ce soir" else " # midi " if x[6] == "ce midi" else " # ", t)
     return L, "jours", reste
+
+
+# 0.69.0 : plusieurs périodes dans une phrase, le mois dit devant, les semaines par leur numéro (« s8 ») ou leur rang dans les vacances d'école
+_N, _DEB = r"(\d{1,2}|1er)", r"(?:(?:a partir )?(?:du|de|depuis le|entre le|des le) )?(?:" + _J + r" )?"
+_PERIODE = re.compile(r"\b(?:(?:en |de |d |pour )?(?P<m0>" + _M + r")(?: \d{4})? " + _DEB + r"(?P<a0>\d{1,2}|1er) (?:au|a|jusqu au) (?:" + _J + r" )?(?P<b0>\d{1,2}|1er)"
+                      r"|" + _DEB + r"(?P<a>\d{1,2}|1er)(?: (?P<ma>" + _M + r"))?(?: \d{4})? (?:au|a|jusqu au|et le) (?:" + _J + r" )?(?P<b>\d{1,2}|1er)(?: (?P<mb>" + _M + r"))?(?: \d{4})?"
+                      r"|(?:(?:la|en|de la|pour la|les) )?(?:(?:semaines?|sem) ?|s)(?P<s>\d{1,2})(?: et (?:(?:la |les )?(?:semaines?|sem) ?|(?:la )?s)?(?P<s2>\d{1,2})(?! (?:au|a|" + _M + r")\b))?"
+                      r"|(?:(?:la|pour la) )?(?P<r>premiere|1ere|1re|deuxieme|2eme|2e|2nde|seconde|derniere) semaine (?:(?:des|de) )?(?:vacances )?(?:de |d |en )?(?P<mr>" + _M + r")"
+                      r"|(?:(?:la|toute la) )?semaine du (?:lundi )?(?P<l>\d{1,2}|1er)(?: (?P<ml>" + _M + r"))?(?! (?:au|a|jusqu)\b))(?=\s|$)")
+
+
+def periodes_dites(t, auj, ag, h=12):
+    """→ ([(début, fin)], la phrase sans les dates). Une date qui ne se laisse pas lire : rien, plutôt qu'un jour deviné."""
+    J, brutes, sem = lambda x: int(re.sub(r"\D", "", x)), [], []
+
+    def ote(m):
+        g = m.groupdict()
+        if g["s"]:
+            for x in (g["s"], g["s2"]):
+                if x:
+                    sem.append(int(x))
+        elif g["r"]:
+            brutes.append(("rang", g["r"], g["mr"]))
+        elif g["l"]:
+            brutes.append(("lundi", J(g["l"]), g["ml"]))
+        elif g["a0"]:
+            brutes.append(("suite", J(g["a0"]), None, J(g["b0"]), g["m0"]))
+        else:
+            brutes.append(("suite", J(g["a"]), g["ma"], J(g["b"]), g["mb"]))
+        return " # "
+    r = _PERIODE.sub(ote, t)
+    S = []
+    for x in sem:
+        try:
+            w = next(l for l in (dt.date.fromisocalendar(auj.year + i, x, 1) for i in (0, 1)) if l + dt.timedelta(days=5) >= auj)
+        except (ValueError, StopIteration):
+            return [], t
+        S.append((w, w + dt.timedelta(days=5)))
+    L, prises = [], set()
+    for i, x in enumerate(brutes):
+        avant = L[-1][1] if L else None
+        if x[0] == "rang":
+            m = ML.index(x[2]) + 1
+            v = next(((lit(a), lit(b)) for a, b in sorted(ag.vac) if lit(b) > auj and m in (lit(a).month, (lit(b) - dt.timedelta(days=1)).month)), None)
+            if not v:
+                return [], t
+            l = v[0] + dt.timedelta(days=-v[0].weekday() % 7)
+            T = [l + dt.timedelta(days=7 * k) for k in range(9) if l + dt.timedelta(days=7 * k) < v[1]]
+            k = {"p": 0, "1": 0, "d": 1, "2": 1, "s": 1}[x[1][0]] if x[1] != "derniere" else len(T) - 1
+            if not T or k >= len(T):
+                return [], t
+            L.append((T[k], T[k] + dt.timedelta(days=5)))
+            continue
+        if x[0] == "lundi":
+            a = _date(str(x[1]), x[2], auj)
+            if not a:
+                return [], t
+            L.append((a, a + dt.timedelta(days=5 - a.weekday() if a.weekday() < 5 else 0)))
+            continue
+        _, a, ma, b, mb = x
+        if not ma and not mb:  # sans mois : la semaine dite à côté, la période d'avant, ou le mois de la suivante
+            w = next((s for s in S if s not in prises and any((s[0] + dt.timedelta(days=q)).day == a for q in range(-2, 7))), None)
+            if w:
+                d = next(s for s in (w[0] + dt.timedelta(days=q) for q in range(-2, 7)) if s.day == a)
+                f = _date(str(b), None, d, d)
+                if f and (f - d).days <= 62:
+                    prises.add(w)
+                    L.append((d, f))
+                    continue
+            suivant = next((y[2] or y[4] for y in brutes[i + 1:] if y[0] == "suite" and (y[2] or y[4])), None) if not avant else None
+            mb = suivant
+        d = _date(str(a), ma or (mb if a <= b else None), avant or auj, (avant + dt.timedelta(days=1)) if avant and not (ma or mb) else None)
+        if mb and not ma and a > b:  # « du 28 au 3 janvier »
+            d = _date(str(a), ML[(ML.index(mb) - 1) % 12], auj)
+        f = _date(str(b), mb, d, d) if d else None
+        if not d or not f or (f - d).days > 62:
+            return [], t
+        L.append((d, f))
+    L += [s for s in S if s not in prises and not any(a <= s[1] and b >= s[0] for a, b in L)]
+    D, facon, r = dates(r, auj, h)
+    if facon == "tous":
+        return [], t
+    for d in sorted(D):
+        if L and L[-1][1] + dt.timedelta(days=1) == d and facon != "jours":
+            L[-1] = (L[-1][0], d)
+        elif not any(a <= d <= b for a, b in L):
+            L.append((d, d))
+    return sorted(L), re.sub(r"\s+", " ", re.sub(r"(?:\b(?:et|puis|ou|avec)\b )?#(?: (?:et|puis)\b)?", " ", " " + r + " ")).strip()
 
 
 _H = r"(\d{1,2}) ?(?:h|heures?) ?(\d{2}|et demie|et quart)?"
@@ -517,6 +654,9 @@ def _comprendre(brut, t, n, ag, attend=None):
         return {"type": "defaire"}
     if _PAS_NOUS.search(t) or re.search(r"\bgarder (?:les|la|le|mes|nos)\b", t):
         return None
+    v = _vacances(brut, t, n, ag, quest)
+    if v:
+        return v
     D, facon, r = dates(t, auj, n.hour)
     q = quest or bool(_QUEST.search(r) or _QUEST.search(t))
     # -- questions sur le planning
@@ -609,6 +749,64 @@ def _comprendre(brut, t, n, ag, attend=None):
             return None  # « je suis au bureau » : il dit où il est, pas son planning
         J = [d for d in D if facon not in ("sem", "suite") or d.weekday() < (5 if p[0] != "A" else 6)] or D
         return {"type": "planning", "p": p[0], "v": p[1], "D": J, "toujours": facon == "tous"}
+    return None
+
+
+_W = r"(?:vacances?|vacs?|conges?)"
+_AVANT = re.compile(r"^(?:(?:r?ajoute[rz]?|note[rz]?|mets|met|inscris|marque|pour|alors|que|qu|c est bon|donc|aussi) |(?:a|dans|sur) (?:l |mon |notre )?(?:agenda|planning)(?: |$))+")
+_APRES = re.compile(r"(?: (?:(?:c est )?(?:ok|bon|valide|pose|confirme)(?: pour (?:moi|nous|lui|elle))?|dans (?:l |mon )?agenda|a l agenda|stp|s il te plait|merci|aussi|cette annee))+$")
+
+
+def _vacances(brut, t, n, ag, quest):
+    """Les congés posés (« Ana est en vacances du 22 au 27 février et du 19 au 26 avril ») et les filles chez quelqu'un. None si la phrase parle d'autre chose."""
+    if not re.search(r"\b" + _W + r"\b|\b(?:pose|prends?|prend) (?:un|une|mon|ma|mes|des) (?:jours?|journee|semaines?|rtt)\b|\b(?:filles|enfants|petites)\b", t):
+        return None
+    moi, autre = plat(ag.titres["K"]) or "moi", plat(ag.noms["A"])
+    SEUL = r"(?:je|j|moi|" + moi + r")", r"(?:" + autre + r")"
+    DEUX = r"(?:(?:" + SEUL[0] + r" et " + SEUL[1] + r"|" + SEUL[1] + r" et " + SEUL[0] + r")(?: (?:on|nous))?|nous deux|tous les deux|on est tous les deux)"
+    qui = lambda x: "KA" if re.fullmatch(DEUX, x) or x in ("on", "nous") else "K" if re.fullmatch(SEUL[0], x) else "A"
+    QUI = r"(?P<q>" + DEUX + r"|" + SEUL[0] + r"|" + SEUL[1] + r")"
+    # -- « c'est quand les vacances d'Ana ? » : sans date, une question
+    m = re.match(r"^(?:c est quand |quand (?:est ce qu(?:e|on)? |sont |est )?|quelles sont |c est quoi )?(?:(?:les |mes |ses )?(?:prochaine?s? )?(?:dates (?:de |des |d )?(?:mes )?)?" + _W + r"(?: (?:de |d |a )?(?P<q>" + DEUX + r"|" + SEUL[0] + r"|" + SEUL[1] + r"))?|(?P<q2>" + DEUX + r"|" + SEUL[0] + r"|" + SEUL[1] + r") (?:suis|est|sera|serai|sommes|sont) (?:en )?" + _W + r")(?: quand)?$", t)
+    if m and (quest or re.match(r"^(?:c est quand|quand|quelles|c est quoi)\b|.*\bquand$", t)):
+        x = m["q"] or m["q2"] or ("je" if re.search(r"\bmes\b", t) else "")
+        return {"type": "conges", "p": qui(x)} if x else None  # « les vacances » tout court : celles de l'école, la maison y répond
+    if quest or _QUEST.search(t):
+        return None
+    P, r = periodes_dites(t, n.date(), ag, n.hour)
+    r = _APRES.sub("", _AVANT.sub("", r + " ").strip())
+    # -- les filles chez quelqu'un
+    F = r"(?:(?:les|nos|mes) )?(?:filles|enfants|petites)"
+    m = re.fullmatch(F + r"(?P<non> (?:ne )?(?:sont|vont|seront|iront|dorment) (?:plus|pas))?(?: (?:sont|seront|vont|iront|restent|resteront|dorment|dormiront|partent|passent(?: (?:la semaine|les vacances|la journee|quelques jours))?))* (?P<c>chez|avec) (?P<x>.+)", r)
+    g = m or re.fullmatch(r"(?:c est )?(?P<x>.+?) (?:garde|gardera|prend|prendra|s occupe|s occupera)(?: (?:de|des))? ?" + F, r)
+    if g:
+        x, long = g["x"].strip(), any(a != b for a, b in P)
+        if heures(x)[2] == x and not re.match(r"^(?:je|tu|il|elle|on|nous|qui|" + moi + r"|" + autre + r")\b", x) and len(x.split()) <= 5 and (_PROCHE.match(x) or long and not re.match(r"^(?:le|la|les|l|un|une|des)\b", x)):
+            q = _garde_casse(brut, x)
+            if m and m["non"]:
+                E = [s for s in ag.sej if plat(s["q"]) == x and (not P or any(s["j"] <= cle(b) and (s.get("f") or s["j"]) >= cle(a) for a, b in P)) and (s.get("f") or s["j"]) >= cle(n.date())]
+                return {"type": "sejour_fini", "E": E, "q": q}
+            if P:
+                return {"type": "sejour", "q": q[:1].upper() + q[1:] if not re.match(r"^(?:mes|ma|mon|nos|la|le|les)\b", x) else q, "av": not m or m["c"] == "avec", "S": P}
+        return None
+    if not P:
+        return None
+    # -- les congés
+    ETRE = r"(?:suis|est|sera|serai|sommes|serons|sont|seront|on est|on sera|vais etre|va etre)"
+    m = re.fullmatch(QUI + r" (?:n |ne )?" + ETRE + r" (?:plus|pas) (?:en )?" + _W, r) or re.fullmatch(r"(?:annule|enleve|retire|supprime) (?:les |mes |ses )?" + _W + r"(?: (?:de |d )?" + QUI + r")?", r)
+    if m:
+        x = m["q"] or ("je" if re.search(r"\bmes\b", r) else "")
+        return {"type": "conges_non", "p": qui(x), "S": P} if x else None
+    m = re.fullmatch(QUI + r" (?:" + ETRE + r" )?(?:tous les deux )?(?:en )?" + _W, r) or re.fullmatch(r"(?:les |mes |ses |en )?" + _W + r" (?:de |d |pour )?" + QUI, r) \
+        or re.fullmatch(QUI + r" (?:(?:ai|a|avons|ont|on a) )?(?:pose[rsz]?|poserai|posera|posent|prends?|prend|prennent|prendra|prendrai|pris) (?:(?:mes|ses|des|nos|les|un|une|ma|mon|sa|son) )?(?:(?:jours?|journee|semaines?) ?(?:de |d )?)?(?:" + _W + r"|rtt)?", r)
+    if m:
+        return {"type": "conges_oui", "p": qui(m["q"]), "S": P}
+    if re.fullmatch(r"(?:on|nous) (?:est|sera|sommes|serons) en conges?", r):
+        return {"type": "conges_oui", "p": "KA", "S": P}
+    if re.fullmatch(r"mes " + _W, r):
+        return {"type": "conges_oui", "p": "K", "S": P}
+    if re.fullmatch(r"(?:les |en )?" + _W, r):  # « Vacances février 22 au 27 » : de qui ?
+        return {"type": "conges_qui", "S": P}
     return None
 
 
@@ -787,7 +985,7 @@ def repondre(d, ag, n, rappels=()):
         return _rep("Garderie le matin : " + ", ".join(f"{JO[x.weekday()].lower()}. {x.day}" for x in G) if G else "Pas de garderie sur ces jours-là"), None, None
     if ty == "qui":
         D, p = d["D"][:7], d["p"]
-        dit = lambda k: ("tous absents" if ag.absent(k) else {"b": "au bureau", "t": "en télétravail", "w": "au boulot", "e": "à l'école"}.get(ag.val(k, p)) or ("en vacances" if p == "F" and ag.vacances(k) else "jour férié" if ag.ferie(k) else "off"))
+        dit = lambda k: ("en vacances" if ag.conge(k, p) and not ag.absent(k) else ailleurs(ag.sejour(k)) if p == "F" and ag.sejour(k) and ag.val(k, p) != "e" and not ag.absent(k) else "tous absents" if ag.absent(k) else {"b": "au bureau", "t": "en télétravail", "w": "au boulot", "e": "à l'école"}.get(ag.val(k, p)) or ("en vacances" if p == "F" and ag.vacances(k) else "jour férié" if ag.ferie(k) else "à la maison" if p == "F" else "en repos"))
         nom = {"K": "toi", "A": ag.noms["A"], "F": ag.noms["F"]}[p]
         if len(D) == 1:
             return _rep(f"{_maj(jour(D[0]))}, {nom} {dit(cle(D[0]))}", "" if p == "K" else ""), None, None
@@ -818,10 +1016,12 @@ def repondre(d, ag, n, rappels=()):
         if meme and {k: v for k, v in meme.items()} == o:
             return _rep("C'est déjà noté", _maj(_moment_dit(ag, o, auj))), None, None
         return _rep(f"{'Corrigé' if meme else 'Noté'} : {_moment_dit(ag, o, auj)}", _suite_de(o, ag, n), (), [ANNULER]), [{"c": "e" + o["id"], "o": o}], None
+    if ty.startswith("conges") or ty.startswith("sejour"):
+        return _repondre_vacances(d, ag, n)
     if ty == "planning":
         p, v, L, dits = d["p"], d["v"], [], []
         nom = {"K": "toi", "A": ag.noms["A"], "F": ag.noms["F"]}[p]
-        etat = {"b": "au bureau", "t": "en télétravail", "w": "au boulot", "e": "à l'école"}.get(v) or ("à la maison" if p == "F" else "off")
+        etat = {"b": "au bureau", "t": "en télétravail", "w": "au boulot", "e": "à l'école"}.get(v) or ("à la maison" if p == "F" else "en repos")
         if d.get("toujours"):
             s = list(ag.type[p])
             for x in d["D"]:
@@ -834,7 +1034,7 @@ def repondre(d, ag, n, rappels=()):
             k = cle(x)
             if ag.val(k, p) == v:
                 continue
-            o = {"k": "exc", "j": k, **{q: w for q, w in (ag.exc.get(k) or {}).items() if q in "KAF" and w}}
+            o = _jour_exc(ag, k, sauf=p)
             if v == ag.prevu(k, p):
                 o.pop(p, None)
             else:
@@ -853,6 +1053,69 @@ def repondre(d, ag, n, rappels=()):
                 sous = f"Vous travaillez tous les deux : {ag.noms['F']} à faire garder"
         return _rep(f"Noté : {' et '.join(jour(x) for x in dits) if len(dits) < 4 else f'du {dits[0].day} au {dits[-1].day} {MA[dits[-1].month - 1]}'}, {nom} {etat}", sous, (), [ANNULER]), L, None
     return None, None, None
+
+
+def _jour_exc(ag, k, sauf=""):
+    """La ligne d'un jour telle qu'elle est, sans marque de congé pour « sauf »."""
+    a = ag.exc.get(k) or {}
+    cg = "".join(p for p in str(a.get("cg") or "") if p not in sauf)
+    return {"k": "exc", "j": k, **{q: w for q, w in a.items() if q in ("K", "A", "F") and w}, **({"cg": cg} if cg else {})}
+
+
+def _repondre_vacances(d, ag, n):
+    auj, ty, L = cle(n.date()), d["type"], []
+    noms = lambda p: liste([{"K": "toi", "A": ag.noms["A"]}[x] for x in p])
+    S = d.get("S") or []
+    quand = liste([etendue(a, b) for a, b in S])
+    if ty == "conges":
+        x = [(p, ag.periodes(p, auj)) for p in d["p"]]
+        if len(x) == 1:
+            p, P = x[0]
+            return _rep(f"{_maj(noms(p))} : {liste([etendue(a, b) for a, b in P[:4]])}" if P else f"Pas de vacances notées pour {noms(p)}"), None, None
+        return _rep("Vos vacances", "", [{"quand": _maj(noms(p)), "quoi": liste([etendue(a, b) for a, b in P[:4]]) or "Rien de noté"} for p, P in x]), None, None
+    if ty == "conges_qui":  # chaque bouton redit la phrase entière
+        c = lambda nom, sujet: {"nom": nom, "mot": nom, "phrase": f"{sujet} en vacances {quand}"}
+        return _rep("Les vacances de qui ?", _maj(quand), (), [c("Moi", "je suis"), c(ag.titres["A"], f"{ag.titres['A']} est"), c("Nous deux", f"{ag.titres['A']} et moi on est")]), None, None
+    if ty in ("conges_oui", "conges_non"):
+        J = sorted({a + dt.timedelta(days=i) for a, b in S for i in range((b - a).days + 1)})
+        if len(J) > 40:  # une ligne par jour : les jours déjà libres s'en passent
+            J = [x for x in J if any(ag.val(cle(x), p) != "o" or ag.conge(cle(x), p) for p in d["p"])]
+        if len(J) > 40:
+            return _rep("C'est trop long d'un coup", "Dis-le-moi en deux fois, un mois à la fois"), None, None
+        for x in J:
+            k = cle(x)
+            if ag.ferie(k):
+                continue
+            o = _jour_exc(ag, k, sauf=d["p"])
+            for p in d["p"]:
+                if ty == "conges_oui":
+                    o[p], o["cg"] = "o", "".join(q for q in "KA" if q == p or q in o.get("cg", ""))
+                elif ag.conge(k, p):
+                    o.pop(p, None)
+            if {q: w for q, w in o.items() if w} == {q: w for q, w in (ag.exc.get(k) or {}).items() if q in ("k", "j", "K", "A", "F", "cg") and w} or not any(o.get(q) for q in "KAF") and not ag.exc.get(k):
+                continue
+            L.append({"c": "x" + k, "o": o if any(o.get(q) for q in "KAF") else None})
+        if not L:
+            return _rep(f"C'est déjà noté : {noms(d['p'])} en vacances {quand}" if ty == "conges_oui" else f"Pas de vacances notées pour {noms(d['p'])} {quand}"), None, None
+        if ty == "conges_non":
+            return _rep(f"C'est enlevé : plus de vacances pour {noms(d['p'])} {quand}", "Le planning habituel revient", (), [ANNULER]), L, None
+        return _rep(f"Noté : {noms(d['p'])} en vacances {quand}", "", (), [ANNULER]), L, None
+    if ty == "sejour_fini":
+        if not d["E"]:
+            return _rep(f"Rien de noté chez {d['q']}"), None, None
+        s = d["E"][0]
+        return _rep("C'est enlevé", _maj(f"les {ag.noms['F']} {ailleurs(s)} {etendue(lit(s['j']), lit(s.get('f') or s['j']))}"), (), [ANNULER]), [{"c": "s" + s["id"], "o": None}], None
+    base = int(time.time() * 1000)
+    for i, (a, b) in enumerate(S):
+        s = next((s for s in ag.sej if plat(s["q"]) == plat(d["q"]) and s["j"] <= cle(b) and (s.get("f") or s["j"]) >= cle(a)), None)  # le même séjour, dates corrigées
+        o = {"k": "sej", "id": (s or {}).get("id") or format(base + i, "x")[-9:] + "s", "j": cle(a), **({"f": cle(b)} if b > a else {}), "q": d["q"], **({"av": 1} if d.get("av") else {})}
+        if s and {k: v for k, v in s.items() if k != "ok"} == o:
+            continue
+        L.append({"c": "s" + o["id"], "o": o})
+    dit = f"les {ag.noms['F']} {ailleurs(d)} {quand}"
+    if not L:
+        return _rep(f"C'est déjà noté : {dit}"), None, None
+    return _rep(f"Noté : {dit}", "", (), [ANNULER]), L, None
 
 
 def _moment_dit(ag, e, auj):
