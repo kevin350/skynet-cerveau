@@ -56,7 +56,7 @@ def _ranger(base, x, ou, nom=""):
             x = dict(x, plus={k: v for k, v in dict(x["plus"], **{k: a["plus"].get(k) for k in DIT}).items() if v})
         garde = {k: a["plus"][k] for k in SES_GESTES if k in a["plus"] and not (neuf and k in ("vu", "range", "W", "tx", "choisi", "jete"))}
         x = dict(x, plus=dict(garde, **{k: v for k, v in x["plus"].items() if k != "choisi" or v}))
-        if a["etat"] in ("fait", "abandonne") and not neuf:
+        if a["etat"] in ("fait", "abandonne") and not neuf and not (a["etat"] == "fait" and x["plus"].get("genre") == "recettes"):  # 0.70.0 : les dîners prêts d'avance attendent sans se montrer, puis se montrent
             x["etat"] = a["etat"]
     i, _ = base.poser(x)
     if not ou and nom:

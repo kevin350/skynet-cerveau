@@ -178,7 +178,7 @@ class Esprit:
         pres = bool(j and (j - auj).days > 15)
         bloc("Les jours qui viennent", self.s.jours(auj, 10 if pres else 21, sauf=sujet and sujet["id"]))
         T = {k: x for k, o in (("Drive", "D"), ("Biocoop", "B")) if (x := self.sav.tournee(o))}
-        bloc("Les courses", [f"{k} : prochain retrait {quand(x['retrait'], auj)}" + (f", commande avant {quand(x['limite'], auj)}" if x.get("limite") else "") for k, x in T.items()] + [un(c) for c in b.choses("magasin")[:8]])
+        bloc("Les courses", [f"{k} : prochain retrait {quand(x['retrait'], auj)}" + (f", il s'y met {quand(x['debut'], auj)} et commande dans la journée, sans heure de fermeture connue" if x.get("debut") else "") for k, x in T.items()] + [un(c) for c in b.choses("magasin")[:8]])
         bloc("Les goûts", [f"{f['a_qui'] or 'le foyer'} · {f['attribut'].replace('_', ' ')} : {json.dumps(f['valeur'], ensure_ascii=False) if not isinstance(f['valeur'], dict) else f['valeur'].get('dit') or f['valeur'].get('texte') or json.dumps(f['valeur'], ensure_ascii=False)}"[:160] for k in ("jamais", "aime_pas", "habitude") for f in b.faits("foyer", k)][:16])
         bloc("Ce qu'il t'a dit un jour", ["- " + x for x in self.s.ce_qu_il_sait(demande, sujet)])
         bloc("Ce que la maison sait faire", [f"- {k} : {v}" for k, v in CAPACITES.items()])

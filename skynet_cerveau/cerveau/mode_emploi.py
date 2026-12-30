@@ -15,13 +15,13 @@ RUBRIQUES = {
 - S'il ne peut pas l'ouvrir : lui donner le contenu tout de suite dans la réponse, ligne par ligne. C'est toujours mieux qu'un chemin à suivre.
 - D'anciennes recettes encore visibles : celles gardées restent dans « À cuisiner » jusqu'à la coche ✓ (cuisinée) ou glisser à droite (retirer) ; les idées de la semaine restent dans l'onglet Recettes jusqu'aux suivantes. « Cache la proposition recette » enlève la carte.
 - Un appareil qui n'a pas bougé après un ordre : lire son état et son heure de changement avant de répondre.""",
-    "recettes": """- Chaque mercredi à 18:00, huit idées de dîners pour la semaine suivante, sauf si la commande Drive de la semaine est déjà passée. La carte est visible du mercredi 18:00 au vendredi soir.
+    "recettes": """- Chaque mercredi à 18:00, huit idées de dîners pour la semaine suivante, sauf si la commande Drive de la semaine est déjà passée. La carte se montre le jour où il passe sa commande, à partir de l'heure où il fait le tour de ses besoins (le vendredi à midi, avancé s'il y a un jour férié).
 - Demandées par lui (« propose-moi des idées de dîners », « prépare des recettes pour la réception de … »), elles se préparent tout de suite, n'importe quel jour, et leur carte reste visible deux jours : c'est pourquoi des recettes peuvent apparaître un dimanche ou un lundi. Pour une réception notée dans l'agenda : trois idées de plus, pour le bon nombre de personnes, avec le Drive qui précède.
 - Il garde, refuse ou demande une autre idée. Garder ajoute les ingrédients à la liste de courses et met la recette dans « À cuisiner » (onglet Recettes), où elle reste après le Drive.
 - « Cache la proposition recette » ou « pas de recettes cette semaine » enlève la carte jusqu'aux prochaines idées ; « remets les idées de recettes » la fait revenir. Commande Drive déjà passée = la carte ne se montre plus d'elle-même.
 - Les consignes (temps, goûts, refus, budget) se règlent dans Courses, onglet Recettes, Consignes.""",
     "courses": """- Une seule liste de courses, partagée en deux onglets : Drive et Biocoop. « Ajoute du lait », « ajoute 2 beurres au Drive », « retire le beurre de la liste » : fait tout de suite, avec « Annuler ».
-- Le jeudi, Skynet propose ce qui manque d'après les habitudes d'achat, sauf si la commande de la semaine est déjà passée.
+- La veille du jour de commande, Skynet propose ce qui manque d'après les habitudes d'achat, sauf si la commande de la semaine est déjà passée.
 - La commande se remplit et se paie par lui, jamais par Skynet. Dès le mail de confirmation, le retrait a son rappel et une seule carte le suit jusqu'à la facture : prête, départ, Biocoop d'abord (liste à cocher par rayon), puis le Drive avec le numéro.
 - Un ingrédient venu d'une recette ou d'une préparation porte le nom du plat.""",
     "rappels": """- « Rappelle-moi … » crée tout de suite un rappel, avec « Annuler ». « Rappelle-moi tous les lundis à 8 h de … » crée une routine : une seule ligne à la fois, la suivante est créée quand on coche.

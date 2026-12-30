@@ -7,7 +7,7 @@ import re
 
 from savoir import plat
 
-from .base import DEDUIT, DIT, PROUVE
+from .base import DEDUIT, DIT, OUVERTS, PROUVE
 from .sources import cle, objet, quantite
 
 PRIX_FRAIS = 75  # jours : au-delà, un prix relevé est annoncé comme une estimation
@@ -198,25 +198,29 @@ class Savoirs:
         return {"prix": round(float(estime), 2), "nature": "estime"} if estime else {"prix": None, "nature": "inconnu"}
 
     def tournee(self, ou, le=None):
-        """La prochaine fois où ce magasin livre : jour habituel d'après les vrais passages, heure limite d'après le rappel de commande. Rien de codé en dur."""
+        """La prochaine fois où ce magasin livre : jour habituel d'après les vrais passages, jour de commande d'après ses rappels. Rien de codé en dur.
+        0.70.0 : « debut » = l'heure où il s'y met (le premier rappel de ce jour-là), « limite » = la fin de cette journée. L'heure d'un rappel n'est pas une fermeture."""
         n = le or self.base.horloge()
         P = [self.base.local(dt.datetime.fromisoformat(f["valeur"]["retrait"])) for f in self.base.faits("magasin:" + ou, "passage") if f["valeur"].get("retrait")]
         if not P:
             return None
         jour = collections.Counter(p.weekday() for p in P).most_common(1)[0][0]
         heure = collections.Counter(p.hour for p in P if p.weekday() == jour).most_common(1)[0][0] or 10
-        limite, depart = None, n
+        debut, limite, encours, depart = None, None, None, n
         if ou == "D":
-            encours = max(P)
-            if encours > n:
-                depart = encours  # la commande en cours est déjà passée : ce qui s'ajoute attendra la suivante
-            R = [c for c in self.base.choses(("rappel", "routine"), n=5000) if c["debut"] and {"faire", "drive"} <= set(plat(c["titre"]).split())]
-            limite = min((q for c in R if (q := self.base.local(dt.datetime.fromisoformat(c["debut"]))) >= depart - dt.timedelta(hours=6)), default=None)
-            depart = max(depart, limite or depart)
+            if max(P) > n:
+                depart = encours = max(P)  # la commande en cours est déjà passée : ce qui s'ajoute attendra la suivante
+            A = lambda etats: [self.base.local(dt.datetime.fromisoformat(c["debut"])) for c in self.base.choses(("rappel", "routine"), etats, n=5000) if c["debut"] and {"faire", "drive"} <= set(plat(c["titre"]).split())]
+            q = min((q for q in A(OUVERTS) if (q > encours if encours else q.date() >= n.date())), default=None)
+            if q:
+                debut = min(x for x in A(OUVERTS + ("fait",)) if x.date() == q.date())  # le premier rappel coché ne décale pas le début
+                limite = q.replace(hour=23, minute=59, second=0, microsecond=0)
+                depart = max(depart, q)
         d = depart.replace(hour=heure, minute=0, second=0, microsecond=0) + dt.timedelta(days=(jour - depart.weekday()) % 7)
         if d <= depart:
             d += dt.timedelta(days=7)
-        return {"limite": limite.isoformat(timespec="minutes") if limite else None, "retrait": d.isoformat(timespec="minutes")}
+        dit = lambda x: x.isoformat(timespec="minutes") if x else None
+        return dict({"debut": dit(debut), "limite": dit(limite), "retrait": dit(d)}, **({"en_cours": dit(encours)} if encours else {}))
 
     # ------------------------------------------------------------ liens sûrs, sans demander
     def relier(self):

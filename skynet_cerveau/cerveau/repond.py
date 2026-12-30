@@ -799,7 +799,7 @@ class Local:
         if D or not T:
             return None
         q = lambda x: self.jour(dt.date.fromisoformat(x[:10])) + f" à {x[11:16]}"
-        return rep(f"À commander avant {q(T['limite'])}" if T.get("limite") else "Pas de date limite notée", f"Retrait habituel {q(T['retrait'])}" if T.get("retrait") else "", (), "Tes rappels et commandes")
+        return rep(f"À passer {self.jour(dt.date.fromisoformat(T['limite'][:10]))}" + (f", dès {T['debut'][11:16]}" if T.get("debut") else "") if T.get("limite") else "Pas de jour de commande noté", f"Retrait habituel {q(T['retrait'])}" if T.get("retrait") else "", (), "Tes rappels et commandes")
 
     def _nom_produit(self, sur):
         v = self.b.sait(sur, "prix")

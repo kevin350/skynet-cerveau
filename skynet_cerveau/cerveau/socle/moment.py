@@ -9,6 +9,7 @@
 - « Plus tard » range la tuile sans rien demander (« range » : quand il l'a dit) : elle ne revient que la veille de sa limite, ou s'il y a du neuf ;
 - une question que Skynet a mise de côté en parlant ne revient pas en tuile dans la foulée : la veille du jour où ça presse, ou au rappel qu'il a demandé pour elle ;
 - un moment qu'il a dit (« tard ») est tenu : rien ne revient avant, sauf la dernière heure avant la limite.
+- les courses (une liste, les dîners) suivent sa journée de commande (0.70.0) : rien avant l'heure où il s'y met, orange ensuite, une seule notification le soir si rien n'est fait. Skynet prépare avant, sans le lui montrer.
 Les règles tiennent dans les données (« montrer », « avant ») : aucun cas particulier ici."""
 import datetime as dt
 
@@ -19,6 +20,8 @@ CALME = dt.time(19, 30)      # les enfants sont couchés
 DEBUT, SOIR = dt.time(8), dt.time(18)  # ses heures de travail, au bureau comme en télétravail
 VEILLE, DERNIERE = dt.timedelta(days=1), dt.timedelta(hours=1)
 A_LUI = ("prete", "question")
+COURSES = ("liste", "recettes")
+AUJ = "aujourd'hui"
 
 
 def lire(s, b):
@@ -39,8 +42,35 @@ def veille(avant, n):
 
 
 class Moment:
-    def __init__(self, base, sujets):
-        self.b, self.s = base, sujets
+    def __init__(self, base, sujets, tournee=None):
+        self.b, self.s, self.tournee = base, sujets, tournee or (lambda: None)
+
+    def journee(self, c, t, avant, T):
+        """La journée de commande qui sert cette chose : (début, fin). None : elle n'en dépend pas. False : la commande est déjà partie."""
+        g = c["plus"].get("genre") if c["sorte"] == "prete" else None
+        if g not in COURSES or not T or not T.get("debut"):
+            return None
+        d, f, r = (self.b.local(dt.datetime.fromisoformat(T[k])) for k in ("debut", "limite", "retrait"))
+        if g == "recettes":
+            return (d, f) if avant else None
+        k = 0
+        if t and t["sorte"] == "evenement" and t["debut"]:
+            e = dt.date.fromisoformat(t["debut"][:10])
+            if e < r.date():
+                return False if T.get("en_cours") and e >= dt.date.fromisoformat(T["en_cours"][:10]) else None
+            k = (e - r.date()).days // 7
+        if avant:  # prévue pour une commande plus proche : c'est celle-là
+            z = max(0, round((avant.date() - d.date()).days / 7))
+            k = min(k, z) if t and t["sorte"] == "evenement" else z
+        return d + dt.timedelta(days=7 * k), f + dt.timedelta(days=7 * k)
+
+    def reporte(self, p, montrer, J, n):
+        """« Plus tard » pendant sa journée de commande : elle revient le soir même, ou à l'heure qu'il a dite."""
+        soir = J[1].replace(hour=CALME.hour, minute=CALME.minute)
+        r = lire(p.get("range"), self.b)
+        if r and r >= J[0]:
+            return r >= soir or n < soir
+        return bool(p.get("tard") and montrer and montrer > n and not (montrer > J[1] and n >= soir))
 
     def presse(self, avant, n):
         """La veille, sauf pendant qu'il travaille : là, le lendemain attend le soir."""
@@ -89,21 +119,29 @@ class Moment:
 
     def tuiles(self, maison=True):
         """→ [{sujet, chose, genre, titre, dit, notifier, enceinte}], la plus pressée d'abord. Une tuile par sujet."""
-        n, L = self.b.horloge(), {}
+        n, L, D = self.b.horloge(), {}, self.tournee()
         for c, t, montrer, avant in self.attentes():
+            J = self.journee(c, t, avant, D)
+            if J is False:
+                continue
+            if J:
+                avant = J[1]
             if avant and avant < n:
                 continue  # l'échéance est passée : ce n'est plus une question, le sujet garde la trace
-            if self.dort(c["plus"], montrer, avant, n):
+            if J:
+                if n < J[0] and c["plus"]["genre"] == "liste" or self.reporte(c["plus"], montrer, J, n) or n < J[0] and c["plus"].get("range"):
+                    continue
+            elif self.dort(c["plus"], montrer, avant, n):
                 continue
             if c["sorte"] == "question" and avant and not montrer and c["source"] == "base" and not veille(avant, n):
                 continue  # 0.67.0 : mise de côté en parlant (« on verra plus tard », « rappelle-moi ») : elle attend la veille du jour où ça presse
             if c["sorte"] == "question" and not avant and not montrer:
                 continue  # une question sans date vit dans le sujet ; elle ne vient pas le chercher
-            urgent = self.presse(avant, n)
-            fin = bool(avant and avant - n <= DERNIERE)
+            urgent = n >= J[0] if J else self.presse(avant, n)
+            fin = bool(avant and avant - n <= DERNIERE and not J)
             nom = (t or c)["titre"]
-            x = {"sujet": (t or c)["id"], "chose": c["id"], "genre": "urgent" if urgent else "normal", "titre": f"{nom} : {echeance(avant, n)}" if urgent else nom, "dit": c["plus"].get("question") or c["titre"], "avant": avant and avant.isoformat(timespec="minutes"),
-                 "notifier": fin or urgent and n.time() >= CALME, "enceinte": fin and maison}
+            x = {"sujet": (t or c)["id"], "chose": c["id"], "genre": "urgent" if urgent else "normal", "titre": f"{nom} : {AUJ if J else echeance(avant, n)}" if urgent else nom, "dit": c["plus"].get("question") or c["titre"], "avant": avant and avant.isoformat(timespec="minutes"),
+                 "notifier": fin or urgent and n.time() >= CALME, "enceinte": fin and maison, "courses": bool(J)}
             k = x["sujet"]
             if k not in L or (x["genre"] == "urgent", -(avant or n + dt.timedelta(days=999)).timestamp()) > (L[k]["genre"] == "urgent", -(dt.datetime.fromisoformat(L[k]["avant"]) if L[k]["avant"] else n + dt.timedelta(days=999)).timestamp()):
                 L[k] = dict(x, autres=L[k]["autres"] + 1 if k in L else 0)

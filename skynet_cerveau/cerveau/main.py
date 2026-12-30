@@ -59,7 +59,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.69.0"
+VERSION = "0.70.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -2345,7 +2345,7 @@ SCHEMA_POURQUOI = _obj({
 
 CONSIGNES_COURSES = """Tu es la partie Courses du cerveau de Skynet, l'assistant de {prenom}. Tu écris en français, en tutoyant, sans jargon.
 
-La maison fait ses courses dans deux magasins : le Drive Intermarché (commande en ligne, le plus souvent le jeudi soir, retrait le lendemain ou le surlendemain) et Biocoop (sur place, le samedi ; c'est une enseigne : dis toujours « Biocoop » sans article, « à Biocoop », « de Biocoop »). La liste de courses commune est Bring (« bring_ouverts » = ce qui est déjà noté). L'onglet Courses montre déjà, pour le Drive, les achats « Recommandé » du moteur (reco 70 et plus dans « ub ») : tu ne les répètes pas.
+La maison fait ses courses dans deux magasins : le Drive Intermarché (commande en ligne le vendredi soir, avancée la veille d'un jour férié, retrait le samedi) et Biocoop (sur place, le samedi ; c'est une enseigne : dis toujours « Biocoop » sans article, « à Biocoop », « de Biocoop »). La liste de courses commune est Bring (« bring_ouverts » = ce qui est déjà noté). L'onglet Courses montre déjà, pour le Drive, les achats « Recommandé » du moteur (reco 70 et plus dans « ub ») : tu ne les répètes pas.
 
 Le carnet Courses (« carnet ») est la seule source des règles : le magasin de chaque mot, les règles de choix, ce qui va ensemble, le rythme et la saison, les envies, les habitudes, et les réponses « Après commande : produit → raison » données par {prenom}. Une ligne « Après commande » dit pourquoi un achat a été fait : « Habitude » compte comme un rythme ; « Envie », « Promo », « Fête », « Remplacement » ne font pas une habitude ; « Saison » vaut pour la même saison.
 
@@ -3059,17 +3059,27 @@ class Courses:
                 "promos_apprises": self.promos_apprises()[:12],
                 "prochain": self.prochain(n)}
 
+    def veille(self, n):
+        """0.70.0 : la veille du jour où il passe sa commande, d'après ses rappels ; sinon le jour réglé. → une date."""
+        try:
+            with self.c.pont.v:
+                T = (self.c.pont.s and self.c.pont.s.savoirs.tournee("D")) or {}
+            if T.get("debut"):
+                return dt.date.fromisoformat(T["debut"][:10]) - dt.timedelta(days=1)
+        except Exception as ex:
+            log("courses : jour de commande pas lu :", type(ex).__name__, ex)
+        return n.date() + dt.timedelta(days=(int(self.o("jour_courses", 3)) - n.weekday()) % 7)
+
     def prochain(self, n):
-        j = int(self.o("jour_courses", 3))
         h, m = (self.o("heure_courses", "16:30")).split(":")
-        d = n.replace(hour=int(h), minute=int(m), second=0, microsecond=0) + dt.timedelta(days=(j - n.weekday()) % 7)
-        if d <= n and self.c.fait.get("courses_jeudi") == n.date().isoformat():
+        d = dt.datetime.combine(self.veille(n), dt.time(int(h), int(m)), n.tzinfo)
+        if d <= n and (d.date() < n.date() or self.c.fait.get("courses_jeudi") == n.date().isoformat()):
             d += dt.timedelta(days=7)
         return d.strftime("%Y-%m-%dT%H:%M")
 
     def heure_venue(self, n):
         """Le jour et l'heure réglés, dans les 3 heures qui suivent, pas encore faits aujourd'hui."""
-        if n.weekday() != int(self.o("jour_courses", 3)) or self.c.fait.get("courses_jeudi") == n.date().isoformat():
+        if self.c.fait.get("courses_jeudi") == n.date().isoformat() or self.veille(n) != n.date():
             return False
         h, m = (self.o("heure_courses", "16:30")).split(":")
         cible = n.replace(hour=int(h), minute=int(m), second=0, microsecond=0)

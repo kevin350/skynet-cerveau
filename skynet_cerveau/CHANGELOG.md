@@ -1,3 +1,11 @@
+# 0.70.0
+
+- Le jour de commande suit ses rappels : le premier donne l'heure où il fait le tour de ses besoins, la journée entière sert à commander. L'heure d'un rappel n'est plus prise pour une fermeture.
+- Avant cette heure, Skynet prépare sans rien montrer : liste, idées de dîners et notification attendent. Ensuite la tuile est orange ; une seule notification le soir si rien n'est fait.
+- Une liste attend la commande qui la livre, même des semaines avant ; une fois la commande partie, elle n'est plus à valider.
+- Les produits à racheter sont proposés la veille du jour de commande, même quand il est avancé.
+- Les idées de dîners préparées d'avance se montrent bien le moment venu.
+
 # 0.68.0
 
 - La suite du robot : « et après, l'entrée », ou une pièce demandée pendant qu'il tourne. Elle part quand il a vraiment fini, lavage compris, jamais à une heure devinée ; plusieurs à la suite, dans l'ordre. Un ordre à heure fixe qui le trouve occupé attend son tour. Arrêté ou bloqué : rien ne part, et c'est dit.

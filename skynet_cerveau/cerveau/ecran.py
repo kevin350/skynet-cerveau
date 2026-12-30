@@ -83,7 +83,7 @@ class Ecran:
         self.p, self.c, self.o, self.d = pont, pont.c, pont.o, pont.d
         self.s, self.e = pont.s, pont.e
         self.b, self.lots = self.s.base, self.s.lots
-        self.moment = Moment(self.b, self.e.s)
+        self.moment = Moment(self.b, self.e.s, lambda: self.s.savoirs.tournee("D"))
         self.guetteur = Guetteur(self.b, self.e.s)
         self.sig, self.t_entrer, self.sig_e, self.sales, self.mains = {}, 0.0, "", True, []
         self.e.rangees = self.rangees
@@ -189,7 +189,7 @@ class Ecran:
         self.sales = True
 
     def _recettes_a_montrer(self, S, n):
-        """Du mercredi soir au vendredi, ou deux jours s'il les a demandées ; jamais une fois la commande passée ni l'idée gardée."""
+        """Le jour où il passe sa commande, dès l'heure où il s'y met, ou deux jours s'il les a demandées ; jamais une fois la commande passée ni l'idée gardée."""
         if S.get("statut") != "prete" or not S.get("propositions"):
             return False
         q = (S.get("pause") or {}).get("jusqu") or ""
@@ -205,7 +205,10 @@ class Ecran:
                 return False
         except Exception:
             return False
-        return n.weekday() in (3, 4) or n.weekday() == 2 and n.hour >= 18
+        T = self.s.savoirs.tournee("D") or {}
+        if T.get("debut"):  # 0.70.0 : prêtes avant, montrées quand il fait le tour de ses besoins
+            return not T.get("en_cours") and T["debut"][:16] <= n.isoformat()[:16] <= T["limite"][:16]
+        return n.weekday() == 4 and n.hour >= 12
 
     # ------------------------------------------------------------ ce qu'il guette est arrivé
     def guetter(self):
@@ -307,7 +310,7 @@ class Ecran:
         elif c["sorte"] == "guet":
             x.update(d=p.get("alors") and "ensuite : " + p["alors"], av=q(c["fin"]), q="")
         elif c["sorte"] == "prete":
-            x.update(g=p.get("genre") or "texte", qu=p.get("question"), av=q(c["fin"]), ch=p.get("choisi"), vu=1 if p.get("vu") or p.get("jete") else 0, so=self.sous(c))
+            x.update(g=p.get("genre") or "texte", qu=p.get("question"), av="" if p.get("genre") in ("liste", "recettes") else q(c["fin"]), ch=p.get("choisi"), vu=1 if p.get("vu") or p.get("jete") else 0, so=self.sous(c))
             if p.get("arrive") and not p.get("vu"):
                 x["ou"] = "arrive"
             if p.get("envoye") or p.get("choisi"):
@@ -511,7 +514,7 @@ class Ecran:
             nom = "Dîners"
         a, ur = x["avant"], x["genre"] == "urgent"
         d = dt.datetime.fromisoformat(a) if a else None
-        fin = bool(d and d - n <= dt.timedelta(hours=1))
+        fin = bool(d and d - n <= dt.timedelta(hours=1) and not x.get("courses"))
         v = self.VERBE.get(g, "à voir")
         if fin:
             t = f"{nom}, {v} avant {d:%H:%M}"
