@@ -12,7 +12,7 @@ from savoir import maj, nb, pl
 METEO = "input_text.skynet_meteo_jours"
 POUBELLE = "script.poubelle_regarder"
 SOIR = 18  # dès cette heure, le brief du soir (préparé dix minutes avant)
-DEBUT, FIN = 5, 13  # les heures du brief du matin
+DEBUT, FIN = 5, 12  # les heures du brief du matin ; de midi à 18 h, celui de la mi-journée (0.74.0)
 J, H = dt.timedelta(days=1), dt.timedelta(hours=1)
 
 
@@ -412,6 +412,20 @@ def lignes_soir(S, journal=print, suivis="", rappels="", repos=None):
     bloc("la", "temp", lambda: _temperatures(S))
     bloc("dem", "meteo", lambda: _demain(S))
     bloc("sky", "faits", lambda: _faits(S, suivis, rappels, z, S.n))
+    return out
+
+
+def lignes_midi(S, journal=print, repos=None):
+    """0.74.0, à la mi-journée : l'état à date, et les colis attendus. Tous les jours, même s'il n'est pas chez lui (son choix)."""
+    z, out = S.n.replace(hour=0, minute=0, second=0, microsecond=0), []
+    bloc = _blocs(out, journal, "midi")
+    bloc("la", "proche", lambda: _proche(S, repos))
+    bloc("la", "manque", lambda: _manque(S))
+    bloc("la", "chauffage", lambda: _chauffage(S, z + J))
+    bloc("la", "tourne", lambda: _tourne(S))
+    bloc("la", "auto", lambda: _auto(S))
+    bloc("la", "temp", lambda: _temperatures(S))
+    bloc("sky", "colis", lambda: _colis(S))
     return out
 
 

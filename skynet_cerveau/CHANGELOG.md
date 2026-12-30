@@ -1,3 +1,12 @@
+# 0.74.0
+
+- Une commande peut répondre à un rappel : la maison compare chaque mail d'achat aux rappels ouverts, Claude ne tranche que s'ils partagent un vrai mot. Sûr : le rappel est coché et c'est montré, avec « Annuler ». Une étape, un doute ou une routine : une seule question. Le passé ne coche rien.
+- « Ça m'intéresse » sur un mail où il n'y a rien à faire : il devient un sujet, avec une question et trois réponses. « Garde-le » le garde ouvert, sans Claude.
+- Les lignes de la mi-journée, tous les jours de midi à 18 h ; le matin s'arrête à midi.
+- « Mes sujets » : une ligne se glisse, à gauche elle se ferme (par la porte, avec ses rappels, « Annuler » la rouvre), à droite tout ce qui y attend se range.
+- « ESSAI GESTE mail || rappel ; rappel » : le verdict au journal, sans effet.
+- À poser avec `skynet-bref` 2.0.0, `skynet-ecran` 1.6.0 et `skynet-usage` 1.0.0.
+
 # 0.73.0
 
 - Une routine se change en le disant, à l'écrit comme à la voix : rythme, jour, heure, départ, nom, un jour en plus ou en moins, pause jusqu'à une date, reprise, arrêt. Sans Claude quand la phrase est claire ; sinon Claude la traduit et la maison calcule.

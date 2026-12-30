@@ -61,7 +61,7 @@ import trajets
 import verite
 from gmail import ErreurGmail, Gmail, adresse_valide, piece_utile, pieces_jointes, texte_de
 
-VERSION = "0.73.0"
+VERSION = "0.74.0"
 DATA = os.environ.get("SKYNET_DATA", "/data")
 HA_URL = os.environ.get("SKYNET_HA_URL", "http://supervisor/core/api")
 def _jeton():
@@ -8393,14 +8393,20 @@ class Cerveau:
         a = self._abs[1]
         return a if a and (n - a[1]).total_seconds() < 11400 else None
 
+    def juger_un_geste(self, consigne, donnees, schema, n):
+        """0.74.0 : une commande répond-elle à un rappel ? (socle/agi.py). → (la réponse, ce que ça a coûté)"""
+        x, cout = appeler_claude(self.opts, self.dep, n.date().isoformat(), "gestes", self.opts.get("modele_liens") or "claude-sonnet-5-6", "low", consigne, donnees, schema, 1500)
+        return x, round(self.dep.eur(cout), 4)
+
     def publier_matin(self):
-        """0.53.0 : ce que la maison et Skynet disent dans le brief du matin (5 h à 13 h), du retour (3 h après son retour) et du soir (dès 18 h). L'écran ne lit que les lignes du jour."""
+        """0.53.0 : ce que la maison et Skynet disent dans le brief du matin (5 h à midi), de la mi-journée (midi à 18 h), du retour (3 h après son retour) et du soir (dès 18 h). L'écran ne lit que les lignes du jour."""
         n = maintenant(self.tz)
         if not self.opts.get("savoir_actif", True) or not self.savoir.table():
             return
         le_matin, le_soir = matin.DEBUT <= n.hour < matin.FIN, n >= n.replace(hour=matin.SOIR, minute=0, second=0, microsecond=0) - dt.timedelta(minutes=10)
         ab = self.derniere_absence(n)
-        if not le_matin and not le_soir and not ab:
+        le_midi = matin.FIN <= n.hour < matin.SOIR  # 0.74.0
+        if not le_matin and not le_midi and not le_soir and not ab:
             return
         S, L = self.savoir.lire(n), []
         mails, suivis, rappels = self.opts.get("liste_mails") or "todo.skynet_mails", self.opts.get("liste_suivis") or "todo.skynet_suivis", self.opts.get("liste_rappels") or "todo.skynet_rappels"
@@ -8414,6 +8420,8 @@ class Cerveau:
             L += matin.lignes(S, log, mails, APPRIS, self.etat.get("memoire"), repos)
         if ab:
             L += matin.lignes_retour(S, ab[0], ab[1], log, mails, suivis, rappels, repos)
+        if le_midi:
+            L += matin.lignes_midi(S, log, repos)
         if le_soir:
             L += matin.lignes_soir(S, log, suivis, rappels, repos)
         self.ha.publier(MATIN, str(len(L)), {"friendly_name": "Skynet · la maison dans les briefs", "icon": "mdi:weather-sunset-up", "version": VERSION, "le": n.isoformat(timespec="seconds"),
@@ -10861,6 +10869,9 @@ class Cerveau:
                 continue
             if texte.startswith("ESSAI REPONSES") and re.match(r"q[xt]", qid):  # 0.51.0 : contrôler les réponses d'avance sur des mails déjà rangés
                 self.reponses.essai(texte, n)
+                continue
+            if texte.startswith("ESSAI GESTE ") and re.match(r"q[xt]", qid):  # 0.74.0 : « mail || rappel ; rappel » : le verdict va au journal, rien n'est coché ni demandé
+                self.pont.ecran.agi.essai(texte[12:], n)
                 continue
             m = re.fullmatch(r"ESSAI PLAFOND (\d{1,2}(?:[.,]\d+)?)", texte.strip())
             if m and re.match(r"q[xt]", qid):  # 0.58.1 : le plafond d'aujourd'hui seulement
