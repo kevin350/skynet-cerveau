@@ -1,0 +1,15 @@
+{
+  "domain": "skyshield_mails",
+  "name": "SkyShield mails",
+  "codeowners": ["@kevin350"],
+  "config_flow": true,
+  "dependencies": ["http", "logbook", "todo", "websocket_api"],
+  "after_dependencies": ["imap", "mobile_app"],
+  "documentation": "https://github.com/kevin350/skynet-cerveau",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/kevin350/skynet-cerveau/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.3.0"
+}

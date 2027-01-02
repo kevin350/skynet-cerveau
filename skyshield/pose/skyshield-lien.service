@@ -1,0 +1,15 @@
+[Unit]
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=lien
+ExecStart=/usr/bin/stunnel /etc/skyshield-lien/skyshield.conf
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=50M
+[Install]
+WantedBy=multi-user.target

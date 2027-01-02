@@ -1,0 +1,18 @@
+name: SkyShield témoin
+version: "0.2.0"
+slug: skyshield_temoin
+description: Les yeux et les mains du veilleur du Pi 4, et le bout du lien chiffré entre les deux Pi
+url: https://github.com/kevin350/skynet-cerveau
+arch: [aarch64]
+init: false
+boot: auto
+startup: services
+watchdog: "tcp://[HOST]:[PORT:8211]"
+ports: {8211/tcp: 8211, 8212/tcp: 8212}
+ports_description: {8211/tcp: "Home Assistant, chiffré, pour le Pi 4 seulement", 8212/tcp: "Témoin, chiffré, pour le Pi 4 seulement"}
+hassio_api: true
+hassio_role: homeassistant
+map:
+  - type: homeassistant_config
+    read_only: false
+    path: /homeassistant

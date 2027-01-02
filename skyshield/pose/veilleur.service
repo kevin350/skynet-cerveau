@@ -1,0 +1,20 @@
+[Unit]
+After=skyshield-lien.service skyshield.service
+[Service]
+User=veilleur
+SupplementaryGroups=skydit
+WorkingDirectory=/opt/skyshield
+ExecStart=/opt/skyshield/venv/bin/python veilleur.py /etc/veilleur/veilleur.toml
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=veilleur
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/skydit/veilleur
+UMask=0027
+MemoryMax=150M
+[Install]
+WantedBy=multi-user.target
